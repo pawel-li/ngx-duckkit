@@ -5,7 +5,7 @@ Angular utilities built on the Resource API.
 [![CI](https://github.com/pawel-li/ngx-duckkit/actions/workflows/ci.yml/badge.svg)](https://github.com/pawel-li/ngx-duckkit/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/ngx-duckkit)](https://www.npmjs.com/package/ngx-duckkit)
 
-> **Work in progress.** `sqlResource()` is an empty placeholder for now, and the API will change before 1.0.
+> **Work in progress.** `sqlResource()` is a placeholder that only logs to the console for now, and the API will change before 1.0.
 
 **Docs and demo:** https://pawel-li.github.io/ngx-duckkit/
 
@@ -22,7 +22,7 @@ Requires Angular 22.
 ```ts
 import { sqlResource } from 'ngx-duckkit';
 
-sqlResource(); // placeholder, does nothing yet
+sqlResource(); // placeholder: logs "[ngx-duckkit] sqlResource() called"
 ```
 
 ## Development

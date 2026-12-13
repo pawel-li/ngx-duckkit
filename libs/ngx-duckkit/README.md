@@ -2,7 +2,7 @@
 
 Angular utilities built on the Resource API.
 
-> **Work in progress.** `sqlResource()` is an empty placeholder for now, and the API will change before 1.0.
+> **Work in progress.** `sqlResource()` is a placeholder that only logs to the console for now, and the API will change before 1.0.
 
 ## Installation
 
@@ -17,7 +17,7 @@ Requires Angular 22.
 ```ts
 import { sqlResource } from 'ngx-duckkit';
 
-sqlResource(); // placeholder, does nothing yet
+sqlResource(); // placeholder: logs "[ngx-duckkit] sqlResource() called"
 ```
 
 ## Links

@@ -7,9 +7,9 @@ import { sqlResource } from 'ngx-duckkit';
   styleUrl: './app.css',
 })
 export class App {
-  /**
-   * Comes straight from libs/ngx-duckkit/src through the tsconfig path alias.
-   * Add live examples here once sqlResource() is implemented.
-   */
-  protected readonly sqlResource = sqlResource;
+  constructor() {
+    // Comes straight from libs/ngx-duckkit/src through the tsconfig path alias.
+    // Open the browser console to see it run; replace with real examples later.
+    sqlResource();
+  }
 }
