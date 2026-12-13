@@ -1,0 +1,29 @@
+{
+  "name": "ngx-duckkit",
+  "version": "0.0.1",
+  "description": "Angular utilities built on the Resource API.",
+  "keywords": [
+    "angular",
+    "signals",
+    "resource",
+    "sql"
+  ],
+  "license": "MIT",
+  "author": "pawel-li (https://github.com/pawel-li)",
+  "homepage": "https://pawel-li.github.io/ngx-duckkit/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pawel-li/ngx-duckkit.git",
+    "directory": "libs/ngx-duckkit"
+  },
+  "bugs": {
+    "url": "https://github.com/pawel-li/ngx-duckkit/issues"
+  },
+  "peerDependencies": {
+    "@angular/core": "^22.0.0"
+  },
+  "sideEffects": false,
+  "publishConfig": {
+    "access": "public"
+  }
+}

@@ -1,0 +1,60 @@
+{
+  "name": "@ngx-duckkit/source",
+  "version": "0.0.0",
+  "license": "MIT",
+  "scripts": {
+    "start": "nx serve docs",
+    "build": "nx build ngx-duckkit",
+    "build:docs": "nx build docs",
+    "test": "nx run-many -t test",
+    "lint": "nx run-many -t lint",
+    "release": "nx release --skip-publish"
+  },
+  "private": true,
+  "dependencies": {
+    "@angular/common": "~22.2.0",
+    "@angular/compiler": "~22.2.0",
+    "@angular/core": "~22.2.0",
+    "@angular/forms": "~22.2.0",
+    "@angular/platform-browser": "~22.2.0",
+    "@angular/router": "~22.2.0",
+    "rxjs": "~7.8.0"
+  },
+  "devDependencies": {
+    "@angular-devkit/core": "~22.2.0",
+    "@angular-devkit/schematics": "~22.2.0",
+    "@angular/build": "~22.2.0",
+    "@angular/cli": "~22.2.0",
+    "@angular/compiler-cli": "~22.2.0",
+    "@angular/language-service": "~22.2.0",
+    "@eslint/js": "^10.0.0",
+    "@nx/angular": "24.1.1",
+    "@nx/eslint": "24.1.1",
+    "@nx/eslint-plugin": "24.1.1",
+    "@nx/js": "24.1.1",
+    "@nx/web": "24.1.1",
+    "@nx/workspace": "24.1.1",
+    "@schematics/angular": "~22.2.0",
+    "@swc/helpers": "~0.5.18",
+    "@typescript-eslint/utils": "^8.58.0",
+    "angular-eslint": "^22.5.0",
+    "autoprefixer": "^10.4.0",
+    "eslint": "^10.0.0",
+    "eslint-config-prettier": "^10.0.0",
+    "jsdom": "^27.1.0",
+    "jsonc-eslint-parser": "^2.1.0",
+    "ng-packagr": "~22.2.0",
+    "nx": "24.1.1",
+    "postcss": "^8.4.5",
+    "prettier": "~3.6.2",
+    "tslib": "^2.3.0",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.58.0",
+    "verdaccio": "^6.3.2",
+    "vitest": "^4.0.8"
+  },
+  "packageManager": "npm@11.21.3",
+  "nx": {
+    "includedScripts": []
+  }
+}
