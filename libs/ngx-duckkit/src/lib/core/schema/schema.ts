@@ -1,29 +1,10 @@
 import { SqlRow } from '../rows/types';
+import { SqlRowValidationError } from './errors';
 import {
   SqlRowParser,
   StandardSchemaV1,
-  StandardSchemaV1Issue,
   StandardSchemaV1Result,
 } from './types';
-
-/**
- * Thrown when a row does not match a Standard Schema. It carries the schema's issues, so
- * helpers that take a failure result, such as Zod's `z.prettifyError()`, accept it.
- */
-export class SqlRowValidationError extends Error {
-  override readonly name = 'SqlRowValidationError';
-
-  constructor(
-    /** What the schema found wrong with the row. */
-    readonly issues: readonly StandardSchemaV1Issue[],
-    /** The position of the row in the result, counting from 0. */
-    readonly index: number,
-  ) {
-    super(
-      `rows[${index}] does not match the schema: ${issues.map(describeIssue).join('; ')}`,
-    );
-  }
-}
 
 /**
  * Checks or maps every row of a result with a {@link SqlRowParser}.
@@ -90,14 +71,4 @@ function valueOf<T>(result: StandardSchemaV1Result<T>, index: number): T {
 
 function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
   return typeof (value as { then?: unknown }).then === 'function';
-}
-
-/** `region: Expected a string`, or only the message when the issue has no path. */
-function describeIssue(issue: StandardSchemaV1Issue): string {
-  const path = issue.path
-    ?.map((segment) =>
-      String(typeof segment === 'object' ? segment.key : segment),
-    )
-    .join('.');
-  return path ? `${path}: ${issue.message}` : issue.message;
 }

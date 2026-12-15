@@ -4,6 +4,7 @@ import {
 } from '../../../testing/node-duckdb';
 import { TimeUnit, Type } from 'apache-arrow';
 import { ARROW_TIME_UNIT, ARROW_TYPE_ID } from './constants';
+import { SqlResultError } from './errors';
 import { tableToRows } from './rows';
 import { SqlRow } from './types';
 
@@ -12,6 +13,14 @@ describe('tableToRows', () => {
   let connection: BlockingConnection;
   const rows = (text: string, bigint?: 'number' | 'bigint'): SqlRow[] =>
     tableToRows(connection.query(text), bigint);
+  const thrown = (text: string): unknown => {
+    try {
+      rows(text);
+    } catch (error) {
+      return error;
+    }
+    throw new Error(`Expected ${text} to throw`);
+  };
 
   beforeAll(async () => {
     connection = (await startBlockingDuckDB()).connect();
@@ -84,8 +93,19 @@ describe('tableToRows', () => {
     expect(row['b']).toEqual(new Uint8Array([97, 98]));
   });
 
-  it('refuses INTERVAL values, which Arrow decodes wrongly, and names a way around it', () => {
-    expect(() => rows(`SELECT INTERVAL 3 DAY AS i`)).toThrow(/epoch/);
+  it('refuses INTERVAL values, which Arrow decodes wrongly, naming the column and a way around it', () => {
+    const error = thrown(`SELECT INTERVAL 3 DAY AS i`);
+    expect(error).toBeInstanceOf(SqlResultError);
+    expect(error).toMatchObject({
+      code: 'unsupported-type',
+      columns: ['i'],
+      query: undefined,
+      message: expect.stringMatching(/Column "i" holds INTERVAL .*epoch/),
+    });
+    // Inside a list or struct, the column is the one that holds it.
+    expect(thrown(`SELECT 1 AS n, [INTERVAL 1 DAY] AS l`)).toMatchObject({
+      columns: ['l'],
+    });
     expect(
       rows(`SELECT epoch(INTERVAL 3 DAY) AS s, NULL::INTERVAL AS i`),
     ).toEqual([{ s: 259_200, i: null }]);
@@ -94,7 +114,13 @@ describe('tableToRows', () => {
   it('refuses two columns with the same name, which one row object cannot hold, and names them', () => {
     const join = `SELECT * FROM (SELECT 1 AS id, 'x' AS name) a JOIN (SELECT 1 AS id, 2 AS other, 'y' AS name) b ON a.id = b.id`;
 
-    expect(() => rows(join)).toThrow(/"id", "name".*AS/);
+    const error = thrown(join);
+    expect(error).toBeInstanceOf(SqlResultError);
+    expect(error).toMatchObject({
+      code: 'duplicate-columns',
+      columns: ['id', 'name'],
+      message: expect.stringMatching(/"id", "name".*AS/),
+    });
     // Even with no rows, so a query does not start failing once data arrives.
     expect(() => rows(`${join} WHERE false`)).toThrow(/"id", "name"/);
     // Names that differ only in case are different keys, so both are kept.

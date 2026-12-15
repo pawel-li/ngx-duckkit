@@ -166,13 +166,13 @@ Configures the database for the application, or for one route and its children: 
 
 The injectable database, for when you need more than a resource:
 
-- `query<T>(query, { signal? })`: runs a query and resolves to its rows. Rejects with the signal's reason if it aborts, and with a `SqlQueryError` if DuckDB rejects the query: its message is DuckDB's, its `query` is what ran, and its `cause` is the original error.
-- `status()`: `'idle'`, `'loading'`, `'ready'` or `'error'`; and `error()` while starting failed (the next query tries again).
+- `query<T>(query, { signal? })`: runs a query and resolves to its rows. Rejects with the signal's reason if it aborts; otherwise with one of the [errors](#errors): a `SqlQueryError` if DuckDB rejects the query, a `SqlResultError` if its result cannot become rows, or a `DuckDBStartError` if DuckDB did not start.
+- `status()`: `'idle'`, `'loading'`, `'ready'` or `'error'`; and `error()`, a `DuckDBStartError`, while starting failed (the next query tries again).
 - `database()` and `connection()`: the DuckDB-WASM `AsyncDuckDB` and the connection every query runs on, for anything else the DuckDB-WASM API offers (registering files, inserting Arrow tables).
 
 ### Other exports
 
-`selfHostedBundles()`, `instantiateDuckDB()`, `tableToRows()` (turns any Arrow table from DuckDB-WASM into plain rows), `parseRows()` (checks rows from `DuckDB.query()` the way `sqlResource()` does; it returns a promise when the schema has async checks), `SqlRowValidationError`, `SqlQueryError`, `toSqlQuery()` (turns SQL text, or a `{ text, params }` object written by hand, into a query; `undefined` passes through) and `isSqlQuery()`.
+`selfHostedBundles()`, `instantiateDuckDB()`, `tableToRows()` (turns any Arrow table from DuckDB-WASM into plain rows), `parseRows()` (checks rows from `DuckDB.query()` the way `sqlResource()` does; it returns a promise when the schema has async checks), the [error classes](#errors), `isDuckkitError()` and `DUCKKIT_ERROR_CODE`, `toSqlQuery()` (turns SQL text, or a `{ text, params }` object written by hand, into a query; `undefined` passes through) and `isSqlQuery()`.
 
 ## Results
 
@@ -193,9 +193,9 @@ Rows are plain objects, which JSON can serialise unless they hold a `BLOB`:
 
 In the default `'number'` mode, a 64-bit integer above `Number.MAX_SAFE_INTEGER` (2^53 − 1, about 9 × 10^15) is rounded without a word: `9007199254740993` arrives as `9007199254740992`. Sent back as a value, it is compared as a floating-point number, so `WHERE id = ${row.id}` can match the neighbouring ids too. Counts, sums and most ids stay far below that; `hash()` values, snowflake-style ids and `epoch_ns()` do not. For those, cast the column to text in SQL (`hash(x)::VARCHAR AS h`), which DuckDB casts back wherever a `BIGINT` is needed, or set `bigint: 'bigint'` to get every 64-bit integer, `count(*)` included, as an exact `bigint`.
 
-Apache Arrow for JavaScript, which DuckDB-WASM returns results in, decodes `INTERVAL` values wrongly, so a query that returns one fails rather than give wrong numbers. Convert intervals in SQL: `epoch(duration)` for seconds, or `CAST(duration AS VARCHAR)`.
+Apache Arrow for JavaScript, which DuckDB-WASM returns results in, decodes `INTERVAL` values wrongly, so a query that returns one fails with a `SqlResultError` (`unsupported-type`) rather than give wrong numbers. Convert intervals in SQL: `epoch(duration)` for seconds, or `CAST(duration AS VARCHAR)`.
 
-Every column needs its own name. `SELECT *` over a join often gives two columns of the same name, and a row object can hold only one of them, so such a query fails rather than lose the other, even when it returns no rows. Rename columns with `AS` (`SELECT a.*, b.name AS b_name`), join with `USING (id)` to keep one key column, or leave a column out with `SELECT * EXCLUDE (b.name)`. Names that differ only in case, such as `x` and `X`, are different keys and work.
+Every column needs its own name. `SELECT *` over a join often gives two columns of the same name, and a row object can hold only one of them, so such a query fails with a `SqlResultError` (`duplicate-columns`) rather than lose the other, even when it returns no rows. Rename columns with `AS` (`SELECT a.*, b.name AS b_name`), join with `USING (id)` to keep one key column, or leave a column out with `SELECT * EXCLUDE (b.name)`. Names that differ only in case, such as `x` and `X`, are different keys and work.
 
 ### Dates and time zones
 
@@ -215,6 +215,38 @@ import { formatDate } from '@angular/common';
 sql`SELECT * FROM orders WHERE ordered_on = ${formatDate(picked, 'yyyy-MM-dd', 'en-US')}`;
 sql`SELECT * FROM visits WHERE started_at >= ${formatDate(from, 'yyyy-MM-dd HH:mm:ss', 'en-US')}`;
 ```
+
+## Errors
+
+Every error ngx-duckkit throws is a `DuckkitError` with a `code`, and its subclass carries what you need to handle it. Messages are written for people and may change, so check the class or the `code`. The one exception is a query that is superseded or cancelled: it rejects with its signal's `AbortError`, as `fetch()` does.
+
+| Class                   | `code`                                         | When                                                                                                                | Also has                                                           |
+| ----------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| `DuckDBStartError`      | `not-in-browser`, `bad-bundle`, `start-failed` | DuckDB did not start: on the server, a bundle without a worker script, or the worker, the download or `init` failed | `cause`, the original error, whose message it keeps                |
+| `SqlQueryError`         | `query-failed`                                 | DuckDB rejected the query                                                                                           | `query`, `kind`, `subtype`, `position`, `identifier`, `candidates` |
+| `SqlResultError`        | `duplicate-columns`, `unsupported-type`        | DuckDB ran the query, but its result cannot become rows                                                             | `columns`, `query`                                                 |
+| `SqlRowValidationError` | `row-invalid`                                  | A row does not match the schema                                                                                     | `issues`, `index`                                                  |
+| `DuckkitError`          | `no-provider`, `destroyed`                     | No `provideDuckDB()` in scope, or `DuckDB` used after its injector was destroyed                                    |                                                                    |
+
+```ts
+const error = orders.error();
+if (error instanceof SqlQueryError) {
+  // Mark the error in an editor, and offer DuckDB's suggestions.
+  editor.mark(error.position, error.message, error.candidates);
+} else if (error instanceof DuckDBStartError) {
+  notice.set('The database could not start in this browser.');
+}
+```
+
+A `SqlQueryError` holds what DuckDB reports. For `SELECT nam FROM orders`, where `orders` has the columns `name` and `amount`, among others:
+
+- `kind` is DuckDB's kind of error, here `'Binder'` (others are `'Parser'`, `'Catalog'`, `'Conversion'`, `'Constraint'`, `'IO'`), and `subtype` a narrower one where DuckDB gives it, here `'COLUMN_NOT_FOUND'`.
+- `position` is where in `query.text` the error is, as a string index: `7`. `identifier` is what DuckDB did not find, `'nam'`, and `candidates` what it suggests instead, `['name', 'amount']`.
+- The message is DuckDB's, with the line it points at: `Binder Error: Referenced column "nam" not found in FROM clause!`, its suggestions, then `LINE 1: SELECT nam FROM orders` with a caret under `nam`.
+
+To give these, DuckDB reports errors on the shared connection as JSON (`SET errors_as_json = true`, made after `init`), so anything you run directly on `connection()` gets JSON messages too. `SET errors_as_json = false` brings text back; `SqlQueryError` then has only `kind` and DuckDB's message.
+
+`isDuckkitError(error)` tells an ngx-duckkit error from any other, including one from another copy of the library, which a package of its own may bring and where `instanceof` fails. `DUCKKIT_ERROR_CODE` names every code and says what it means: `error.code === DUCKKIT_ERROR_CODE.START_FAILED` is the same check as `error.code === 'start-failed'`, as the values are plain strings. New codes may come in minor versions, so give a `switch (error.code)` a `default` branch.
 
 ## NgRx
 
@@ -280,7 +312,7 @@ With a Content Security Policy, allow `'wasm-unsafe-eval'` in `script-src`, so t
 
 - **Browser only.** DuckDB-WASM runs in a Web Worker. On the server (SSR), `sqlResource()` stays `idle` and holds its default value, and `DuckDB.query()` rejects; the browser runs the queries once the app has loaded there.
 - **One connection.** All queries share one connection and run one at a time in the worker. A superseded query is abandoned, not cancelled: it finishes in the worker and its result is dropped.
-- **`connection()` is that same connection.** What you run on it applies to every query: a `SET`, a `USE`, and above all a transaction, since queries from resources run inside it until you commit. Make settings in `init`, and write inside a transaction on a connection of your own: `await (await duckdb.database()).connect()`, closed when you are done.
+- **`connection()` is that same connection.** What you run on it applies to every query: a `SET`, a `USE`, and above all a transaction, since queries from resources run inside it until you commit. It also reports errors as JSON, which `SqlQueryError` reads (see [Errors](#errors)). Make settings in `init`, and write inside a transaction on a connection of your own: `await (await duckdb.database()).connect()`, closed when you are done.
 - **Large results.** Every row of a result becomes an object on the main thread, so a query that returns hundreds of thousands of rows can freeze the page. Aggregate in SQL, and add a `LIMIT` to queries whose size you don't control.
 - **The app is not stable until DuckDB has started.** Angular counts a loading resource as pending work, so `ApplicationRef.whenStable()` waits for the first query, DuckDB's download and `init` included, and so does anything that waits for it. The service worker's default registration strategy, `registerWhenStable:30000`, is one: pass `registrationStrategy: 'registerImmediately'` to `provideServiceWorker()` if it should not wait.
 - **In memory.** The database is rebuilt on every page load, unless you open a file in the browser's private storage (OPFS) with `config.path`.

@@ -98,9 +98,11 @@ describe('instantiateDuckDB', () => {
   it('refuses to start where there is no Web Worker, as on the server', async () => {
     vi.stubGlobal('Worker', undefined);
 
-    await expect(instantiateDuckDB()).rejects.toThrow(
-      /cannot start on the server/,
-    );
+    await expect(instantiateDuckDB()).rejects.toMatchObject({
+      name: 'DuckDBStartError',
+      code: 'not-in-browser',
+      message: expect.stringMatching(/cannot start on the server/),
+    });
   });
 
   it('starts the worker straight from self-hosted files, so a Content Security Policy needs no blob:', async () => {
@@ -158,7 +160,12 @@ describe('instantiateDuckDB', () => {
 
     await expect(
       instantiateDuckDB({ bundles: selfHostedBundles() }),
-    ).rejects.toThrow('INSTANTIATE failed');
+    ).rejects.toMatchObject({
+      name: 'DuckDBStartError',
+      code: 'start-failed',
+      message: expect.stringMatching(/INSTANTIATE failed/),
+      cause: expect.any(Error),
+    });
     expect(workers[0].terminated).toBe(true);
   });
 
@@ -180,9 +187,10 @@ describe('instantiateDuckDB', () => {
       eh: { mainModule: 'duckdb-eh.wasm', mainWorker: '' },
     };
 
-    await expect(instantiateDuckDB({ bundles })).rejects.toThrow(
-      /has no worker script/,
-    );
+    await expect(instantiateDuckDB({ bundles })).rejects.toMatchObject({
+      code: 'bad-bundle',
+      message: expect.stringMatching(/has no worker script/),
+    });
     expect(workers).toEqual([]);
   });
 });

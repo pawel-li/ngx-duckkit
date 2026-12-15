@@ -35,3 +35,13 @@ export interface QueryOptions {
   /** Rejects the returned promise with the signal's reason once it aborts. */
   readonly signal?: AbortSignal;
 }
+
+/** What `SqlQueryError` reads from DuckDB's error message. */
+export interface DuckDBErrorReport {
+  readonly message: string;
+  readonly kind?: string;
+  readonly subtype?: string;
+  readonly position?: number;
+  readonly identifier?: string;
+  readonly candidates: readonly string[];
+}

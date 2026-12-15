@@ -7,9 +7,13 @@ import {
 import { TestBed } from '@angular/core/testing';
 import type { AsyncDuckDB } from '@duckdb/duckdb-wasm';
 import { nodeDuckDB, startBlockingDuckDB } from '../../../testing/node-duckdb';
+import { DuckkitError } from '../../core/errors/errors';
+import { SqlResultError } from '../../core/rows/errors';
 import { sql } from '../../core/sql/sql';
 import { SqlParam } from '../../core/sql/types';
-import { DuckDB, SqlQueryError, provideDuckDB } from './duckdb';
+import { DuckDBStartError } from '../instantiate/errors';
+import { DuckDB, provideDuckDB } from './duckdb';
+import { SqlQueryError } from './errors';
 import { DuckDBInitContext, DuckDBOptions } from './types';
 
 type Blocking = Awaited<ReturnType<typeof startBlockingDuckDB>>;
@@ -176,17 +180,73 @@ describe('DuckDB', () => {
     ).resolves.toEqual([{ n: 3n }]);
   });
 
-  it('rejects with the DuckDB error for invalid SQL, naming the query', async () => {
+  it('rejects with the DuckDB error for invalid SQL, naming the query and the place', async () => {
     const { duckdb } = setup();
 
     const error = await duckdb.query(sql`SELEC ${1}`).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(SqlQueryError);
     expect(error).toMatchObject({
-      message: expect.stringMatching(/syntax error at or near "SELEC"/),
+      code: 'query-failed',
+      message:
+        'Parser Error: syntax error at or near "SELEC"\n\nLINE 1: SELEC ?\n        ^',
+      kind: 'Parser',
+      subtype: 'SYNTAX_ERROR',
+      position: 0,
       query: { text: 'SELEC ?', params: [1] },
       cause: expect.any(Error),
     });
     await expect(duckdb.query('SELECT 1 AS ok')).resolves.toEqual([{ ok: 1 }]);
+  });
+
+  it('reports what DuckDB did not find, what it suggests, and where, as a string index', async () => {
+    const { duckdb } = setup();
+    // Before the error: a second line, and letters of two and four bytes in UTF-8.
+    const text = `SELECT 'zażółć 🦆' AS label,\n  nam FROM (SELECT 1 AS name, 2 AS nama) t`;
+
+    const error = await duckdb.query(text).catch((e: unknown) => e);
+    expect(error).toMatchObject({
+      kind: 'Binder',
+      subtype: 'COLUMN_NOT_FOUND',
+      identifier: 'nam',
+      candidates: ['nama', 'name'],
+      position: text.indexOf('nam FROM'),
+    });
+    expect((error as SqlQueryError).message).toBe(
+      'Binder Error: Referenced column "nam" not found in FROM clause!\nCandidate bindings: "nama", "name"' +
+        '\n\nLINE 2:   nam FROM (SELECT 1 AS name, 2 AS nama) t\n          ^',
+    );
+  });
+
+  it('leaves out the place when DuckDB gives none', async () => {
+    const { duckdb } = setup();
+
+    const error = await duckdb
+      .query(
+        'CREATE TEMP TABLE pk (a INT PRIMARY KEY); INSERT INTO pk VALUES (1), (1)',
+      )
+      .catch((e: unknown) => e);
+    expect(error).toMatchObject({
+      kind: 'Constraint',
+      position: undefined,
+      candidates: [],
+      message:
+        'Constraint Error: PRIMARY KEY or UNIQUE constraint violation: duplicate key "1"',
+    });
+  });
+
+  it('reads the kind from a text error, as DuckDB gives with errors_as_json off', async () => {
+    const { duckdb } = setup();
+    await (await duckdb.connection()).query('SET errors_as_json = false');
+
+    const error = await duckdb.query('SELECT nope').catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(SqlQueryError);
+    expect(error).toMatchObject({
+      kind: 'Binder',
+      position: undefined,
+      message: expect.stringMatching(
+        /^Binder Error: Referenced column "nope".*\n\nLINE 1: SELECT nope\n/s,
+      ),
+    });
   });
 
   it('rejects a result with two columns of the same name, naming the query', async () => {
@@ -195,8 +255,10 @@ describe('DuckDB', () => {
     const error = await duckdb
       .query(sql`SELECT ${1} AS id, 2 AS id`)
       .catch((e: unknown) => e);
-    expect(error).toBeInstanceOf(SqlQueryError);
+    expect(error).toBeInstanceOf(SqlResultError);
     expect(error).toMatchObject({
+      code: 'duplicate-columns',
+      columns: ['id'],
       message: expect.stringMatching(/"id"/),
       query: { text: 'SELECT ? AS id, 2 AS id', params: [1] },
     });
@@ -204,18 +266,25 @@ describe('DuckDB', () => {
 
   it('reports a failed start, and tries again on the next query', async () => {
     const engine = nodeDuckDB(blocking);
+    const unreachable = new Error('CDN unreachable');
     const instantiate = vi
       .fn<() => Promise<AsyncDuckDB>>()
-      .mockRejectedValueOnce(new Error('CDN unreachable'))
+      .mockRejectedValueOnce(unreachable)
       .mockResolvedValue(engine.db);
     TestBed.configureTestingModule({
       providers: [provideDuckDB({ instantiate })],
     });
     const duckdb = TestBed.inject(DuckDB);
 
-    await expect(duckdb.query('SELECT 1')).rejects.toThrow('CDN unreachable');
+    const error = await duckdb.query('SELECT 1').catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(DuckDBStartError);
+    expect(error).toMatchObject({
+      code: 'start-failed',
+      message: 'CDN unreachable',
+      cause: unreachable,
+    });
     expect(duckdb.status()).toBe('error');
-    expect(duckdb.error()?.message).toBe('CDN unreachable');
+    expect(duckdb.error()).toBe(error);
 
     await expect(duckdb.query('SELECT 1 AS a')).resolves.toEqual([{ a: 1 }]);
     expect(duckdb.status()).toBe('ready');
@@ -251,9 +320,25 @@ describe('DuckDB', () => {
       },
     });
 
-    await expect(duckdb.query('SELECT 1')).rejects.toThrow('seed failed');
+    await expect(duckdb.query('SELECT 1')).rejects.toMatchObject({
+      code: 'start-failed',
+      message: 'seed failed',
+    });
     expect(duckdb.status()).toBe('error');
     expect(calls.terminated).toBe(true);
+  });
+
+  it('passes on a start error that has its own code', async () => {
+    vi.stubGlobal('Worker', undefined);
+    TestBed.configureTestingModule({ providers: [provideDuckDB()] });
+    const duckdb = TestBed.inject(DuckDB);
+
+    await expect(duckdb.query('SELECT 1')).rejects.toMatchObject({
+      name: 'DuckDBStartError',
+      code: 'not-in-browser',
+    });
+    expect(duckdb.error()?.code).toBe('not-in-browser');
+    vi.unstubAllGlobals();
   });
 
   it('rejects with the abort reason once the signal aborts', async () => {
@@ -304,9 +389,12 @@ describe('DuckDB', () => {
     child.destroy();
 
     await vi.waitFor(() => expect(engine.calls.terminated).toBe(true));
-    await expect(duckdb.query('SELECT 1')).rejects.toThrow(
-      /after its injector was destroyed/,
-    );
+    const error = await duckdb.query('SELECT 1').catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(DuckkitError);
+    expect(error).toMatchObject({
+      code: 'destroyed',
+      message: expect.stringMatching(/after its injector was destroyed/),
+    });
   });
 
   it('gives each provideDuckDB() scope its own database', () => {
@@ -323,6 +411,17 @@ describe('DuckDB', () => {
   it('throws where no provideDuckDB() is in scope, rather than start an empty database', () => {
     TestBed.configureTestingModule({});
 
-    expect(() => TestBed.inject(DuckDB)).toThrow(/Add provideDuckDB\(\)/);
+    // Once: Angular reports a second inject() after a failed one as a circular dependency.
+    let error: unknown;
+    try {
+      TestBed.inject(DuckDB);
+    } catch (thrown) {
+      error = thrown;
+    }
+    expect(error).toBeInstanceOf(DuckkitError);
+    expect(error).toMatchObject({
+      code: 'no-provider',
+      message: expect.stringMatching(/Add provideDuckDB\(\)/),
+    });
   });
 });

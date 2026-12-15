@@ -1,3 +1,5 @@
+import { DUCKKIT_ERROR_CODE } from '../errors/constants';
+
 /** A result row: column name to value. */
 export type SqlRow = Record<string, unknown>;
 
@@ -37,3 +39,8 @@ export interface ArrowTable {
   readonly schema: { readonly fields: readonly ArrowField[] };
   getChildAt(index: number): ArrowVector | null;
 }
+
+/** The codes of a `SqlResultError`. */
+export type SqlResultErrorCode =
+  | typeof DUCKKIT_ERROR_CODE.DUPLICATE_COLUMNS
+  | typeof DUCKKIT_ERROR_CODE.UNSUPPORTED_TYPE;

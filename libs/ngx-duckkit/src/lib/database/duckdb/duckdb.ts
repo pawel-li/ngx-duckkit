@@ -9,12 +9,17 @@ import {
   signal,
 } from '@angular/core';
 import type { AsyncDuckDB, AsyncDuckDBConnection } from '@duckdb/duckdb-wasm';
+import { DuckDBStartError, toStartError } from '../instantiate/errors';
 import { instantiateDuckDB } from '../instantiate/instantiate';
+import { DUCKKIT_ERROR_CODE } from '../../core/errors/constants';
+import { DuckkitError } from '../../core/errors/errors';
+import { SqlResultError } from '../../core/rows/errors';
 import { tableToRows } from '../../core/rows/rows';
 import { ArrowTable, SqlRow } from '../../core/rows/types';
 import { toSqlQuery } from '../../core/sql/sql';
 import { SqlInput, SqlParam, SqlQuery } from '../../core/sql/types';
 import { DUCKDB_OPTIONS } from './constants';
+import { SqlQueryError } from './errors';
 import {
   DuckDBInitContext,
   DuckDBOptions,
@@ -65,7 +70,7 @@ export class DuckDB {
     inject(DUCKDB_OPTIONS, { optional: true }) ?? {};
   readonly #injector = inject(Injector);
   readonly #status = signal<DuckDBStatus>('idle');
-  readonly #error = signal<Error | undefined>(undefined);
+  readonly #error = signal<DuckDBStartError | undefined>(undefined);
   #started: Promise<DuckDBInitContext> | undefined;
   #destroyed = false;
 
@@ -86,8 +91,11 @@ export class DuckDB {
    *
    * Values bound with the {@link sql} tag are sent as prepared-statement parameters. The row
    * type is not checked; pass the rows to `parseRows()` to validate them, as `sqlResource()`
-   * does with a schema. When DuckDB rejects the query, the promise rejects with a
-   * {@link SqlQueryError} that names the query.
+   * does with a schema.
+   *
+   * Rejects with a {@link SqlQueryError} when DuckDB rejects the query, a `SqlResultError`
+   * when its result cannot be turned into rows, a `DuckDBStartError` when DuckDB did not
+   * start, and with the signal's reason once it aborts. The first two name the query.
    */
   async query<T = SqlRow>(
     input: SqlInput,
@@ -97,16 +105,21 @@ export class DuckDB {
     const query = toSqlQuery(input);
     signal?.throwIfAborted();
 
-    const failed = (cause: unknown): never => {
-      throw new SqlQueryError(query, cause);
-    };
-
     const { connection } = await abortable(this.#start(), signal);
-    const table = await abortable(run(connection, query).catch(failed), signal);
+    const table = await abortable(
+      run(connection, query).catch((cause: unknown) => {
+        throw new SqlQueryError(query, cause);
+      }),
+      signal,
+    );
     try {
       return tableToRows(table, this.#options.bigint) as T[];
-    } catch (cause) {
-      return failed(cause);
+    } catch (error) {
+      // tableToRows() does not know the query; name it, as SqlQueryError does.
+      if (!(error instanceof SqlResultError)) throw error;
+      throw new SqlResultError(error.code, error.columns, error.message, {
+        query,
+      });
     }
   }
 
@@ -118,7 +131,10 @@ export class DuckDB {
     return this.#start().then(({ db }) => db);
   }
 
-  /** The connection queries run on, started if it was not yet. */
+  /**
+   * The connection queries run on, started if it was not yet. DuckDB reports its errors as JSON
+   * (`errors_as_json`), which `query()` reads into a {@link SqlQueryError}.
+   */
   connection(): Promise<AsyncDuckDBConnection> {
     return this.#start().then(({ connection }) => connection);
   }
@@ -126,7 +142,8 @@ export class DuckDB {
   #start(): Promise<DuckDBInitContext> {
     if (this.#destroyed) {
       return Promise.reject(
-        new Error(
+        new DuckkitError(
+          DUCKKIT_ERROR_CODE.DESTROYED,
           '[ngx-duckkit] DuckDB was used after its injector was destroyed.',
         ),
       );
@@ -155,11 +172,16 @@ export class DuckDB {
       const init = this.#options.init;
       if (init)
         await runInInjectionContext(this.#injector, () => init(started));
+      // For SqlQueryError's position and suggestions. Set after init, whose errors stay text.
+      // A DuckDB without the setting keeps reporting text, which SqlQueryError also reads.
+      await started.connection
+        .query('SET errors_as_json = true')
+        .catch(() => undefined);
 
       this.#status.set('ready');
       return started;
     } catch (cause) {
-      const error = cause instanceof Error ? cause : new Error(String(cause));
+      const error = toStartError(cause);
       this.#status.set('error');
       this.#error.set(error);
       await db?.terminate().catch(() => undefined);
@@ -168,26 +190,10 @@ export class DuckDB {
   }
 }
 
-/**
- * Thrown when DuckDB rejects a query, such as for a syntax error or a missing table, or when its
- * result cannot be read. The message is DuckDB's; `query` is what ran, and `cause` the original
- * error.
- */
-export class SqlQueryError extends Error {
-  override readonly name = 'SqlQueryError';
-
-  constructor(
-    /** The query that failed, with its parameters. */
-    readonly query: SqlQuery,
-    cause: unknown,
-  ) {
-    super(cause instanceof Error ? cause.message : String(cause), { cause });
-  }
-}
-
 /** The factory `DuckDB` falls back to where no {@link provideDuckDB} is in scope. */
 function missingProvider(): never {
-  throw new Error(
+  throw new DuckkitError(
+    DUCKKIT_ERROR_CODE.NO_PROVIDER,
     '[ngx-duckkit] No DuckDB database here. Add provideDuckDB() to the application providers, or to the providers of the route that uses it.',
   );
 }

@@ -14,7 +14,8 @@ import {
 import { DuckDB, provideDuckDB } from '../../database/duckdb/duckdb';
 import { QueryOptions } from '../../database/duckdb/types';
 import { SqlRow } from '../../core/rows/types';
-import { SqlRowValidationError } from '../../core/schema/schema';
+import { SqlRowValidationError } from '../../core/schema/errors';
+import { SqlQueryError } from '../../database/duckdb/errors';
 import { StandardSchemaV1Result } from '../../core/schema/types';
 import { toSqlQuery } from '../../core/sql/sql';
 import { SqlQuery } from '../../core/sql/types';
@@ -203,7 +204,10 @@ describe('sqlResource', () => {
     text.set('SELECT count(*) AS n FROM ducks');
     await settle();
     expect(result.value()).toEqual([{ n: 4 }]);
-    expect(calls.queries).toEqual(['SELECT count(*) AS n FROM ducks']);
+    expect(calls.queries).toEqual([
+      'SET errors_as_json = true',
+      'SELECT count(*) AS n FROM ducks',
+    ]);
   });
 
   it('does not compile when the query function returns plain text', () => {
@@ -222,9 +226,13 @@ describe('sqlResource', () => {
     await settle();
 
     expect(ducks.status()).toBe('error');
-    expect(ducks.error()?.message).toMatch(
-      /Table with name geese does not exist/,
-    );
+    expect(ducks.error()).toBeInstanceOf(SqlQueryError);
+    expect(ducks.error()).toMatchObject({
+      code: 'query-failed',
+      kind: 'Catalog',
+      identifier: 'geese',
+      message: expect.stringMatching(/Table with name geese does not exist/),
+    });
     expect(ducks.hasValue()).toBe(false);
   });
 

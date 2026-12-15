@@ -1,4 +1,6 @@
 import type { AsyncDuckDB, DuckDBBundles } from '@duckdb/duckdb-wasm';
+import { DUCKKIT_ERROR_CODE } from '../../core/errors/constants';
+import { DuckDBStartError, toStartError } from './errors';
 import { InstantiateDuckDBOptions } from './types';
 
 /**
@@ -7,12 +9,24 @@ import { InstantiateDuckDBOptions } from './types';
  * `@duckdb/duckdb-wasm` is imported on demand, so neither its JavaScript nor the `.wasm` file
  * (about 36 MB, 8 MB gzipped) is part of the app's initial bundle. `selectBundle()` picks the
  * fastest build the browser supports.
+ *
+ * Rejects with a {@link DuckDBStartError}: `not-in-browser` on the server, `bad-bundle`, or
+ * `start-failed` with DuckDB-WASM's error as its `cause`.
  */
 export async function instantiateDuckDB(
   options: InstantiateDuckDBOptions = {},
 ): Promise<AsyncDuckDB> {
+  try {
+    return await start(options);
+  } catch (error) {
+    throw toStartError(error);
+  }
+}
+
+async function start(options: InstantiateDuckDBOptions): Promise<AsyncDuckDB> {
   if (typeof Worker === 'undefined' || typeof document === 'undefined') {
-    throw new Error(
+    throw new DuckDBStartError(
+      DUCKKIT_ERROR_CODE.NOT_IN_BROWSER,
       '[ngx-duckkit] DuckDB-WASM needs a browser with Web Workers. It cannot start on the server (SSR) or in Node.',
     );
   }
@@ -22,7 +36,8 @@ export async function instantiateDuckDB(
     options.bundles ?? duckdb.getJsDelivrBundles(),
   );
   if (!bundle.mainWorker)
-    throw new Error(
+    throw new DuckDBStartError(
+      DUCKKIT_ERROR_CODE.BAD_BUNDLE,
       '[ngx-duckkit] The selected DuckDB bundle has no worker script.',
     );
 

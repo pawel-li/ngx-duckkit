@@ -1,4 +1,5 @@
 import type { DuckDBBundles, DuckDBConfig, Logger } from '@duckdb/duckdb-wasm';
+import { DUCKKIT_ERROR_CODE } from '../../core/errors/constants';
 
 /** Options for {@link instantiateDuckDB}. */
 export interface InstantiateDuckDBOptions {
@@ -13,3 +14,9 @@ export interface InstantiateDuckDBOptions {
   /** DuckDB-WASM logger. Defaults to a logger that discards everything. */
   readonly logger?: Logger;
 }
+
+/** The codes of a `DuckDBStartError`. */
+export type DuckDBStartErrorCode =
+  | typeof DUCKKIT_ERROR_CODE.NOT_IN_BROWSER
+  | typeof DUCKKIT_ERROR_CODE.BAD_BUNDLE
+  | typeof DUCKKIT_ERROR_CODE.START_FAILED;

@@ -1,0 +1,32 @@
+/**
+ * Marks ngx-duckkit errors. `Symbol.for()` gives the same symbol to every copy of the library,
+ * so {@link isDuckkitError} also knows errors from another copy, where `instanceof` fails.
+ */
+export const DUCKKIT_ERROR = Symbol.for('ngx-duckkit.error');
+
+/**
+ * Every `code` of an ngx-duckkit error, by name, each with the error class that has it. The
+ * values are plain strings, so `error.code === 'query-failed'` works as well as
+ * `error.code === DUCKKIT_ERROR_CODE.QUERY_FAILED`, in templates too. New codes may come in
+ * minor versions, so give a `switch (error.code)` a `default` branch.
+ */
+export const DUCKKIT_ERROR_CODE = {
+  /** `DuckDBStartError`: DuckDB-WASM needs Web Workers, which the server (SSR) and Node do not have. */
+  NOT_IN_BROWSER: 'not-in-browser',
+  /** `DuckDBStartError`: the selected DuckDB bundle has no worker script. */
+  BAD_BUNDLE: 'bad-bundle',
+  /** `DuckDBStartError`: the worker, the `.wasm` download, opening the database or `init` failed; `cause` is the original error. */
+  START_FAILED: 'start-failed',
+  /** `SqlQueryError`: DuckDB rejected the query, such as for a syntax error or a missing table. */
+  QUERY_FAILED: 'query-failed',
+  /** `SqlResultError`: two columns of the result have the same name. */
+  DUPLICATE_COLUMNS: 'duplicate-columns',
+  /** `SqlResultError`: a column holds values that cannot be read, such as `INTERVAL`. */
+  UNSUPPORTED_TYPE: 'unsupported-type',
+  /** `SqlRowValidationError`: a row does not match the schema. */
+  ROW_INVALID: 'row-invalid',
+  /** `DuckkitError`: `DuckDB` was injected where no `provideDuckDB()` is in scope. */
+  NO_PROVIDER: 'no-provider',
+  /** `DuckkitError`: `DuckDB` was used after its injector was destroyed. */
+  DESTROYED: 'destroyed',
+} as const;

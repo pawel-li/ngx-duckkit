@@ -3,7 +3,8 @@ import {
   plainStandardSchema,
 } from '../../../testing/schemas';
 import { SqlRow } from '../rows/types';
-import { isStandardSchema, parseRows, SqlRowValidationError } from './schema';
+import { SqlRowValidationError } from './errors';
+import { isStandardSchema, parseRows } from './schema';
 import { StandardSchemaV1Result } from './types';
 
 const rows: SqlRow[] = [{ n: 1 }, { n: 2 }, { n: 3 }];
@@ -62,6 +63,7 @@ describe('parseRows', () => {
     expect(error).toBeInstanceOf(SqlRowValidationError);
     expect(error).toMatchObject({
       name: 'SqlRowValidationError',
+      code: 'row-invalid',
       index: 1,
       issues: [{ message: 'Must be below 2', path: ['n'] }],
       message: 'rows[1] does not match the schema: n: Must be below 2',

@@ -1,4 +1,6 @@
+import { DUCKKIT_ERROR_CODE } from '../errors/constants';
 import { ARROW_TIME_UNIT, ARROW_TYPE_ID } from './constants';
+import { SqlResultError } from './errors';
 import { ArrowField, ArrowTable, ArrowType, BigIntMode, SqlRow } from './types';
 
 /**
@@ -11,9 +13,10 @@ import { ArrowField, ArrowTable, ArrowType, BigIntMode, SqlRow } from './types';
  * milliseconds since the epoch, which `DatePipe` and `new Date()` accept, and `TIME` becomes
  * milliseconds since midnight. `BLOB` stays a `Uint8Array`.
  *
- * Throws for an `INTERVAL` value, which Apache Arrow's JavaScript reader decodes wrongly, and
- * for two columns with the same name, as `SELECT *` over a join often gives: a row object holds
- * one value per name, so the others would be lost.
+ * Throws a {@link SqlResultError} for two columns with the same name (`duplicate-columns`), as
+ * `SELECT *` over a join often gives: a row object holds one value per name, so the others
+ * would be lost. Also for an `INTERVAL` value (`unsupported-type`), which Apache Arrow's
+ * JavaScript reader decodes wrongly.
  */
 export function tableToRows(
   table: ArrowTable,
@@ -27,8 +30,8 @@ export function tableToRows(
   for (let r = 0; r < table.numRows; r++) {
     const row: SqlRow = {};
     for (let c = 0; c < fields.length; c++) {
-      const value = convert(columns[c]?.get(r), fields[c].type, bigint);
-      setOwn(row, fields[c].name, value);
+      const { name, type } = fields[c];
+      setOwn(row, name, convert(columns[c]?.get(r), type, bigint, name));
     }
     rows[r] = row;
   }
@@ -46,12 +49,20 @@ function assertUniqueNames(fields: readonly ArrowField[]): void {
   if (repeated.size === 0) return;
 
   const names = [...repeated].map((name) => `"${name}"`).join(', ');
-  throw new Error(
+  throw new SqlResultError(
+    DUCKKIT_ERROR_CODE.DUPLICATE_COLUMNS,
+    [...repeated],
     `[ngx-duckkit] More than one column is named ${names}: a row holds one value per name, so the others would be lost. Give each column its own name with AS, for example SELECT a.*, b.name AS b_name, or leave the extra ones out, with JOIN … USING (…) for join keys or SELECT * EXCLUDE (b.name).`,
   );
 }
 
-function convert(value: unknown, type: ArrowType, bigint: BigIntMode): unknown {
+/** A value as plain JavaScript. `column` is the name of the result column it came from, for errors. */
+function convert(
+  value: unknown,
+  type: ArrowType,
+  bigint: BigIntMode,
+  column: string,
+): unknown {
   if (value === null || value === undefined) return null;
 
   switch (type.typeId) {
@@ -60,23 +71,25 @@ function convert(value: unknown, type: ArrowType, bigint: BigIntMode): unknown {
     case ARROW_TYPE_ID.TIME:
       return time(value, type.unit);
     case ARROW_TYPE_ID.INTERVAL:
-      throw new Error(
-        '[ngx-duckkit] INTERVAL values cannot be read: Apache Arrow for JavaScript decodes them wrongly. Convert them in SQL, for example with epoch(…) for seconds or CAST(… AS VARCHAR).',
+      throw new SqlResultError(
+        DUCKKIT_ERROR_CODE.UNSUPPORTED_TYPE,
+        [column],
+        `[ngx-duckkit] Column "${column}" holds INTERVAL values, which cannot be read: Apache Arrow for JavaScript decodes them wrongly. Convert them in SQL, for example with epoch(…) for seconds or CAST(… AS VARCHAR).`,
       );
     case ARROW_TYPE_ID.LIST:
     case ARROW_TYPE_ID.FIXED_SIZE_LIST: {
       const item = type.children?.[0]?.type;
       const items = Array.from(value as Iterable<unknown>);
-      return item ? items.map((v) => convert(v, item, bigint)) : items;
+      return item ? items.map((v) => convert(v, item, bigint, column)) : items;
     }
     case ARROW_TYPE_ID.STRUCT: {
       const fields = type.children ?? [];
-      return toObject(value, (i) => fields[i]?.type, bigint);
+      return toObject(value, (i) => fields[i]?.type, bigint, column);
     }
     case ARROW_TYPE_ID.MAP: {
       // A map is a list of `entries: Struct<key, value>`.
       const valueType = type.children?.[0]?.type.children?.[1]?.type;
-      return toObject(value, () => valueType, bigint);
+      return toObject(value, () => valueType, bigint, column);
     }
     default:
       return typeof value === 'bigint' && bigint === 'number'
@@ -130,11 +143,12 @@ function toObject(
   row: unknown,
   typeOf: (index: number) => ArrowType | undefined,
   bigint: BigIntMode,
+  column: string,
 ): SqlRow {
   return Object.fromEntries(
     Array.from(row as Iterable<[PropertyKey, unknown]>, ([key, item], i) => {
       const type = typeOf(i);
-      return [key, type ? convert(item, type, bigint) : item];
+      return [key, type ? convert(item, type, bigint, column) : item];
     }),
   );
 }
