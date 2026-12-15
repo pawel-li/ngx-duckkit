@@ -1,15 +1,22 @@
-import { Component } from '@angular/core';
-import { sqlResource } from 'ngx-duckkit';
+import { DecimalPipe } from '@angular/common';
+import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { DuckDB } from 'ngx-duckkit';
+import { startTime } from './demo/load-time';
+import { OrdersExplorer } from './demo/orders-explorer';
+import { SqlPlayground } from './demo/sql-playground';
+import { TanStackOrders } from './demo/tanstack-orders';
+import * as snippets from './snippets';
 
 @Component({
   selector: 'app-root',
+  imports: [DecimalPipe, OrdersExplorer, SqlPlayground, TanStackOrders],
   templateUrl: './app.html',
   styleUrl: './app.css',
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class App {
-  constructor() {
-    // Comes straight from libs/ngx-duckkit/src through the tsconfig path alias.
-    // Open the browser console to see it run; replace with real examples later.
-    sqlResource();
-  }
+  protected readonly duckdb = inject(DuckDB);
+  protected readonly snippets = snippets;
+  /** How long DuckDB took to start, shown so the demo's timings include the cold start. */
+  protected readonly startTime = startTime();
 }

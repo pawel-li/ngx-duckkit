@@ -1,5 +1,5 @@
 .page {
-  max-width: 44rem;
+  max-width: 52rem;
   margin: 0 auto;
   padding: 4rem 1.5rem;
 }
@@ -41,15 +41,7 @@ section {
 
 h2 {
   margin: 0 0 0.75rem;
-  font-size: 1.125rem;
-}
-
-pre {
-  margin: 0;
-  padding: 1rem 1.25rem;
-  border-radius: 0.5rem;
-  background: var(--code-bg);
-  overflow-x: auto;
+  font-size: 1.25rem;
 }
 
 dl {
@@ -57,12 +49,21 @@ dl {
 }
 
 dt {
+  margin-top: 1rem;
   font-weight: 600;
 }
 
 dd {
   margin: 0.25rem 0 0;
   color: var(--muted);
+}
+
+ul {
+  padding-left: 1.25rem;
+}
+
+li + li {
+  margin-top: 0.5rem;
 }
 
 footer {

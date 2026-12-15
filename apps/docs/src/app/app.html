@@ -1,27 +1,305 @@
 <main class="page">
   <header>
-    <p class="eyebrow">Angular · Resource API</p>
+    <p class="eyebrow">Angular · DuckDB-WASM · Resource API</p>
     <h1>ngx-duckkit</h1>
-    <p class="lead">Angular utilities built on the Resource API.</p>
-    <p class="badge">Work in progress</p>
+    <p class="lead">
+      Run SQL in the browser. Load your data once, then filter, sort and
+      aggregate it in place with DuckDB, through Angular's Resource API, instead
+      of asking the server again for every view.
+    </p>
+    <p class="badge">0.x: the API may still change</p>
   </header>
+
+  @switch (duckdb.status()) { @case ('loading') {
+  <p class="notice">
+    Starting DuckDB in a Web Worker. Its WebAssembly file (about 8 MB) downloads
+    once; the browser caches it after that.
+  </p>
+  } @case ('ready') { @if (startTime(); as ms) {
+  <p class="notice">
+    DuckDB took {{ ms / 1000 | number: '1.1-1' }} s to start: the WebAssembly
+    download (cached after your first visit), starting DuckDB in a Web Worker,
+    and generating the 100,000 orders. Every page load waits for this before its
+    first result; the timings below are for the queries after it.
+  </p>
+  } } @case ('error') {
+  <p class="notice error">
+    DuckDB could not start: {{ duckdb.error()?.message }}
+  </p>
+  } }
+
+  <section>
+    <h2>Live demo</h2>
+    <p>
+      100,000 orders in a DuckDB table inside this page. The filters live in an
+      NgRx SignalStore; each change runs two SQL queries with
+      <code>sqlResource()</code>, in the browser, without a single request to a
+      server.
+    </p>
+    <app-orders-explorer />
+  </section>
+
+  <section>
+    <h2>SQL playground</h2>
+    <p>
+      The same database. Query the <code>orders</code> table with any DuckDB
+      SQL.
+    </p>
+    <app-sql-playground />
+  </section>
+
+  <section>
+    <h2>When to use it</h2>
+    <p>
+      ngx-duckkit pays off when people look at the same data in many ways:
+      dashboards, explorers, reports with filters. Each change then runs in the
+      page, with no request to a server. In exchange, it has costs that a server
+      query does not:
+    </p>
+    <ul>
+      <li>
+        <strong>Start-up.</strong> The first query waits for DuckDB: about 8 MB
+        of WebAssembly to download, then DuckDB starting in a Web Worker and
+        <code>init</code> loading your data. The browser caches the download;
+        starting and <code>init</code> happen again on every page load. The note
+        at the top of this page shows how long it took here.
+      </li>
+      <li>
+        <strong>Size.</strong> Everything you load is downloaded to the browser
+        and held in the tab's memory, which is limited, above all on phones.
+      </li>
+      <li>
+        <strong>Everything you load is visible.</strong> Anyone can read every
+        row you load, in DevTools or with a query of their own, as in the
+        playground above. Load only data the user may see in full: a
+        <code>WHERE</code> clause in the browser is not access control.
+      </li>
+      <li>
+        <strong>Freshness.</strong> What <code>init</code> loads is a snapshot.
+        To show newer data, load it again and call <code>reload()</code> on the
+        resources that read it.
+      </li>
+    </ul>
+    <p>
+      If a page shows a single view of the data, or the data is large, filtered
+      per user for permissions, or changes often, query the server instead.
+    </p>
+  </section>
 
   <section>
     <h2>Installation</h2>
-    <pre><code>npm install ngx-duckkit</code></pre>
+    <pre><code>{{ snippets.INSTALL }}</code></pre>
+    <p>
+      Requires Angular 22. <code>&#64;duckdb/duckdb-wasm</code> is a peer
+      dependency, imported only when the first query runs, so it adds nothing to
+      your initial bundle.
+    </p>
+  </section>
+
+  <section>
+    <h2>Quick start</h2>
+    <p>Configure the database, and load the data once:</p>
+    <pre><code>{{ snippets.PROVIDE }}</code></pre>
+    <p>Then query it from a component, a service or a store:</p>
+    <pre><code>{{ snippets.COMPONENT }}</code></pre>
+    <p>
+      <code>sqlResource()</code> returns a regular Angular
+      <code>ResourceRef</code>, so <code>value()</code>, <code>status()</code>,
+      <code>error()</code>, <code>isLoading()</code>, <code>reload()</code> and
+      resource chaining work as they do for <code>httpResource()</code>. When
+      the query function returns <code>undefined</code>, the resource stays
+      idle.
+    </p>
+  </section>
+
+  <section>
+    <h2>Values in queries: the <code>sql</code> tag</h2>
+    <p>
+      Interpolated values become bound parameters and never part of the SQL
+      text, so user input cannot change the query.
+    </p>
+    <pre><code>{{ snippets.SQL_TAG }}</code></pre>
   </section>
 
   <section>
     <h2>API</h2>
     <dl>
-      <dt><code>sqlResource()</code></dt>
-      <dd>Placeholder: logs a message to the browser console for now.</dd>
+      <dt><code>sqlResource(query, parser?, options?)</code></dt>
+      <dd>
+        A resource holding the rows of a query. <code>query</code> is SQL text,
+        an <code>sql</code> query, or a function that builds one with the
+        <code>sql</code> tag it receives:
+        <code>({{ '{' }} sql {{ '}' }}) =&gt; sql`…`</code>. An optional second
+        argument checks each row and types it: a Standard Schema from Zod,
+        Valibot, ArkType or another library, an object with a
+        <code>parse</code> method, or a function. Its output becomes the row
+        type, and a row that fails puts the resource in the
+        <code>error</code> state with a <code>SqlRowValidationError</code>
+        listing the schema's issues. Options come last:
+        <code>defaultValue</code>, <code>equal</code>, <code>injector</code>,
+        <code>debugName</code>.
+      </dd>
+      <dt><code>sql`…`</code></dt>
+      <dd>
+        Tagged template that builds a query with bound parameters, list
+        expansion and fragments.
+      </dd>
+      <dt><code>provideDuckDB(options?)</code></dt>
+      <dd>
+        Configures the database for the app or a route: <code>init</code> (load
+        data, once), <code>bundles</code>, <code>config</code>,
+        <code>logger</code>, <code>bigint</code> (<code>'number'</code> or
+        <code>'bigint'</code>) and <code>instantiate</code>. Required: where
+        none is in scope, injecting <code>DuckDB</code> throws rather than start
+        a second, empty database.
+      </dd>
+      <dt><code>DuckDB</code></dt>
+      <dd>
+        The injectable database: <code>query()</code> for one-off queries (with
+        an <code>AbortSignal</code>; a query DuckDB rejects fails with a
+        <code>SqlQueryError</code> that names it), <code>status()</code> and
+        <code>error()</code> signals, and <code>database()</code> /
+        <code>connection()</code> for the full DuckDB-WASM API.
+      </dd>
+      <dt><code>selfHostedBundles(baseUrl?)</code></dt>
+      <dd>Loads DuckDB-WASM from your own origin instead of jsDelivr.</dd>
     </dl>
+  </section>
+
+  <section>
+    <h2>NgRx</h2>
+    <p>
+      In a SignalStore, create the resource in <code>withProps()</code>; it
+      reads store state like any other signal:
+    </p>
+    <pre><code>{{ snippets.SIGNAL_STORE }}</code></pre>
+    <p>
+      With <code>&#64;ngrx/store</code>, feed selectors into the query, or query
+      from an effect:
+    </p>
+    <pre><code>{{ snippets.NGRX_STORE }}</code></pre>
+    <p>
+      Rows are plain objects that JSON can serialise, unless they hold a
+      <code>BLOB</code> (64-bit integers become numbers by default), so they can
+      go into store state and devtools as they are.
+    </p>
+  </section>
+
+  <section>
+    <h2>TanStack Query</h2>
+    <p>
+      <code>DuckDB.query()</code> works as the query function of TanStack
+      Query's <code>injectQuery()</code>. TanStack Query then adds what
+      <code>sqlResource()</code> does not have: results cached by key and shared
+      between components, and invalidation after a write. Pick a region, then go
+      back to one you saw: its rows appear at once, with the time they were
+      fetched. <em>Invalidate and refetch</em> runs the SQL again.
+    </p>
+    <app-tanstack-orders />
+    <pre><code>{{ snippets.TANSTACK_QUERY }}</code></pre>
+    <p>
+      Pass TanStack Query's <code>signal</code> on: when it cancels a query,
+      <code>DuckDB.query()</code> stops waiting and drops the result (DuckDB
+      finishes the query in its worker). <code>sqlResource()</code> still hands
+      the query function the <code>sql</code> tag and checks rows against a
+      schema; with TanStack Query, import <code>sql</code> and call
+      <code>parseRows()</code> yourself.
+    </p>
+  </section>
+
+  <section>
+    <h2>Nx, and serving DuckDB yourself</h2>
+    <p>
+      By default the DuckDB-WASM files come from jsDelivr, the quickest way to
+      start. In production, serve them from your own origin: your users'
+      browsers then send no request to a third party, the files cannot change or
+      go away under you, and a service worker can cache them with the rest of
+      your app for offline use. Copy them into your build and point
+      <code>provideDuckDB()</code> at them:
+    </p>
+    <pre><code>{{ snippets.SELF_HOST }}</code></pre>
+    <p>
+      With a Content Security Policy, allow
+      <code>'wasm-unsafe-eval'</code> in <code>script-src</code>, so that DuckDB
+      can compile. Self-hosted, the worker starts from your own origin, so
+      <code>'self'</code> covers the rest. From jsDelivr, the worker starts from
+      a <code>blob:</code> URL, as browsers start workers only from the page's
+      origin: also allow <code>blob:</code> in <code>worker-src</code>, and
+      <code>https://cdn.jsdelivr.net</code> in <code>script-src</code> and
+      <code>connect-src</code>.
+    </p>
+  </section>
+
+  <section>
+    <h2>Good to know</h2>
+    <ul>
+      <li>
+        Browser only. DuckDB-WASM runs in a Web Worker. On the server (SSR),
+        <code>sqlResource()</code> stays <code>idle</code> and holds its default
+        value, and <code>DuckDB.query()</code> rejects.
+      </li>
+      <li>
+        All queries share one connection and run one at a time in the worker. A
+        superseded query is abandoned, not cancelled: it finishes in the worker
+        and its result is dropped.
+      </li>
+      <li>
+        <code>DuckDB.connection()</code> is that same connection, so what you
+        run on it applies to every query: a <code>SET</code>, a
+        <code>USE</code>, and above all a transaction, since queries from
+        resources run inside it until you commit. Make settings in
+        <code>init</code>, and write inside a transaction on a connection of
+        your own, from <code>(await duckdb.database()).connect()</code>, closed
+        when you are done.
+      </li>
+      <li>
+        Every row of a result becomes an object on the main thread, so a query
+        that returns hundreds of thousands of rows can freeze the page.
+        Aggregate in SQL, and add a <code>LIMIT</code> to queries whose size you
+        don't control.
+      </li>
+      <li>
+        <code>DECIMAL</code> and 64-bit integers arrive as numbers,
+        <code>DATE</code> and <code>TIMESTAMP</code> as epoch milliseconds,
+        <code>TIME</code> as milliseconds since midnight, and
+        <code>BLOB</code> as a <code>Uint8Array</code>. Cast to
+        <code>VARCHAR</code> in SQL for exact decimals. A query that returns an
+        <code>INTERVAL</code> fails, as Apache Arrow for JavaScript decodes
+        intervals wrongly: convert them with <code>epoch(…)</code> or a cast to
+        <code>VARCHAR</code>.
+      </li>
+      <li>
+        A <code>DATE</code> is midnight UTC, and a <code>TIMESTAMP</code> its
+        wall-clock time read as UTC. Format both in UTC, with
+        <code>date: 'mediumDate' : 'UTC'</code>: otherwise
+        <code>DatePipe</code> shifts them into the browser's time zone, and
+        anywhere west of UTC a date shows as the day before.
+      </li>
+      <li>
+        The app is not stable until DuckDB has started. Angular counts a loading
+        resource as pending work, so
+        <code>ApplicationRef.whenStable()</code> waits for the first query,
+        DuckDB's download and <code>init</code> included, and so does anything
+        that waits for it, such as the service worker's default
+        <code>registerWhenStable:30000</code> registration. Pass
+        <code>registrationStrategy: 'registerImmediately'</code> to
+        <code>provideServiceWorker()</code> if it should not wait.
+      </li>
+      <li>
+        The database lives in memory and is rebuilt on every page load, unless
+        you open a file in the browser's private storage (OPFS) with
+        <code>config.path</code>.
+      </li>
+    </ul>
   </section>
 
   <footer>
     <a href="https://github.com/pawel-li/ngx-duckkit">GitHub</a>
     <span aria-hidden="true">·</span>
     <a href="https://www.npmjs.com/package/ngx-duckkit">npm</a>
+    <span aria-hidden="true">·</span>
+    <a href="https://duckdb.org/docs/stable/clients/wasm/overview"
+      >DuckDB-WASM docs</a
+    >
   </footer>
 </main>

@@ -1,0 +1,90 @@
+import type { AsyncDuckDB, DuckDBBundles } from '@duckdb/duckdb-wasm';
+import { InstantiateDuckDBOptions } from './types';
+
+/**
+ * Starts DuckDB-WASM in a Web Worker and returns the database.
+ *
+ * `@duckdb/duckdb-wasm` is imported on demand, so neither its JavaScript nor the `.wasm` file
+ * (about 36 MB, 8 MB gzipped) is part of the app's initial bundle. `selectBundle()` picks the
+ * fastest build the browser supports.
+ */
+export async function instantiateDuckDB(
+  options: InstantiateDuckDBOptions = {},
+): Promise<AsyncDuckDB> {
+  if (typeof Worker === 'undefined' || typeof document === 'undefined') {
+    throw new Error(
+      '[ngx-duckkit] DuckDB-WASM needs a browser with Web Workers. It cannot start on the server (SSR) or in Node.',
+    );
+  }
+
+  const duckdb = await import('@duckdb/duckdb-wasm');
+  const bundle = await duckdb.selectBundle(
+    options.bundles ?? duckdb.getJsDelivrBundles(),
+  );
+  if (!bundle.mainWorker)
+    throw new Error(
+      '[ngx-duckkit] The selected DuckDB bundle has no worker script.',
+    );
+
+  // Every URL is made absolute, as the worker resolves relative ones against its own URL.
+  const absolute = (url: string) => new URL(url, document.baseURI).href;
+  const script = absolute(bundle.mainWorker);
+
+  // A browser starts a worker only from the page's own origin. Self-hosted files are, so the
+  // worker starts from them directly, which a Content Security Policy of 'self' allows. Files
+  // from a CDN go through a blob: URL, whose worker may load scripts from any origin.
+  const blobUrl =
+    new URL(script).origin === location.origin
+      ? undefined
+      : URL.createObjectURL(
+          new Blob([`importScripts(${JSON.stringify(script)});`], {
+            type: 'text/javascript',
+          }),
+        );
+
+  const worker = new Worker(blobUrl ?? script);
+  const db = new duckdb.AsyncDuckDB(
+    options.logger ?? new duckdb.VoidLogger(),
+    worker,
+  );
+  try {
+    await db.instantiate(
+      absolute(bundle.mainModule),
+      bundle.pthreadWorker ? absolute(bundle.pthreadWorker) : null,
+    );
+    if (options.config) await db.open(options.config);
+    return db;
+  } catch (error) {
+    await db.terminate();
+    throw error;
+  } finally {
+    if (blobUrl) URL.revokeObjectURL(blobUrl);
+  }
+}
+
+/**
+ * Bundles for serving the DuckDB-WASM files from your own origin instead of jsDelivr. The
+ * worker then starts from your origin, so a Content Security Policy needs no `blob:`; it still
+ * needs `'wasm-unsafe-eval'` in `script-src` for DuckDB to compile.
+ *
+ * Copy the files into the build output with an asset entry in `project.json` (Nx) or
+ * `angular.json`:
+ *
+ * ```json
+ * {
+ *   "glob": "{duckdb-mvp.wasm,duckdb-eh.wasm,duckdb-browser-mvp.worker.js,duckdb-browser-eh.worker.js}",
+ *   "input": "node_modules/@duckdb/duckdb-wasm/dist",
+ *   "output": "duckdb"
+ * }
+ * ```
+ *
+ * @param baseUrl Folder the files are served from, relative to the document's base URL.
+ */
+export function selfHostedBundles(baseUrl = 'duckdb/'): DuckDBBundles {
+  const base = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
+  const bundle = (name: 'mvp' | 'eh') => ({
+    mainModule: `${base}duckdb-${name}.wasm`,
+    mainWorker: `${base}duckdb-browser-${name}.worker.js`,
+  });
+  return { mvp: bundle('mvp'), eh: bundle('eh') };
+}

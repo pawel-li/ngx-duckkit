@@ -1,12 +1,17 @@
 {
   "name": "ngx-duckkit",
   "version": "0.1.0",
-  "description": "Angular utilities built on the Resource API.",
+  "description": "Query DuckDB in the browser from Angular: an in-browser SQL database behind a signal-based resource.",
   "keywords": [
     "angular",
     "signals",
     "resource",
-    "sql"
+    "sql",
+    "duckdb",
+    "duckdb-wasm",
+    "wasm",
+    "ngrx",
+    "analytics"
   ],
   "license": "MIT",
   "author": "pawel-li (https://github.com/pawel-li)",
@@ -20,7 +25,8 @@
     "url": "https://github.com/pawel-li/ngx-duckkit/issues"
   },
   "peerDependencies": {
-    "@angular/core": "^22.0.0"
+    "@angular/core": "^22.0.0",
+    "@duckdb/duckdb-wasm": "^1.29.0 || ^1.33.1-dev0"
   },
   "sideEffects": false,
   "publishConfig": {
