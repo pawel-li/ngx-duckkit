@@ -53,7 +53,8 @@
     "projects": ["tag:type:core", "tag:type:component"],
     "version": {
       "preVersionCommand": "npx nx run-many -t build -p tag:type:core tag:type:component",
-      "conventionalCommits": true
+      "conventionalCommits": true,
+      "preserveMatchingDependencyRanges": false
     }
   }
 }
