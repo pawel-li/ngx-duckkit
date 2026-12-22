@@ -7,9 +7,9 @@ export type SqlRow = Record<string, unknown>;
  * How to return 64-bit integers (`BIGINT`, `UBIGINT`, `HUGEINT`, and `count(*)`, which is a
  * `BIGINT`).
  *
- * - `'number'`: plain numbers, which work in templates, `JSON.stringify` and NgRx state, but
- *   lose precision above `Number.MAX_SAFE_INTEGER` (2^53 - 1), which `hash()` values
- *   and snowflake-style ids exceed. Cast such a column to `VARCHAR` in SQL to keep it exact.
+ * - `'number'`: plain numbers, which work in templates, `JSON.stringify` and NgRx state. A value
+ *   beyond `Number.MAX_SAFE_INTEGER` (2^53 - 1), as `hash()` and snowflake-style ids give, is a
+ *   `SqlResultError` rather than a rounded number. Cast such a column to `VARCHAR` in SQL.
  * - `'bigint'`: exact `bigint` values.
  */
 export type BigIntMode = 'number' | 'bigint';

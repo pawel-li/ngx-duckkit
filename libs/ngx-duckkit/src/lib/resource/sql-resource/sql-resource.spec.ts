@@ -17,7 +17,7 @@ import { SqlRow } from '../../core/rows/types';
 import { SqlRowValidationError } from '../../core/schema/errors';
 import { SqlQueryError } from '../../database/duckdb/errors';
 import { StandardSchemaV1Result } from '../../core/schema/types';
-import { toSqlQuery } from '../../core/sql/sql';
+import { sql, toSqlQuery } from '../../core/sql/sql';
 import { SqlQuery } from '../../core/sql/types';
 import { sqlResource } from './sql-resource';
 import { SqlResourceQuery } from './types';
@@ -78,7 +78,7 @@ describe('sqlResource', () => {
   it('loads the rows of a query', async () => {
     setup();
     const ducks = create(() =>
-      sqlResource<Duck>('SELECT * FROM ducks ORDER BY id LIMIT 2'),
+      sqlResource<Duck>(sql`SELECT * FROM ducks ORDER BY id LIMIT 2`),
     );
     expect(ducks.status()).toBe('loading');
 
@@ -219,9 +219,17 @@ describe('sqlResource', () => {
     expect(query).toBeTypeOf('function');
   });
 
+  it('does not compile when the query itself is plain text', () => {
+    const region = 'EMEA';
+    // @ts-expect-error Plain text could have values pasted in, as here.
+    const query: SqlResourceQuery = `SELECT * FROM ducks WHERE region = '${region}'`;
+    expect(query).toBeTypeOf('string');
+    expectTypeOf<string>().not.toExtend<Parameters<DuckDB['query']>[0]>();
+  });
+
   it('goes into the error state with the DuckDB error', async () => {
     setup();
-    const ducks = create(() => sqlResource('SELECT * FROM geese'));
+    const ducks = create(() => sqlResource(sql`SELECT * FROM geese`));
 
     await settle();
 
@@ -239,7 +247,7 @@ describe('sqlResource', () => {
   it('goes into the error state when a parser function throws', async () => {
     setup();
     const ducks = create(() =>
-      sqlResource('SELECT name FROM ducks', (row) => {
+      sqlResource(sql`SELECT name FROM ducks`, (row) => {
         if (row['name'] === 'Teal') throw new Error('Teal is not allowed');
         return row['name'] as string;
       }),
@@ -275,7 +283,7 @@ describe('sqlResource', () => {
   it('goes into the error state when the schema rejects a row', async () => {
     setup();
     const ducks = create(() =>
-      sqlResource('SELECT 1 AS name', new DuckLabelSchema()),
+      sqlResource(sql`SELECT 1 AS name`, new DuckLabelSchema()),
     );
 
     await settle();
@@ -307,7 +315,7 @@ describe('sqlResource', () => {
     setup();
     const ducks = create(() =>
       sqlResource(
-        'SELECT name FROM ducks ORDER BY id LIMIT 1',
+        sql`SELECT name FROM ducks ORDER BY id LIMIT 1`,
         new DuckLabelSchema(),
         { defaultValue: [] },
       ),
@@ -329,7 +337,7 @@ describe('sqlResource', () => {
       },
     };
     const names = create(() =>
-      sqlResource('SELECT name FROM ducks ORDER BY id LIMIT 1', shout),
+      sqlResource(sql`SELECT name FROM ducks ORDER BY id LIMIT 1`, shout),
     );
 
     await settle();
@@ -362,9 +370,9 @@ describe('sqlResource', () => {
     setup();
     const schema = callableStandardSchema(labelDuck);
     const ducks = create(() =>
-      sqlResource('SELECT name FROM ducks ORDER BY id LIMIT 1', schema),
+      sqlResource(sql`SELECT name FROM ducks ORDER BY id LIMIT 1`, schema),
     );
-    const bad = create(() => sqlResource('SELECT 1 AS name', schema));
+    const bad = create(() => sqlResource(sql`SELECT 1 AS name`, schema));
 
     await settle();
 
@@ -388,11 +396,11 @@ describe('sqlResource', () => {
       labelDuck(value),
     );
     const ducks = create(() =>
-      sqlResource('SELECT name FROM ducks ORDER BY id LIMIT 2', schema, {
+      sqlResource(sql`SELECT name FROM ducks ORDER BY id LIMIT 2`, schema, {
         defaultValue: [],
       }),
     );
-    const bad = create(() => sqlResource(`SELECT 1 AS name`, schema));
+    const bad = create(() => sqlResource(sql`SELECT 1 AS name`, schema));
 
     await settle();
 
@@ -406,7 +414,7 @@ describe('sqlResource', () => {
 
   it('does not take a parser among the options', () => {
     const call = () =>
-      sqlResource('SELECT 1', {
+      sqlResource(sql`SELECT 1`, {
         // @ts-expect-error The parser is the second argument; the options come third.
         parse: plainStandardSchema(labelDuck),
         defaultValue: [],
@@ -418,7 +426,7 @@ describe('sqlResource', () => {
   it('holds the default value while loading', async () => {
     setup();
     const ducks = create(() =>
-      sqlResource<Duck>('SELECT * FROM ducks', { defaultValue: [] }),
+      sqlResource<Duck>(sql`SELECT * FROM ducks`, { defaultValue: [] }),
     );
 
     expect(ducks.value()).toEqual([]);
@@ -432,7 +440,7 @@ describe('sqlResource', () => {
     // The database is shared by the whole file, so start from an empty table even on a retry.
     await connection.query('CREATE OR REPLACE TABLE sightings (duck VARCHAR)');
     const count = create(() =>
-      sqlResource<{ n: number }>('SELECT count(*) AS n FROM sightings'),
+      sqlResource<{ n: number }>(sql`SELECT count(*) AS n FROM sightings`),
     );
     await settle();
     expect(count.value()).toEqual([{ n: 0 }]);
@@ -449,7 +457,7 @@ describe('sqlResource', () => {
   it('calls equal only with two row arrays, never the undefined default', async () => {
     setup();
     const equal = vi.fn((a: SqlRow[], b: SqlRow[]) => a.length === b.length);
-    const ducks = create(() => sqlResource('SELECT 1 AS a', { equal }));
+    const ducks = create(() => sqlResource(sql`SELECT 1 AS a`, { equal }));
 
     await settle();
     ducks.reload();
@@ -478,9 +486,9 @@ describe('sqlResource', () => {
 
   it('can be created outside an injection context only with an injector', async () => {
     setup();
-    expect(() => sqlResource('SELECT 1')).toThrow(/injection context/);
+    expect(() => sqlResource(sql`SELECT 1`)).toThrow(/injection context/);
 
-    const one = sqlResource('SELECT 1 AS a', {
+    const one = sqlResource(sql`SELECT 1 AS a`, {
       injector: TestBed.inject(Injector),
     });
     await settle();
@@ -490,7 +498,7 @@ describe('sqlResource', () => {
 
   it('returns to idle when destroyed', async () => {
     setup();
-    const ducks = create(() => sqlResource('SELECT 1 AS a'));
+    const ducks = create(() => sqlResource(sql`SELECT 1 AS a`));
     await settle();
 
     ducks.destroy();

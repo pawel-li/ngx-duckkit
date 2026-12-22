@@ -6,10 +6,13 @@
  */
 export const ARROW_TYPE_ID = {
   DECIMAL: 7,
+  DATE: 8,
   TIME: 9,
+  TIMESTAMP: 10,
   INTERVAL: 11,
   LIST: 12,
   STRUCT: 13,
+  UNION: 14,
   FIXED_SIZE_LIST: 16,
   MAP: 17,
 } as const;

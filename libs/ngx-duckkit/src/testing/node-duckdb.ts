@@ -89,6 +89,7 @@ export interface NodeDuckDBCalls {
   readonly prepared: { text: string; params: unknown[] }[];
   connects: number;
   closedStatements: number;
+  closedConnections: number;
   terminated: boolean;
 }
 
@@ -105,6 +106,7 @@ export function nodeDuckDB(blocking: BlockingDuckDB): {
     prepared: [],
     connects: 0,
     closedStatements: 0,
+    closedConnections: 0,
     terminated: false,
   };
 
@@ -129,7 +131,10 @@ export function nodeDuckDB(blocking: BlockingDuckDB): {
           },
         };
       },
-      close: async () => connection.close(),
+      close: async () => {
+        calls.closedConnections++;
+        connection.close();
+      },
     };
   };
 

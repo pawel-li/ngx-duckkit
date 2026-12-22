@@ -6,7 +6,7 @@ import { DuckkitErrorCode } from './types';
  * add what is needed to handle it, such as the query and DuckDB's position for a
  * `SqlQueryError`. Messages are for people and may change: check `code` or the class instead.
  *
- * It is thrown as it is only for setup mistakes, `no-provider` and `destroyed`.
+ * It is thrown as it is only for `no-provider`, `destroyed` and `worker-failed`.
  */
 export class DuckkitError<
   C extends DuckkitErrorCode = DuckkitErrorCode,

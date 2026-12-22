@@ -17,11 +17,13 @@ export const DUCKKIT_ERROR_CODE = {
   BAD_BUNDLE: 'bad-bundle',
   /** `DuckDBStartError`: the worker, the `.wasm` download, opening the database or `init` failed; `cause` is the original error. */
   START_FAILED: 'start-failed',
+  /** `DuckkitError`: the worker DuckDB runs in failed after it had started. The next query starts a new one. */
+  WORKER_FAILED: 'worker-failed',
   /** `SqlQueryError`: DuckDB rejected the query, such as for a syntax error or a missing table. */
   QUERY_FAILED: 'query-failed',
   /** `SqlResultError`: two columns of the result have the same name. */
   DUPLICATE_COLUMNS: 'duplicate-columns',
-  /** `SqlResultError`: a column holds values that cannot be read, such as `INTERVAL`. */
+  /** `SqlResultError`: a column holds values that cannot be read exactly, such as `INTERVAL`. */
   UNSUPPORTED_TYPE: 'unsupported-type',
   /** `SqlRowValidationError`: a row does not match the schema. */
   ROW_INVALID: 'row-invalid',

@@ -1,7 +1,15 @@
 import { DUCKKIT_ERROR_CODE } from '../errors/constants';
+import { messageOf } from '../errors/errors';
 import { ARROW_TIME_UNIT, ARROW_TYPE_ID } from './constants';
 import { SqlResultError } from './errors';
-import { ArrowField, ArrowTable, ArrowType, BigIntMode, SqlRow } from './types';
+import {
+  ArrowField,
+  ArrowTable,
+  ArrowType,
+  ArrowVector,
+  BigIntMode,
+  SqlRow,
+} from './types';
 
 /**
  * Converts an Apache Arrow table into plain objects, one per row.
@@ -15,8 +23,10 @@ import { ArrowField, ArrowTable, ArrowType, BigIntMode, SqlRow } from './types';
  *
  * Throws a {@link SqlResultError} for two columns with the same name (`duplicate-columns`), as
  * `SELECT *` over a join often gives: a row object holds one value per name, so the others
- * would be lost. Also for an `INTERVAL` value (`unsupported-type`), which Apache Arrow's
- * JavaScript reader decodes wrongly.
+ * would be lost. Also for values that cannot be read (`unsupported-type`): an `INTERVAL`, which
+ * Apache Arrow's JavaScript reader decodes wrongly; a `UNION` with a member that needs
+ * converting, as Arrow does not say which member a value is; a date or timestamp out of range, such as
+ * `'infinity'`; and, in `'number'` mode, an integer too large for a number to hold exactly.
  */
 export function tableToRows(
   table: ArrowTable,
@@ -31,7 +41,7 @@ export function tableToRows(
     const row: SqlRow = {};
     for (let c = 0; c < fields.length; c++) {
       const { name, type } = fields[c];
-      setOwn(row, name, convert(columns[c]?.get(r), type, bigint, name));
+      setOwn(row, name, read(columns[c], r, type, bigint, name));
     }
     rows[r] = row;
   }
@@ -56,6 +66,27 @@ function assertUniqueNames(fields: readonly ArrowField[]): void {
   );
 }
 
+/** One cell of the result, converted. What Arrow throws for a value becomes a {@link SqlResultError}. */
+function read(
+  vector: ArrowVector | null,
+  index: number,
+  type: ArrowType,
+  bigint: BigIntMode,
+  column: string,
+): unknown {
+  try {
+    return convert(vector?.get(index), type, bigint, column);
+  } catch (cause) {
+    if (cause instanceof SqlResultError) throw cause;
+    throw new SqlResultError(
+      DUCKKIT_ERROR_CODE.UNSUPPORTED_TYPE,
+      [column],
+      `[ngx-duckkit] Column "${column}" holds a value that cannot be read: ${messageOf(cause)} Convert it in SQL, for example with CAST(… AS VARCHAR).`,
+      { cause },
+    );
+  }
+}
+
 /** A value as plain JavaScript. `column` is the name of the result column it came from, for errors. */
 function convert(
   value: unknown,
@@ -67,7 +98,15 @@ function convert(
 
   switch (type.typeId) {
     case ARROW_TYPE_ID.DECIMAL:
-      return decimal(String(value), type.scale ?? 0, bigint);
+      return type.scale
+        ? decimal(String(value), type.scale)
+        : integer(BigInt(String(value)), bigint, column);
+    case ARROW_TYPE_ID.DATE:
+    case ARROW_TYPE_ID.TIMESTAMP:
+      // Caught by read(), which names the column. A Date cannot hold it either.
+      if (Number.isNaN(new Date(value as number).getTime()))
+        throw new RangeError('it is outside the range of a JavaScript date.');
+      return value;
     case ARROW_TYPE_ID.TIME:
       return time(value, type.unit);
     case ARROW_TYPE_ID.INTERVAL:
@@ -88,14 +127,45 @@ function convert(
     }
     case ARROW_TYPE_ID.MAP: {
       // A map is a list of `entries: Struct<key, value>`.
-      const valueType = type.children?.[0]?.type.children?.[1]?.type;
-      return toObject(value, () => valueType, bigint, column);
+      const [key, item] = type.children?.[0]?.type.children ?? [];
+      return toObject(value, () => item?.type, bigint, column, key?.type);
     }
+    case ARROW_TYPE_ID.UNION:
+      if (type.children?.some((member) => isConverted(member.type)))
+        throw new SqlResultError(
+          DUCKKIT_ERROR_CODE.UNSUPPORTED_TYPE,
+          [column],
+          `[ngx-duckkit] Column "${column}" holds UNION values with a DECIMAL, TIME, INTERVAL or nested member, which cannot be read: Apache Arrow for JavaScript does not say which member a value is. Take a member out in SQL, for example with union_extract(…), or use CAST(… AS VARCHAR).`,
+        );
+      return typeof value === 'bigint' ? integer(value, bigint, column) : value;
     default:
-      return typeof value === 'bigint' && bigint === 'number'
-        ? Number(value)
-        : value;
+      return typeof value === 'bigint' ? integer(value, bigint, column) : value;
   }
+}
+
+/** A 64-bit or larger integer, which must be exact: a rounded id would match other rows. */
+function integer(
+  value: bigint,
+  mode: BigIntMode,
+  column: string,
+): number | bigint {
+  if (mode === 'bigint') return value;
+  const n = Number(value);
+  if (Number.isSafeInteger(n)) return n;
+  throw new SqlResultError(
+    DUCKKIT_ERROR_CODE.UNSUPPORTED_TYPE,
+    [column],
+    `[ngx-duckkit] Column "${column}" holds ${value}, beyond the integers a JavaScript number holds exactly (2^53 - 1). Use CAST(… AS VARCHAR) in SQL, or CAST(… AS DOUBLE) if a rounded value will do, or set bigint: 'bigint' in provideDuckDB().`,
+  );
+}
+
+/** Whether {@link convert} needs to know that a value is of this type to read it right. */
+function isConverted(type: ArrowType): boolean {
+  return (
+    type.typeId !== ARROW_TYPE_ID.DATE &&
+    type.typeId !== ARROW_TYPE_ID.TIMESTAMP &&
+    (Object.values(ARROW_TYPE_ID) as number[]).includes(type.typeId)
+  );
 }
 
 /** A time of day as milliseconds since midnight, like `DATE` and `TIMESTAMP` values. */
@@ -117,14 +187,7 @@ function time(value: unknown, unit: number | undefined): number {
  * Arrow stores a decimal as its unscaled integer; `String()` of it gives those digits. Placing
  * the decimal point in the string (rather than dividing) keeps the nearest double exact.
  */
-function decimal(
-  unscaled: string,
-  scale: number,
-  mode: BigIntMode,
-): number | bigint {
-  if (scale === 0)
-    return mode === 'bigint' ? BigInt(unscaled) : Number(unscaled);
-
+function decimal(unscaled: string, scale: number): number {
   const negative = unscaled.startsWith('-');
   const digits = (negative ? unscaled.slice(1) : unscaled).padStart(
     scale + 1,
@@ -137,18 +200,26 @@ function decimal(
 /**
  * An Arrow struct or map row as a plain object, its values converted with the type `typeOf`
  * gives for their position. Both rows iterate as `[key, value]` pairs; their `toJSON()` is not
- * used, as it drops a `__proto__` key.
+ * used, as it drops a `__proto__` key. The keys of a map have a type too, `keyType`: those that
+ * are decimals or times are converted like values, and 64-bit integers are always exact.
  */
 function toObject(
   row: unknown,
   typeOf: (index: number) => ArrowType | undefined,
   bigint: BigIntMode,
   column: string,
+  keyType?: ArrowType,
 ): SqlRow {
+  const scalar =
+    keyType?.typeId === ARROW_TYPE_ID.DECIMAL ||
+    keyType?.typeId === ARROW_TYPE_ID.TIME;
   return Object.fromEntries(
     Array.from(row as Iterable<[PropertyKey, unknown]>, ([key, item], i) => {
       const type = typeOf(i);
-      return [key, type ? convert(item, type, bigint, column) : item];
+      const name = scalar
+        ? String(convert(key, keyType, 'bigint', column))
+        : key;
+      return [name, type ? convert(item, type, bigint, column) : item];
     }),
   );
 }

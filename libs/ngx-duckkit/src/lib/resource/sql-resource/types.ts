@@ -3,7 +3,7 @@ import {
   ResourceParamsContext,
   ValueEqualityFn,
 } from '@angular/core';
-import { SqlInput, SqlQuery, SqlTag } from '../../core/sql/types';
+import { SqlQuery, SqlQueryInit, SqlTag } from '../../core/sql/types';
 
 /**
  * Options for {@link sqlResource}. A row parser is not one of them: it is `sqlResource()`'s
@@ -32,15 +32,15 @@ export interface SqlResourceContext extends ResourceParamsContext {
 /**
  * The query for {@link sqlResource}:
  *
- * - SQL text or a {@link SqlQuery}, for a query that never changes;
+ * - a {@link SqlQuery}, for a query that never changes;
  * - a reactive function that builds the query with the `sql` tag it receives. It runs again
  *   when a signal it reads changes. When it returns `undefined`, the resource goes `idle` and
  *   runs nothing.
  *
- * The function must return a {@link SqlQuery}, not a string, so a value can never be pasted
+ * Neither form takes a string, so a value can never be pasted
  * into SQL text by mistake. To run text built at run time, such as a query typed into an SQL
  * editor, pass it through `toSqlQuery()`.
  */
 export type SqlResourceQuery =
-  | SqlInput
+  | SqlQueryInit
   | ((context: SqlResourceContext) => SqlQuery | undefined);

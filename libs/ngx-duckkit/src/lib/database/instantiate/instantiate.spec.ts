@@ -1,5 +1,6 @@
 import { AsyncDuckDB, DuckDBBundles } from '@duckdb/duckdb-wasm';
 import { duckdbDistFiles } from '../../../testing/node-duckdb';
+import { WORKER_FAILURES } from './constants';
 import { instantiateDuckDB, selfHostedBundles } from './instantiate';
 
 interface WorkerMessage {
@@ -12,6 +13,8 @@ interface WorkerMessage {
 let workers: FakeWorker[];
 /** A request type the fake worker answers with an error, as the real one does when it fails. */
 let failOn: string | undefined;
+/** A request type on which the fake worker dies: an `error` event, and no answer. */
+let dieOn: string | undefined;
 /** The blobs handed to `URL.createObjectURL()`, by the URL it returned. */
 let blobs: Map<string, Blob>;
 /** The URLs handed to `URL.revokeObjectURL()`. */
@@ -33,6 +36,11 @@ class FakeWorker extends EventTarget {
 
   postMessage(message: WorkerMessage): void {
     this.messages.push(message);
+    if (message.type === dieOn) {
+      // As for a script that does not load: a plain event, with no message.
+      queueMicrotask(() => this.dispatchEvent(new Event('error')));
+      return;
+    }
     const failed = message.type === failOn;
     const data = failed
       ? { name: 'Error', message: `${message.type} failed`, stack: '' }
@@ -76,6 +84,9 @@ describe('instantiateDuckDB', () => {
   beforeEach(() => {
     workers = [];
     failOn = undefined;
+    dieOn = undefined;
+    // DuckDB-WASM logs worker errors.
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
     blobs = new Map();
     revoked = [];
     vi.stubGlobal('Worker', FakeWorker);
@@ -91,6 +102,7 @@ describe('instantiateDuckDB', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
     URL.createObjectURL = createObjectURL;
     URL.revokeObjectURL = revokeObjectURL;
   });
@@ -179,6 +191,63 @@ describe('instantiateDuckDB', () => {
       }),
     ).rejects.toThrow('OPEN failed');
     expect(workers[0].terminated).toBe(true);
+  });
+
+  it.each(['INSTANTIATE', 'OPEN'])(
+    'rejects, rather than wait for ever, when the worker dies during %s',
+    async (request) => {
+      dieOn = request;
+
+      await expect(
+        instantiateDuckDB({
+          bundles: selfHostedBundles(),
+          config: { path: 'opfs://orders.db' },
+        }),
+      ).rejects.toMatchObject({
+        name: 'DuckDBStartError',
+        code: 'start-failed',
+        message: expect.stringMatching(
+          /worker failed: its script did not load/,
+        ),
+        cause: { code: 'worker-failed' },
+      });
+      expect(workers[0].terminated).toBe(true);
+    },
+  );
+
+  it('reports a worker that dies after the start', async () => {
+    const db = await instantiateDuckDB({ bundles: selfHostedBundles() });
+    const failure = WORKER_FAILURES.get(db);
+    expect(failure?.aborted).toBe(false);
+
+    const cause = new Error('out of memory');
+    workers[0].dispatchEvent(
+      new ErrorEvent('error', { message: 'out of memory', error: cause }),
+    );
+
+    expect(failure?.reason).toMatchObject({
+      code: 'worker-failed',
+      message: expect.stringMatching(/out of memory/),
+      cause,
+    });
+  });
+
+  it('revokes the blob: URL when the browser refuses to create the worker', async () => {
+    vi.stubGlobal(
+      'Worker',
+      class {
+        constructor() {
+          throw new Error('blocked');
+        }
+      },
+    );
+
+    await expect(instantiateDuckDB()).rejects.toMatchObject({
+      code: 'start-failed',
+      message: 'blocked',
+    });
+    expect(revoked).toEqual([...blobs.keys()]);
+    expect(revoked).toHaveLength(1);
   });
 
   it('rejects a bundle without a worker script, before starting a worker', async () => {

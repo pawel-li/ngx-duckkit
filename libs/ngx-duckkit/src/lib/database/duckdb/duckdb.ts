@@ -9,7 +9,8 @@ import {
   signal,
 } from '@angular/core';
 import type { AsyncDuckDB, AsyncDuckDBConnection } from '@duckdb/duckdb-wasm';
-import { DuckDBStartError, toStartError } from '../instantiate/errors';
+import { toStartError } from '../instantiate/errors';
+import { WORKER_FAILURES } from '../instantiate/constants';
 import { instantiateDuckDB } from '../instantiate/instantiate';
 import { DUCKKIT_ERROR_CODE } from '../../core/errors/constants';
 import { DuckkitError } from '../../core/errors/errors';
@@ -17,12 +18,15 @@ import { SqlResultError } from '../../core/rows/errors';
 import { tableToRows } from '../../core/rows/rows';
 import { ArrowTable, SqlRow } from '../../core/rows/types';
 import { toSqlQuery } from '../../core/sql/sql';
-import { SqlInput, SqlParam, SqlQuery } from '../../core/sql/types';
+import { SqlParam, SqlQuery, SqlQueryInit } from '../../core/sql/types';
+import { TaskQueue, abortable, throwIfAborted } from '../../core/tasks/tasks';
+import { AbortSignals } from '../../core/tasks/types';
 import { DUCKDB_OPTIONS } from './constants';
 import { SqlQueryError } from './errors';
 import {
   DuckDBInitContext,
   DuckDBOptions,
+  DuckDBSession,
   DuckDBStatus,
   QueryOptions,
 } from './types';
@@ -58,7 +62,9 @@ export function provideDuckDB(
 /**
  * An in-browser DuckDB database, running in a Web Worker.
  *
- * DuckDB starts lazily, on the first query. All queries share one connection.
+ * DuckDB starts lazily, on the first query. All queries share one connection and run one at a
+ * time. When the worker fails, the queries waiting for it reject and the next one starts DuckDB
+ * again, `init` included.
  */
 @Injectable({
   providedIn: 'root',
@@ -70,47 +76,70 @@ export class DuckDB {
     inject(DUCKDB_OPTIONS, { optional: true }) ?? {};
   readonly #injector = inject(Injector);
   readonly #status = signal<DuckDBStatus>('idle');
-  readonly #error = signal<DuckDBStartError | undefined>(undefined);
-  #started: Promise<DuckDBInitContext> | undefined;
-  #destroyed = false;
+  readonly #error = signal<DuckkitError | undefined>(undefined);
+  /** Aborts when the injector is destroyed, which ends every query. */
+  readonly #destroyed = new AbortController();
+  #started: Promise<DuckDBSession> | undefined;
 
-  /** `idle` until the first query, `loading` while DuckDB downloads and `init` runs, then `ready` or `error`. */
+  /** `idle` until the first query, `loading` while DuckDB downloads and `init` runs, then `ready` or `error`. A worker that fails later gives `error` too. */
   readonly status = this.#status.asReadonly();
-  /** Why starting failed, while `status` is `error`. The next query tries again. */
+  /**
+   * While `status` is `error`, why: a `DuckDBStartError` when starting failed, or a
+   * `DuckkitError` with the code `worker-failed` when the worker failed after that. The next
+   * query tries again.
+   */
   readonly error = this.#error.asReadonly();
 
   constructor() {
     inject(DestroyRef).onDestroy(() => {
-      this.#destroyed = true;
-      this.#started?.then(({ db }) => db.terminate()).catch(() => undefined);
+      this.#destroyed.abort(
+        new DuckkitError(
+          DUCKKIT_ERROR_CODE.DESTROYED,
+          '[ngx-duckkit] DuckDB was used after its injector was destroyed.',
+        ),
+      );
+      // A start still under way sees the signal, and cleans up after itself.
+      this.#started
+        ?.then(({ db, connection }) => this.#release(db, connection))
+        .catch(() => undefined);
     });
   }
 
   /**
    * Runs a query and returns its rows as plain objects.
    *
-   * Values bound with the {@link sql} tag are sent as prepared-statement parameters. The row
+   * Takes a query from the `sql` tag, whose values are sent as prepared-statement parameters.
+   * Plain text does not compile, as values may be pasted into it: pass text you trust as a
+   * whole through `toSqlQuery()`. The row
    * type is not checked; pass the rows to `parseRows()` to validate them, as `sqlResource()`
    * does with a schema.
    *
    * Rejects with a {@link SqlQueryError} when DuckDB rejects the query, a `SqlResultError`
    * when its result cannot be turned into rows, a `DuckDBStartError` when DuckDB did not
-   * start, and with the signal's reason once it aborts. The first two name the query.
+   * start, a `DuckkitError` when the worker fails (`worker-failed`) or the injector is destroyed
+   * (`destroyed`), and with the signal's reason once it aborts. The first two name the query.
+   *
+   * A query aborted before its turn never runs; one that DuckDB is running finishes in the
+   * worker, and its result is dropped.
    */
   async query<T = SqlRow>(
-    input: SqlInput,
+    input: SqlQueryInit,
     options: QueryOptions = {},
   ): Promise<T[]> {
     const { signal } = options;
     const query = toSqlQuery(input);
     signal?.throwIfAborted();
 
-    const { connection } = await abortable(this.#start(), signal);
-    const table = await abortable(
-      run(connection, query).catch((cause: unknown) => {
-        throw new SqlQueryError(query, cause);
-      }),
+    const { connection, queue, failure } = await abortable(this.#start(), [
       signal,
+    ]);
+    const signals = [signal, failure, this.#destroyed.signal];
+    const table = await queue.run(
+      () =>
+        run(connection, query, signals).catch((cause: unknown) => {
+          throw new SqlQueryError(query, cause);
+        }),
+      signals,
     );
     try {
       return tableToRows(table, this.#options.bigint) as T[];
@@ -119,6 +148,7 @@ export class DuckDB {
       if (!(error instanceof SqlResultError)) throw error;
       throw new SqlResultError(error.code, error.columns, error.message, {
         query,
+        cause: error.cause,
       });
     }
   }
@@ -139,15 +169,9 @@ export class DuckDB {
     return this.#start().then(({ connection }) => connection);
   }
 
-  #start(): Promise<DuckDBInitContext> {
-    if (this.#destroyed) {
-      return Promise.reject(
-        new DuckkitError(
-          DUCKKIT_ERROR_CODE.DESTROYED,
-          '[ngx-duckkit] DuckDB was used after its injector was destroyed.',
-        ),
-      );
-    }
+  #start(): Promise<DuckDBSession> {
+    const destroyed = this.#destroyed.signal;
+    if (destroyed.aborted) return Promise.reject(destroyed.reason);
     if (!this.#started) {
       const started = this.#boot();
       this.#started = started;
@@ -157,36 +181,75 @@ export class DuckDB {
         if (this.#started === started) this.#started = undefined;
       });
     }
-    return this.#started;
+    return abortable(this.#started, [destroyed]);
   }
 
-  async #boot(): Promise<DuckDBInitContext> {
+  async #boot(): Promise<DuckDBSession> {
     this.#status.set('loading');
     this.#error.set(undefined);
 
+    const destroyed = this.#destroyed.signal;
     let db: AsyncDuckDB | undefined;
+    let connecting: Promise<AsyncDuckDBConnection> | undefined;
     try {
       db = await (this.#options.instantiate?.() ??
         instantiateDuckDB(this.#options));
-      const started: DuckDBInitContext = { db, connection: await db.connect() };
+      const failure = WORKER_FAILURES.get(db);
+      const signals = [failure, destroyed];
+      throwIfAborted(signals);
+
+      connecting = db.connect();
+      const connection = await abortable(connecting, signals);
+      const context: DuckDBInitContext = { db, connection };
       const init = this.#options.init;
-      if (init)
-        await runInInjectionContext(this.#injector, () => init(started));
+      if (init) {
+        const done = runInInjectionContext(this.#injector, () => init(context));
+        await abortable(Promise.resolve(done), signals);
+      }
       // For SqlQueryError's position and suggestions. Set after init, whose errors stay text.
       // A DuckDB without the setting keeps reporting text, which SqlQueryError also reads.
-      await started.connection
-        .query('SET errors_as_json = true')
-        .catch(() => undefined);
+      await abortable(
+        connection.query('SET errors_as_json = true').catch(() => undefined),
+        signals,
+      );
+      throwIfAborted(signals);
 
+      // Before any query listens, so that a query started as another rejects gets a new worker.
+      failure?.addEventListener('abort', () => {
+        this.#started = undefined;
+        this.#fail(failure.reason);
+      });
       this.#status.set('ready');
-      return started;
+      return { ...context, queue: new TaskQueue(), failure };
     } catch (cause) {
       const error = toStartError(cause);
-      this.#status.set('error');
-      this.#error.set(error);
-      await db?.terminate().catch(() => undefined);
+      if (!destroyed.aborted) this.#fail(error);
+      if (db) await this.#release(db, connecting);
       throw error;
     }
+  }
+
+  #fail(error: DuckkitError): void {
+    this.#status.set('error');
+    this.#error.set(error);
+  }
+
+  /** Shuts the database down if we started it; one from `instantiate` only loses our connection. */
+  async #release(
+    db: AsyncDuckDB,
+    connection:
+      | AsyncDuckDBConnection
+      | Promise<AsyncDuckDBConnection>
+      | undefined,
+  ): Promise<void> {
+    if (!this.#options.instantiate) {
+      await db.terminate().catch(() => undefined);
+      return;
+    }
+    // Not awaited: a worker that is busy, or has failed, may answer late or never.
+    Promise.resolve(connection)
+      .then((opened) => opened?.close())
+      .catch(() => undefined);
   }
 }
 
@@ -201,14 +264,17 @@ function missingProvider(): never {
 async function run(
   connection: AsyncDuckDBConnection,
   query: SqlQuery,
+  signals: AbortSignals,
 ): Promise<ArrowTable> {
   if (query.params.length === 0) return connection.query(query.text);
 
   const statement = await connection.prepare(query.text);
   try {
+    throwIfAborted(signals);
     return await statement.query(...query.params.map(toParam));
   } finally {
-    await statement.close();
+    // A statement that does not close must not hide the result, or the query's own error.
+    await statement.close().catch(() => undefined);
   }
 }
 
@@ -223,20 +289,4 @@ function toParam(value: SqlParam): string | number | boolean | null {
     return safe ? Number(value) : value.toString();
   }
   return value;
-}
-
-/** Settles like `promise`, unless `signal` aborts first; then rejects with its reason. */
-function abortable<T>(
-  promise: Promise<T>,
-  signal: AbortSignal | undefined,
-): Promise<T> {
-  if (!signal) return promise;
-  return new Promise<T>((resolve, reject) => {
-    const onAbort = () => reject(signal.reason);
-    if (signal.aborted) return onAbort();
-    signal.addEventListener('abort', onAbort, { once: true });
-    promise
-      .then(resolve, reject)
-      .finally(() => signal.removeEventListener('abort', onAbort));
-  });
 }

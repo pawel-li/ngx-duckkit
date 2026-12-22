@@ -1,5 +1,8 @@
 import type { AsyncDuckDB, DuckDBBundles } from '@duckdb/duckdb-wasm';
 import { DUCKKIT_ERROR_CODE } from '../../core/errors/constants';
+import { DuckkitError } from '../../core/errors/errors';
+import { abortable } from '../../core/tasks/tasks';
+import { WORKER_FAILURES } from './constants';
 import { DuckDBStartError, toStartError } from './errors';
 import { InstantiateDuckDBOptions } from './types';
 
@@ -57,24 +60,47 @@ async function start(options: InstantiateDuckDBOptions): Promise<AsyncDuckDB> {
           }),
         );
 
-  const worker = new Worker(blobUrl ?? script);
-  const db = new duckdb.AsyncDuckDB(
-    options.logger ?? new duckdb.VoidLogger(),
-    worker,
-  );
+  let db: AsyncDuckDB | undefined;
   try {
-    await db.instantiate(
-      absolute(bundle.mainModule),
-      bundle.pthreadWorker ? absolute(bundle.pthreadWorker) : null,
+    const worker = new Worker(blobUrl ?? script);
+    const failure = failureOf(worker);
+    db = new duckdb.AsyncDuckDB(
+      options.logger ?? new duckdb.VoidLogger(),
+      worker,
     );
-    if (options.config) await db.open(options.config);
+    await abortable(
+      db.instantiate(
+        absolute(bundle.mainModule),
+        bundle.pthreadWorker ? absolute(bundle.pthreadWorker) : null,
+      ),
+      [failure],
+    );
+    if (options.config) await abortable(db.open(options.config), [failure]);
+    WORKER_FAILURES.set(db, failure);
     return db;
   } catch (error) {
-    await db.terminate();
+    await db?.terminate();
     throw error;
   } finally {
     if (blobUrl) URL.revokeObjectURL(blobUrl);
   }
+}
+
+/** A signal that aborts when `worker` cannot load its script, or fails later. */
+function failureOf(worker: Worker): AbortSignal {
+  const failure = new AbortController();
+  worker.addEventListener('error', (event) => {
+    // A script that does not load, as for a 404 or a Content Security Policy, gives no message.
+    const reason = event.message || 'its script did not load';
+    failure.abort(
+      new DuckkitError(
+        DUCKKIT_ERROR_CODE.WORKER_FAILED,
+        `[ngx-duckkit] The DuckDB worker failed: ${reason}`,
+        { cause: event.error ?? event },
+      ),
+    );
+  });
+  return failure.signal;
 }
 
 /**

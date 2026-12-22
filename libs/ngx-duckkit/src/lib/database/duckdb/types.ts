@@ -1,6 +1,7 @@
 import type { AsyncDuckDB, AsyncDuckDBConnection } from '@duckdb/duckdb-wasm';
 import { InstantiateDuckDBOptions } from '../instantiate/types';
 import { BigIntMode } from '../../core/rows/types';
+import { TaskQueue } from '../../core/tasks/tasks';
 
 /** The started database and the connection every query runs on, as {@link DuckDBOptions.init} receives them. */
 export interface DuckDBInitContext {
@@ -9,13 +10,22 @@ export interface DuckDBInitContext {
   readonly connection: AsyncDuckDBConnection;
 }
 
+/** A started database, with what `DuckDB` needs to run queries on it. */
+export interface DuckDBSession extends DuckDBInitContext {
+  /** Hands queries to the worker one at a time, so those aborted while they wait never reach it. */
+  readonly queue: TaskQueue;
+  /** Aborts when the worker fails; `undefined` for a database `instantiateDuckDB()` did not start. */
+  readonly failure: AbortSignal | undefined;
+}
+
 /** Options for {@link provideDuckDB}. */
 export interface DuckDBOptions extends InstantiateDuckDBOptions {
   /**
    * Runs once, after DuckDB starts and before the first query: create tables, load files,
    * install extensions. Queries wait for it, and if it fails they fail with its error.
    *
-   * It runs in an injection context, so it can call `inject()` before its first `await`.
+   * It runs in an injection context, so it can call `inject()` before its first `await`. Use the
+   * `connection` it receives, not `DuckDB.query()`, which would wait for `init` itself to end.
    */
   readonly init?: (context: DuckDBInitContext) => unknown;
   /** How to return 64-bit integers, `count(*)` included. Defaults to `'number'`. */
@@ -23,6 +33,9 @@ export interface DuckDBOptions extends InstantiateDuckDBOptions {
   /**
    * Replaces how the database is started, for example to reuse an `AsyncDuckDB` you already
    * have. The other start-up options (`bundles`, `config`, `logger`) are then ignored.
+   *
+   * The database stays yours: only the connection opened on it is closed when the injector is
+   * destroyed or starting fails, so another part of the page can go on using it.
    */
   readonly instantiate?: () => Promise<AsyncDuckDB>;
 }

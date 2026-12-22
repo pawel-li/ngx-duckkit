@@ -44,7 +44,7 @@ export interface SqlQuery extends SqlQueryInit {
   readonly [SQL_QUERY]: true;
 }
 
-/** Anything that names a query: SQL text, a {@link SqlQuery}, or a {@link SqlQueryInit}. */
+/** What {@link toSqlQuery} takes: SQL text, a {@link SqlQuery}, or a {@link SqlQueryInit}. */
 export type SqlInput = string | SqlQueryInit;
 
 /**

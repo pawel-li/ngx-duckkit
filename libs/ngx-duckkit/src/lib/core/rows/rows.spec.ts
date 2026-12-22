@@ -49,6 +49,27 @@ describe('tableToRows', () => {
     ).toEqual([{ big: 42, c: 3, ub: 7 }]);
   });
 
+  it('refuses an integer a number cannot hold exactly, rather than round it', () => {
+    expect(
+      rows(
+        `SELECT 9007199254740991::BIGINT AS a, -9007199254740991::HUGEINT AS b`,
+      ),
+    ).toEqual([{ a: 9007199254740991, b: -9007199254740991 }]);
+
+    for (const value of [
+      '9007199254740993::BIGINT',
+      '-9007199254740993::HUGEINT',
+      '[9007199254740993::BIGINT]',
+    ])
+      expect(thrown(`SELECT 1 AS n, ${value} AS id`)).toMatchObject({
+        code: 'unsupported-type',
+        columns: ['id'],
+        message: expect.stringMatching(
+          /"id" holds -?9007199254740993.*VARCHAR/,
+        ),
+      });
+  });
+
   it('returns 64-bit integers as exact bigints in bigint mode', () => {
     const [row] = rows(
       `SELECT 9007199254740993::BIGINT AS huge, 42::HUGEINT AS hi, -5::BIGINT AS neg`,
@@ -145,6 +166,60 @@ describe('tableToRows', () => {
     });
   });
 
+  it('converts the keys of a map like its values, and keeps 64-bit ones exact', () => {
+    expect(
+      rows(
+        `SELECT MAP {1.5::DECIMAL(3,1): 1, -0.5::DECIMAL(3,1): 2} AS decimals,
+                MAP {TIME '00:00:01': 1} AS times,
+                MAP {9007199254740993::BIGINT: 1} AS bigints`,
+      ),
+    ).toEqual([
+      {
+        decimals: { '1.5': 1, '-0.5': 2 },
+        times: { '1000': 1 },
+        bigints: { '9007199254740993': 1 },
+      },
+    ]);
+  });
+
+  it('reads a UNION of plain members, and refuses one whose members need converting', () => {
+    expect(
+      rows(
+        `SELECT 5::BIGINT::UNION(n BIGINT, s VARCHAR) AS u UNION ALL SELECT 'duck'::UNION(n BIGINT, s VARCHAR)`,
+      ),
+    ).toEqual([{ u: 5 }, { u: 'duck' }]);
+
+    // Read as it comes, this would be 150.
+    expect(
+      thrown(`SELECT union_value(price := 1.5::DECIMAL(4,2)) AS u`),
+    ).toMatchObject({
+      code: 'unsupported-type',
+      columns: ['u'],
+      message: expect.stringMatching(/Column "u" holds UNION .*union_extract/),
+    });
+  });
+
+  it('names the column of a value Arrow cannot read, such as an infinite date', () => {
+    for (const type of ['DATE', 'TIMESTAMP_S'])
+      expect(thrown(`SELECT 1 AS n, 'infinity'::${type} AS t`)).toMatchObject({
+        code: 'unsupported-type',
+        columns: ['t'],
+      });
+    expect(
+      rows(
+        `SELECT DATE '1900-01-01' < DATE '2024-01-01' AS b, union_value(d := DATE '1970-01-02') AS u`,
+      ),
+    ).toEqual([{ b: true, u: 86_400_000 }]);
+
+    const error = thrown(`SELECT 1 AS n, 'infinity'::TIMESTAMP AS t`);
+    expect(error).toBeInstanceOf(SqlResultError);
+    expect(error).toMatchObject({
+      code: 'unsupported-type',
+      columns: ['t'],
+      cause: expect.any(Error),
+    });
+  });
+
   it('keeps a column, struct field or map key named __proto__ as an ordinary property', () => {
     const [row] = rows(
       `SELECT 1 AS "__proto__", {'__proto__': 2} AS struct, MAP {'__proto__': 3} AS map`,
@@ -181,10 +256,13 @@ describe('ARROW_TYPE_ID', () => {
   it('matches the Type enum of apache-arrow', () => {
     expect(ARROW_TYPE_ID).toEqual({
       DECIMAL: Type.Decimal,
+      DATE: Type.Date,
       TIME: Type.Time,
+      TIMESTAMP: Type.Timestamp,
       INTERVAL: Type.Interval,
       LIST: Type.List,
       STRUCT: Type.Struct,
+      UNION: Type.Union,
       FIXED_SIZE_LIST: Type.FixedSizeList,
       MAP: Type.Map,
     });
