@@ -1,3 +1,20 @@
+## 0.3.0 (2026-12-22)
+
+### 🚀 Features
+
+- sqlIdentifier(), a Tailwind theme and a schematic that copies components ([842e2ba](https://github.com/pawel-li/ngx-duckkit/commit/842e2ba))
+- ngx-duckkit-sql-editor, an SQL editor connected to DuckDB ([f8fe28c](https://github.com/pawel-li/ngx-duckkit/commit/f8fe28c))
+- ngx-duckkit-schema-tree, a tree of tables and columns ([d9b9e3b](https://github.com/pawel-li/ngx-duckkit/commit/d9b9e3b))
+- ngx-duckkit-upload, files into DuckDB tables ([5d8e911](https://github.com/pawel-li/ngx-duckkit/commit/5d8e911))
+
+### 🩹 Fixes
+
+- free crashed workers, and stop losing infinite numbers and unnamed fields ([ed2120e](https://github.com/pawel-li/ngx-duckkit/commit/ed2120e))
+
+### ❤️ Thank You
+
+- pawel-li @pawel-li
+
 ## 0.2.0 (2026-12-22)
 
 ### 🚀 Features
