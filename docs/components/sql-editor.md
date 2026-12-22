@@ -40,8 +40,6 @@ The Run button, Ctrl+Enter or Cmd+Enter runs the selection, or everything when n
 
 ::: warning
 The text runs as it is, with everything your database allows, `DROP TABLE` included. Only run text from the person using the page.
-
-It also shares the app's connection: after a `BEGIN` without a `COMMIT`, the app's own writes are part of that transaction.
 :::
 
 ## sqlRunner()
@@ -58,7 +56,11 @@ It also shares the app's connection: after a `BEGIN` without a `COMMIT`, the app
 | `limited()` | Whether the result was cut at the limit                                                        |
 | `run()`     | Takes the editor's `run` event, or text. The same text runs again; blank text does nothing.    |
 
-Several statements run one after the other, up to the first that fails. The rows are those of the last one. A new `run()` stops the statements of the last one that have not started.
+Several statements run one after the other, up to the first that fails. The rows are those of the last one.
+
+A new `run()` replaces one that only reads. Statements that write finish first, so none is left half done.
+
+Run `BEGIN` and `COMMIT` together. The editor shares the app's connection, so a transaction that the text leaves open is rolled back, with an error that says so. While one runs, queries of the app that come in between are part of it.
 
 `EXPLAIN` and `PRAGMA` run without the limit, as DuckDB does not allow one there.
 

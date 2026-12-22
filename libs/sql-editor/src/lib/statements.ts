@@ -4,9 +4,12 @@ const READS =
 /** `WITH` can also start one of these. As a column name it only costs the limit. */
 const WRITES = /\b(insert|update|delete|merge)\b/i;
 
-/** Comments, strings and quoted names, closed or not. */
+/** Statements that open a transaction. */
+const BEGINS = /^(begin|start\s+transaction)\b/i;
+
+/** Line comments, strings and quoted names, closed or not, and where a block comment starts. */
 const OPAQUE =
-  /--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|'(?:[^']|'')*(?:'|$)|"(?:[^"]|"")*(?:"|$)|\$(\w*)\$[\s\S]*?(?:\$\1\$|$)/g;
+  /--[^\n]*|\/\*|\be'(?:[^'\\]|''|\\[\s\S])*(?:'|$)|'(?:[^']|'')*(?:'|$)|"(?:[^"]|"")*(?:"|$)|\$(\w*)\$[\s\S]*?(?:\$\1\$|$)/gi;
 
 /** What goes before a statement to limit its rows; `) LIMIT n` goes after it. */
 const LIMIT_PREFIX = 'FROM (';
@@ -18,14 +21,39 @@ export interface SqlStatement {
   readonly from: number;
   /** Whether it only returns rows, so that a limit can go around it. */
   readonly reads: boolean;
+  /** Whether it opens a transaction. */
+  readonly begins: boolean;
+}
+
+function mask(text: string): string {
+  let masked = '';
+  for (const { 0: part, index } of text.matchAll(OPAQUE)) {
+    // Inside a block comment that is already masked.
+    if (index < masked.length) continue;
+    const comment = part.startsWith('/*');
+    const end = comment ? commentEnd(text, index) : index + part.length;
+    const blank = comment || part.startsWith('--');
+    masked +=
+      text.slice(masked.length, index) +
+      (blank ? ' ' : '_').repeat(end - index);
+  }
+  return masked + text.slice(masked.length);
+}
+
+/** Where the block comment that starts at `from` ends. DuckDB lets one hold others. */
+function commentEnd(text: string, from: number): number {
+  let depth = 0;
+  for (const { 0: edge, index } of text.slice(from).matchAll(/\/\*|\*\//g)) {
+    depth += edge === '/*' ? 1 : -1;
+    if (depth === 0) return from + index + edge.length;
+  }
+  return text.length;
 }
 
 /** Splits SQL text at its semicolons, and leaves out what holds only spaces and comments. */
 export function splitStatements(text: string): SqlStatement[] {
   // Comments as spaces and quoted parts as `_`, so that every index stays the same.
-  const masked = text.replace(OPAQUE, (part) =>
-    (/^(--|\/\*)/.test(part) ? ' ' : '_').repeat(part.length),
-  );
+  const masked = mask(text);
   return [...masked.matchAll(/[^;]+/g)].flatMap(({ 0: part, index }) => {
     const code = part.trim();
     if (!code) return [];
@@ -34,6 +62,7 @@ export function splitStatements(text: string): SqlStatement[] {
       text: text.slice(from, from + code.length),
       from,
       reads: READS.test(code) && !WRITES.test(code),
+      begins: BEGINS.test(code),
     };
   });
 }
