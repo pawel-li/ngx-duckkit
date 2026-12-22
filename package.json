@@ -9,6 +9,7 @@
     "build:docs": "vitepress build docs && nx build demo --base-href /ngx-duckkit/demo/ && cp -R dist/apps/demo/browser dist/docs/demo",
     "preview:docs": "vitepress preview docs",
     "test": "nx run-many -t test",
+    "e2e": "nx build ngx-duckkit && node e2e/build-app.mjs && playwright test -c e2e",
     "lint": "nx run-many -t lint",
     "release": "nx release --skip-publish"
   },
@@ -39,6 +40,7 @@
     "@nx/js": "24.1.1",
     "@nx/web": "24.1.1",
     "@nx/workspace": "24.1.1",
+    "@playwright/test": "~1.66.1",
     "@schematics/angular": "~22.2.0",
     "@swc/helpers": "~0.5.18",
     "@typescript-eslint/utils": "^8.58.0",

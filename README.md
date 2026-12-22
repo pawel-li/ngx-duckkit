@@ -157,6 +157,17 @@ npx nx test ngx-duckkit --watch
 
 Nx caches test, lint and build results and replays them when nothing changed; add `--skip-nx-cache` to force a real run.
 
+#### Browser tests
+
+The unit tests cannot cover the Web Worker, so `e2e` does. It packs the library, installs it in a clean Angular app outside this workspace, and runs that app in Chromium, Firefox and WebKit: queries, a worker that crashes, and one that does not load.
+
+```bash
+# Once: download the browsers
+npx playwright install chromium firefox webkit
+
+npm run e2e
+```
+
 #### Lint and build
 
 ```bash
@@ -166,8 +177,9 @@ npm run lint
 # Build the library into dist/libs/ngx-duckkit, the folder published to npm
 npm run build
 
-# What CI runs on every pull request
+# What CI runs on every pull request, besides the browser tests
 npx nx run-many -t lint test build
+npm run build:docs
 ```
 
 #### Trying the built library in another app
@@ -196,11 +208,11 @@ Add `-- --dry-run` to preview a release without changing anything.
 
 ### CI/CD
 
-| Workflow      | Runs on                         | What it does                                                      |
-| ------------- | ------------------------------- | ----------------------------------------------------------------- |
-| `ci.yml`      | pull requests, pushes to `main` | Lints, tests and builds every project, and builds the docs        |
-| `publish.yml` | `v*` tags                       | Builds the library and publishes it to npm via trusted publishing |
-| `docs.yml`    | pushes to `main`                | Builds the docs and the demo and deploys them to GitHub Pages     |
+| Workflow      | Runs on                         | What it does                                                                   |
+| ------------- | ------------------------------- | ------------------------------------------------------------------------------ |
+| `ci.yml`      | pull requests, pushes to `main` | Lints, tests and builds every project and the docs, and runs the browser tests |
+| `publish.yml` | `v*` tags                       | Tests the package in browsers and publishes it to npm via trusted publishing   |
+| `docs.yml`    | pushes to `main`                | Builds the docs and the demo and deploys them to GitHub Pages                  |
 
 ### One-time setup
 
