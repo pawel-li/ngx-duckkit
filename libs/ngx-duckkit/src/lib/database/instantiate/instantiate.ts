@@ -1,0 +1,131 @@
+import type { AsyncDuckDB, DuckDBBundles } from '@duckdb/duckdb-wasm';
+import { DUCKKIT_ERROR_CODE } from '../../core/errors/constants';
+import { DuckkitError } from '../../core/errors/errors';
+import { abortable } from '../../core/tasks/tasks';
+import { WORKER_FAILURES } from './constants';
+import { DuckDBStartError, toStartError } from './errors';
+import { InstantiateDuckDBOptions } from './types';
+
+/**
+ * Starts DuckDB-WASM in a Web Worker and returns the database.
+ *
+ * `@duckdb/duckdb-wasm` is imported on demand, so neither its JavaScript nor the `.wasm` file
+ * (about 36 MB, 8 MB gzipped) is part of the app's initial bundle. `selectBundle()` picks the
+ * fastest build the browser supports.
+ *
+ * Rejects with a {@link DuckDBStartError}: `not-in-browser` on the server, `bad-bundle`, or
+ * `start-failed` with DuckDB-WASM's error as its `cause`.
+ */
+export async function instantiateDuckDB(
+  options: InstantiateDuckDBOptions = {},
+): Promise<AsyncDuckDB> {
+  try {
+    return await start(options);
+  } catch (error) {
+    throw toStartError(error);
+  }
+}
+
+async function start(options: InstantiateDuckDBOptions): Promise<AsyncDuckDB> {
+  if (typeof Worker === 'undefined' || typeof document === 'undefined') {
+    throw new DuckDBStartError(
+      DUCKKIT_ERROR_CODE.NOT_IN_BROWSER,
+      '[ngx-duckkit] DuckDB-WASM needs a browser with Web Workers. It cannot start on the server (SSR) or in Node.',
+    );
+  }
+
+  const duckdb = await import('@duckdb/duckdb-wasm');
+  const bundle = await duckdb.selectBundle(
+    options.bundles ?? duckdb.getJsDelivrBundles(),
+  );
+  if (!bundle.mainWorker)
+    throw new DuckDBStartError(
+      DUCKKIT_ERROR_CODE.BAD_BUNDLE,
+      '[ngx-duckkit] The selected DuckDB bundle has no worker script.',
+    );
+
+  // Every URL is made absolute, as the worker resolves relative ones against its own URL.
+  const absolute = (url: string) => new URL(url, document.baseURI).href;
+  const script = absolute(bundle.mainWorker);
+
+  // A browser starts a worker only from the page's own origin. Self-hosted files are, so the
+  // worker starts from them directly, which a Content Security Policy of 'self' allows. Files
+  // from a CDN go through a blob: URL, whose worker may load scripts from any origin.
+  const blobUrl =
+    new URL(script).origin === location.origin
+      ? undefined
+      : URL.createObjectURL(
+          new Blob([`importScripts(${JSON.stringify(script)});`], {
+            type: 'text/javascript',
+          }),
+        );
+
+  let db: AsyncDuckDB | undefined;
+  try {
+    const worker = new Worker(blobUrl ?? script);
+    const failure = failureOf(worker);
+    db = new duckdb.AsyncDuckDB(
+      options.logger ?? new duckdb.VoidLogger(),
+      worker,
+    );
+    await abortable(
+      db.instantiate(
+        absolute(bundle.mainModule),
+        bundle.pthreadWorker ? absolute(bundle.pthreadWorker) : null,
+      ),
+      [failure],
+    );
+    if (options.config) await abortable(db.open(options.config), [failure]);
+    WORKER_FAILURES.set(db, failure);
+    return db;
+  } catch (error) {
+    await db?.terminate();
+    throw error;
+  } finally {
+    if (blobUrl) URL.revokeObjectURL(blobUrl);
+  }
+}
+
+/** A signal that aborts when `worker` cannot load its script, or fails later. */
+function failureOf(worker: Worker): AbortSignal {
+  const failure = new AbortController();
+  worker.addEventListener('error', (event) => {
+    // A script that does not load, as for a 404 or a Content Security Policy, gives no message.
+    const reason = event.message || 'its script did not load';
+    failure.abort(
+      new DuckkitError(
+        DUCKKIT_ERROR_CODE.WORKER_FAILED,
+        `[ngx-duckkit] The DuckDB worker failed: ${reason}`,
+        { cause: event.error ?? event },
+      ),
+    );
+  });
+  return failure.signal;
+}
+
+/**
+ * Bundles for serving the DuckDB-WASM files from your own origin instead of jsDelivr. The
+ * worker then starts from your origin, so a Content Security Policy needs no `blob:`; it still
+ * needs `'wasm-unsafe-eval'` in `script-src` for DuckDB to compile.
+ *
+ * Copy the files into the build output with an asset entry in `project.json` (Nx) or
+ * `angular.json`:
+ *
+ * ```json
+ * {
+ *   "glob": "{duckdb-mvp.wasm,duckdb-eh.wasm,duckdb-browser-mvp.worker.js,duckdb-browser-eh.worker.js}",
+ *   "input": "node_modules/@duckdb/duckdb-wasm/dist",
+ *   "output": "duckdb"
+ * }
+ * ```
+ *
+ * @param baseUrl Folder the files are served from, relative to the document's base URL.
+ */
+export function selfHostedBundles(baseUrl = 'duckdb/'): DuckDBBundles {
+  const base = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
+  const bundle = (name: 'mvp' | 'eh') => ({
+    mainModule: `${base}duckdb-${name}.wasm`,
+    mainWorker: `${base}duckdb-browser-${name}.worker.js`,
+  });
+  return { mvp: bundle('mvp'), eh: bundle('eh') };
+}

@@ -1,0 +1,115 @@
+<div class="card" [class.busy]="store.loading()">
+  <div class="filters">
+    <label>
+      Region
+      <select #region (change)="store.setRegion(region.value)">
+        <option value="All" [selected]="store.region() === 'All'">
+          All regions
+        </option>
+        @for (r of regions; track r) {
+        <option [value]="r" [selected]="store.region() === r">{{ r }}</option>
+        }
+      </select>
+    </label>
+
+    <label>
+      Amount at least {{ store.minAmount() | currency: 'USD' : 'symbol' :
+      '1.0-0' }}
+      <input
+        #amount
+        type="range"
+        min="0"
+        max="490"
+        step="10"
+        [value]="store.minAmount()"
+        (input)="store.setMinAmount(amount.valueAsNumber)"
+      />
+    </label>
+
+    <label>
+      Product
+      <input
+        #product
+        type="search"
+        placeholder="e.g. boots"
+        [value]="store.product()"
+        (input)="store.setProduct(product.value)"
+      />
+    </label>
+
+    <button type="button" class="secondary" (click)="store.reset()">
+      Reset
+    </button>
+  </div>
+
+  @if (store.error(); as error) {
+  <p class="notice error">{{ error.message }}</p>
+  }
+
+  <div class="kpis">
+    <div>
+      <span class="kpi">{{ store.orderCount() | number }}</span>
+      <span class="label">of {{ total | number }} orders match</span>
+    </div>
+    <div>
+      <span class="kpi"
+        >{{ store.revenue() | currency: 'USD' : 'symbol' : '1.0-0' }}</span
+      >
+      <span class="label">revenue</span>
+    </div>
+    <div>
+      <span class="kpi"
+        >{{ elapsed() === undefined ? '–' : elapsed() + ' ms' }}</span
+      >
+      <span class="label">to update, with no server request</span>
+    </div>
+  </div>
+
+  <h3>Revenue by region</h3>
+  <ul class="bars">
+    @for (row of store.summary(); track row.region) {
+    <li>
+      <span>{{ row.region }}</span>
+      <span class="track"
+        ><span
+          class="bar"
+          [style.width.%]="(row.revenue / store.maxRevenue()) * 100"
+        ></span
+      ></span>
+      <span class="num"
+        >{{ row.revenue | currency: 'USD' : 'symbol' : '1.0-0' }}</span
+      >
+    </li>
+    } @empty {
+    <li class="empty">No orders match these filters.</li>
+    }
+  </ul>
+
+  <h3>Largest orders</h3>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th class="num">#</th>
+          <th>Date</th>
+          <th>Region</th>
+          <th>Product</th>
+          <th class="num">Qty</th>
+          <th class="num">Amount</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (order of store.top(); track order.id) {
+        <tr>
+          <td class="num">{{ order.id }}</td>
+          <td>{{ order.ordered_on | date: 'mediumDate' : 'UTC' }}</td>
+          <td>{{ order.region }}</td>
+          <td>{{ order.product }}</td>
+          <td class="num">{{ order.quantity }}</td>
+          <td class="num">{{ order.amount | currency: 'USD' }}</td>
+        </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+</div>

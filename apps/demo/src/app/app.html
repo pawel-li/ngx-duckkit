@@ -1,0 +1,111 @@
+<main class="page">
+  <header>
+    <p class="eyebrow">
+      <a href="https://pawel-li.github.io/ngx-duckkit/">ngx-duckkit</a>
+    </p>
+    <h1>Live demo</h1>
+    <p class="lead">
+      100,000 orders in a DuckDB table inside this page. Every filter below runs
+      SQL in the browser, without a single request to a server.
+    </p>
+  </header>
+
+  @switch (duckdb.status()) { @case ('loading') {
+  <p class="notice">
+    Starting DuckDB in a Web Worker. Its WebAssembly file (about 8 MB) downloads
+    once; the browser caches it after that.
+  </p>
+  } @case ('ready') { @if (startTime(); as ms) {
+  <p class="notice">
+    DuckDB took {{ ms / 1000 | number: '1.1-1' }} s to start: the WebAssembly
+    download (cached after your first visit), starting DuckDB in a Web Worker,
+    and generating the 100,000 orders. Every page load waits for this before its
+    first result; the timings below are for the queries after it.
+  </p>
+  } } @case ('error') {
+  <p class="notice error">
+    DuckDB is not running: {{ duckdb.error()?.message }}
+  </p>
+  } }
+
+  <section>
+    <h2>Orders explorer</h2>
+    <p>
+      The filters live in an NgRx SignalStore; each change runs two queries with
+      <code>sqlResource()</code>.
+    </p>
+    <app-orders-explorer />
+  </section>
+
+  <section>
+    <h2>SQL playground</h2>
+    <p>Query the <code>orders</code> table with any DuckDB SQL.</p>
+    <app-sql-playground />
+  </section>
+
+  <section>
+    <h2>TanStack Query</h2>
+    <p>
+      Pick a region, then go back to one you saw: its rows appear at once, from
+      the cache.
+    </p>
+    <app-tanstack-orders />
+  </section>
+
+  <section id="revenue-by-region">
+    <h2>Filters shared by several queries</h2>
+    <p>
+      <a
+        href="https://pawel-li.github.io/ngx-duckkit/examples/revenue-by-region"
+        >Read the code</a
+      >
+    </p>
+    <div class="card"><app-revenue-by-region /></div>
+  </section>
+
+  <section id="order-search">
+    <h2>Search with pages</h2>
+    <p>
+      <a href="https://pawel-li.github.io/ngx-duckkit/examples/order-search"
+        >Read the code</a
+      >
+    </p>
+    <div class="card"><app-order-search /></div>
+  </section>
+
+  <section id="csv-viewer">
+    <h2>Open a CSV file</h2>
+    <p>
+      <a href="https://pawel-li.github.io/ngx-duckkit/examples/csv-viewer"
+        >Read the code</a
+      >
+    </p>
+    <div class="card"><app-csv-viewer /></div>
+  </section>
+
+  <section id="notes">
+    <h2>Write, then read again</h2>
+    <p>
+      <a href="https://pawel-li.github.io/ngx-duckkit/examples/notes"
+        >Read the code</a
+      >
+    </p>
+    <div class="card"><app-notes /></div>
+  </section>
+
+  <section id="sql-editor">
+    <h2>SQL editor with error hints</h2>
+    <p>
+      <a href="https://pawel-li.github.io/ngx-duckkit/examples/sql-editor"
+        >Read the code</a
+      >
+    </p>
+    <div class="card"><app-sql-editor /></div>
+  </section>
+
+  <footer>
+    <a href="https://pawel-li.github.io/ngx-duckkit/">Documentation</a>
+    <span aria-hidden="true">·</span>
+    <a href="https://github.com/pawel-li/ngx-duckkit">GitHub</a>
+  </footer>
+</main>

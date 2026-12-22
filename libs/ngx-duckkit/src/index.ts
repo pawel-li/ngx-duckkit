@@ -1,1 +1,58 @@
-export * from './lib/sql-resource';
+// The public API, grouped by layer. Each layer imports only from the layers below it.
+
+// resource: what components call.
+export { sqlResource } from './lib/resource/sql-resource/sql-resource';
+export type {
+  SqlResourceContext,
+  SqlResourceOptions,
+  SqlResourceQuery,
+} from './lib/resource/sql-resource/types';
+
+// database: DuckDB-WASM inside Angular.
+export { DuckDB, provideDuckDB } from './lib/database/duckdb/duckdb';
+export { SqlQueryError } from './lib/database/duckdb/errors';
+export type {
+  DuckDBInitContext,
+  DuckDBOptions,
+  DuckDBStatus,
+  QueryOptions,
+} from './lib/database/duckdb/types';
+export {
+  instantiateDuckDB,
+  selfHostedBundles,
+} from './lib/database/instantiate/instantiate';
+export type {
+  DuckDBStartErrorCode,
+  InstantiateDuckDBOptions,
+} from './lib/database/instantiate/types';
+export { DuckDBStartError } from './lib/database/instantiate/errors';
+
+// core: plain TypeScript, no Angular or DuckDB-WASM.
+export { DUCKKIT_ERROR_CODE } from './lib/core/errors/constants';
+export { DuckkitError, isDuckkitError } from './lib/core/errors/errors';
+export type { DuckkitErrorCode } from './lib/core/errors/types';
+export { isSqlQuery, sql, toSqlQuery } from './lib/core/sql/sql';
+export type {
+  SqlInput,
+  SqlParam,
+  SqlQuery,
+  SqlQueryInit,
+  SqlTag,
+  SqlValue,
+} from './lib/core/sql/types';
+export { tableToRows } from './lib/core/rows/rows';
+export type {
+  ArrowTable,
+  BigIntMode,
+  SqlResultErrorCode,
+  SqlRow,
+} from './lib/core/rows/types';
+export { SqlResultError } from './lib/core/rows/errors';
+export { parseRows } from './lib/core/schema/schema';
+export { SqlRowValidationError } from './lib/core/schema/errors';
+export type {
+  SqlRowParser,
+  SqlRowSchema,
+  StandardSchemaV1,
+  StandardSchemaV1Issue,
+} from './lib/core/schema/types';

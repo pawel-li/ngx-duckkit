@@ -1,0 +1,54 @@
+<div class="card" [class.busy]="orders.isFetching()">
+  <div class="filters">
+    @for (r of regions; track r) {
+    <button
+      type="button"
+      [class.secondary]="region() !== r"
+      [attr.aria-pressed]="region() === r"
+      (click)="region.set(r)"
+    >
+      {{ r }}
+    </button>
+    }
+    <button type="button" class="secondary" (click)="refresh()">
+      Invalidate and refetch
+    </button>
+  </div>
+
+  @if (orders.error(); as error) {
+  <p class="notice error">{{ error.message }}</p>
+  }
+
+  <p class="label" aria-live="polite">
+    @if (orders.isFetching()) { Running the SQL in DuckDB… } @else if
+    (orders.isSuccess()) { {{ region() }} rows fetched from DuckDB at {{
+    orders.dataUpdatedAt() | date: 'mediumTime' }}, cached by TanStack Query. }
+  </p>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th class="num">#</th>
+          <th>Date</th>
+          <th>Region</th>
+          <th>Product</th>
+          <th class="num">Qty</th>
+          <th class="num">Amount</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (order of orders.data() ?? []; track order.id) {
+        <tr>
+          <td class="num">{{ order.id }}</td>
+          <td>{{ order.ordered_on | date: 'mediumDate' : 'UTC' }}</td>
+          <td>{{ order.region }}</td>
+          <td>{{ order.product }}</td>
+          <td class="num">{{ order.quantity }}</td>
+          <td class="num">{{ order.amount | currency: 'USD' }}</td>
+        </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+</div>

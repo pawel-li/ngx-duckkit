@@ -3,9 +3,11 @@
   "version": "0.0.0",
   "license": "MIT",
   "scripts": {
-    "start": "nx serve docs",
+    "start": "nx serve demo",
     "build": "nx build ngx-duckkit",
-    "build:docs": "nx build docs",
+    "docs": "vitepress dev docs",
+    "build:docs": "vitepress build docs && nx build demo --base-href /ngx-duckkit/demo/ && cp -R dist/apps/demo/browser dist/docs/demo",
+    "preview:docs": "vitepress preview docs",
     "test": "nx run-many -t test",
     "lint": "nx run-many -t lint",
     "release": "nx release --skip-publish"
@@ -18,6 +20,9 @@
     "@angular/forms": "~22.2.0",
     "@angular/platform-browser": "~22.2.0",
     "@angular/router": "~22.2.0",
+    "@duckdb/duckdb-wasm": "^1.33.1-dev57.0",
+    "@ngrx/signals": "~22.0.1",
+    "@tanstack/angular-query": "~5.108.7",
     "rxjs": "~7.8.0"
   },
   "devDependencies": {
@@ -51,6 +56,7 @@
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.58.0",
     "verdaccio": "^6.3.2",
+    "vitepress": "^1.6.4",
     "vitest": "^4.0.8"
   },
   "packageManager": "npm@11.21.3",

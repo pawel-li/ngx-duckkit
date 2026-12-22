@@ -1,0 +1,73 @@
+import { defineConfig } from 'vitepress';
+
+// The site is served from https://pawel-li.github.io/ngx-duckkit/, with the demo app in demo/.
+export default defineConfig({
+  title: 'ngx-duckkit',
+  description:
+    'Run SQL in the browser from Angular: DuckDB-WASM behind the Resource API.',
+  base: '/ngx-duckkit/',
+  outDir: '../dist/docs',
+  cleanUrls: true,
+  lastUpdated: true,
+  head: [['link', { rel: 'icon', href: '/ngx-duckkit/favicon.ico' }]],
+  themeConfig: {
+    nav: [
+      { text: 'Guide', link: '/guide/getting-started', activeMatch: '/guide/' },
+      {
+        text: 'Examples',
+        link: '/examples/revenue-by-region',
+        activeMatch: '/examples/',
+      },
+      { text: 'API', link: '/api' },
+      { text: 'Live demo', link: '/demo/', target: '_self' },
+    ],
+    sidebar: [
+      {
+        text: 'Start here',
+        items: [
+          { text: 'Getting started', link: '/guide/getting-started' },
+          { text: 'When to use it', link: '/guide/when-to-use' },
+        ],
+      },
+      {
+        text: 'Guide',
+        items: [
+          { text: 'Loading data', link: '/guide/loading-data' },
+          { text: 'Writing queries', link: '/guide/queries' },
+          { text: 'Validating rows', link: '/guide/validation' },
+          { text: 'Results and types', link: '/guide/results' },
+          { text: 'Errors', link: '/guide/errors' },
+          { text: 'Good to know', link: '/guide/good-to-know' },
+        ],
+      },
+      {
+        text: 'Integrations',
+        items: [
+          { text: 'NgRx', link: '/guide/ngrx' },
+          { text: 'TanStack Query', link: '/guide/tanstack-query' },
+          { text: 'Serving DuckDB yourself', link: '/guide/self-hosting' },
+        ],
+      },
+      {
+        text: 'Examples',
+        items: [
+          { text: 'Shared filters', link: '/examples/revenue-by-region' },
+          { text: 'Search with pages', link: '/examples/order-search' },
+          { text: 'Open a CSV file', link: '/examples/csv-viewer' },
+          { text: 'Write, then read again', link: '/examples/notes' },
+          { text: 'SQL editor', link: '/examples/sql-editor' },
+        ],
+      },
+      { text: 'API', link: '/api' },
+    ],
+    outline: [2, 3],
+    search: { provider: 'local' },
+    socialLinks: [
+      { icon: 'github', link: 'https://github.com/pawel-li/ngx-duckkit' },
+    ],
+    editLink: {
+      pattern: 'https://github.com/pawel-li/ngx-duckkit/edit/main/docs/:path',
+    },
+    footer: { message: 'Released under the MIT License.' },
+  },
+});

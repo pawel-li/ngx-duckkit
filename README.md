@@ -1,18 +1,18 @@
 # ngx-duckkit
 
-Angular utilities built on the Resource API.
+Run SQL in the browser from Angular: [DuckDB-WASM](https://duckdb.org/docs/stable/clients/wasm/overview) behind Angular's Resource API. Load your data once, then filter, sort and aggregate it in the page, instead of asking the server again for every view.
 
 [![CI](https://github.com/pawel-li/ngx-duckkit/actions/workflows/ci.yml/badge.svg)](https://github.com/pawel-li/ngx-duckkit/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/ngx-duckkit)](https://www.npmjs.com/package/ngx-duckkit)
 
-> **Work in progress.** `sqlResource()` is a placeholder that only logs to the console for now, and the API will change before 1.0.
+> **0.x:** the API may still change before 1.0.
 
-**Docs and demo:** https://pawel-li.github.io/ngx-duckkit/
+**[Documentation](https://pawel-li.github.io/ngx-duckkit/)** · **[Live demo](https://pawel-li.github.io/ngx-duckkit/demo/)**
 
 ## Installation
 
 ```bash
-npm install ngx-duckkit
+npm install ngx-duckkit @duckdb/duckdb-wasm
 ```
 
 Requires Angular 22.
@@ -20,29 +20,168 @@ Requires Angular 22.
 ## Usage
 
 ```ts
-import { sqlResource } from 'ngx-duckkit';
+// app.config.ts: load the data once, before the first query
+provideDuckDB({
+  init: ({ connection }) =>
+    connection.query(`CREATE TABLE orders AS FROM 'https://example.com/orders.parquet'`),
+});
 
-sqlResource(); // placeholder: logs "[ngx-duckkit] sqlResource() called"
+// any component, service or NgRx SignalStore
+readonly minAmount = signal(100);
+readonly orders = sqlResource<Order>(
+  ({ sql }) => sql`SELECT * FROM orders WHERE amount >= ${this.minAmount()} ORDER BY amount DESC`,
+);
 ```
+
+`sqlResource()` returns a regular Angular `ResourceRef` and runs the query again, in the browser, whenever a signal it reads changes. The query function receives the `sql` tag, which binds every value as a parameter, so one import is enough. The [documentation](https://pawel-li.github.io/ngx-duckkit/) covers the whole API, with examples.
 
 ## Development
 
 This repository is an [Nx](https://nx.dev) workspace:
 
-| Path               | Contents                                                                       |
-| ------------------ | ------------------------------------------------------------------------------ |
-| `libs/ngx-duckkit` | The library, the only thing published to npm (its `README.md` is the npm page) |
-| `apps/docs`        | Docs and demo app, deployed to GitHub Pages                                    |
+| Path               | Contents                                                                                 |
+| ------------------ | ---------------------------------------------------------------------------------------- |
+| `libs/ngx-duckkit` | The library, the only thing published to npm (its `README.md` is the npm page)           |
+| `docs`             | The documentation site, built with [VitePress](https://vitepress.dev)                    |
+| `apps/demo`        | The live demo: an orders explorer, an SQL playground and the examples that the docs show |
 
-The docs app imports `ngx-duckkit` straight from `libs/ngx-duckkit/src` (path alias in `tsconfig.base.json`), so library changes show up without rebuilding it.
+The demo app imports `ngx-duckkit` straight from `libs/ngx-duckkit/src` (path alias in `tsconfig.base.json`), so library changes show up without rebuilding it.
+
+[ROADMAP.md](ROADMAP.md) lists what could come next, and what to read for it.
+
+### Library layout
+
+`libs/ngx-duckkit/src/lib` has three layers, and each module has its own folder in one of them, named after it:
+
+```
+src/
+  index.ts               the public API: everything exported to npm is listed here
+  lib/
+    resource/            what components call
+      sql-resource/      sqlResource(), the Angular resource
+    database/            DuckDB-WASM inside Angular
+      duckdb/            the DuckDB service and provideDuckDB()
+      instantiate/       starts DuckDB-WASM in a Web Worker
+    core/                plain TypeScript: no Angular, no DuckDB-WASM
+      sql/               the sql`` tag, which turns values into query parameters
+      rows/              turns DuckDB's Arrow results into plain objects
+      tasks/             aborts and queues promises
+      errors/            the base error class and every error code
+      schema/            checks rows with a Standard Schema, a parse method or a function
+  testing/               test helpers: DuckDB in Node, stand-in schemas (not published)
+```
+
+A layer imports only from the layers below it: `resource` → `database` → `core`. A query runs through them in that order: `sqlResource()` hands its query function the `sql` tag to build it with, `DuckDB` runs it in the worker, `rows` turns the result into plain objects, and `schema` checks them when a parser is given.
+
+Inside a folder:
+
+| File             | Holds                                                         |
+| ---------------- | ------------------------------------------------------------- |
+| `<name>.ts`      | The code: functions, classes and the services Angular injects |
+| `types.ts`       | Every type and interface the module declares, exported or not |
+| `constants.ts`   | Every module-level constant (a `const` that isn't a function) |
+| `<name>.spec.ts` | Its tests, which may declare their own types and constants    |
+
+A folder only has `types.ts` or `constants.ts` when it needs one. `npm run lint` enforces this layout (the `no-restricted-syntax` and `no-restricted-imports` blocks in [libs/ngx-duckkit/eslint.config.mjs](libs/ngx-duckkit/eslint.config.mjs)). It reports:
+
+- a type, interface or constant declared outside its folder's `types.ts` or `constants.ts`
+- an `enum` anywhere: use a union type instead
+- code in `types.ts`, or functions and classes in `constants.ts`
+- a file that is not inside a module folder of `core/`, `database/` or `resource/`
+- an import that goes up a layer: `database/` importing from `resource/`, or `core/` importing from either
+- an `@angular/*` or `@duckdb/*` import in `core/`
+
+Specs are exempt from the declaration and import rules, so a test can use whatever it needs.
+
+### Running it locally
+
+You need Node.js 24 or newer. It ships npm 11, which `package-lock.json` needs; npm 10 rejects it.
 
 ```bash
+# Install exactly the versions in package-lock.json
 npm ci
-npm start          # docs app on http://localhost:4200
-npm test           # unit tests (Vitest)
-npm run lint
-npm run build      # library → dist/libs/ngx-duckkit
 ```
+
+#### The docs and the demo
+
+```bash
+# Documentation, with live reload
+npm run docs
+
+# Demo app on http://localhost:4200.
+# Edits to the library show up at once, as the app imports it from libs/ngx-duckkit/src.
+npm start
+
+# Both, as GitHub Pages serves them: the demo is in dist/docs/demo
+npm run build:docs
+npm run preview:docs
+```
+
+The code on the docs' example pages is the demo's own source, in `apps/demo/src/app/examples`, so it always compiles.
+
+The first query downloads DuckDB-WASM (about 8 MB) from jsDelivr, so the demo needs a network connection on first load; a "Starting DuckDB" notice shows meanwhile. After that, every query runs in the page.
+
+Where the demo lives, in `apps/demo/src/app`:
+
+| File                     | What it does                                                                 |
+| ------------------------ | ---------------------------------------------------------------------------- |
+| `app.config.ts`          | `provideDuckDB({ init: seedOrders })`: configures the database               |
+| `demo/seed.ts`           | `seedOrders`: generates the 100,000-row `orders` table with SQL, in the page |
+| `demo/orders.store.ts`   | NgRx SignalStore: filters in state, two `sqlResource`s that read them        |
+| `demo/orders-explorer.*` | The filters, totals, bars and table on top of the store                      |
+| `demo/sql-playground.*`  | Free-form SQL against the same database                                      |
+| `demo/tanstack-orders.*` | The same database through TanStack Query, with cached results                |
+| `demo/load-time.ts`      | Times the queries and DuckDB's start, for the figures on the page            |
+| `examples/*`             | The components on the docs' example pages                                    |
+
+#### Tests
+
+The unit tests run real SQL. `libs/ngx-duckkit/src/testing/node-duckdb.ts` starts DuckDB-WASM's Node build, which needs no Web Worker, and wraps it in the async API the library uses, so the specs need no browser.
+
+```bash
+# Every project's unit tests (Vitest)
+npm test
+
+# Only the library's tests
+npx nx test ngx-duckkit
+
+# One spec file
+npx nx test ngx-duckkit --include='**/sql-resource.spec.ts'
+
+# Only tests whose name matches a pattern
+npx nx test ngx-duckkit --filter='sqlResource'
+
+# Run again on every file change
+npx nx test ngx-duckkit --watch
+```
+
+Nx caches test, lint and build results and replays them when nothing changed; add `--skip-nx-cache` to force a real run.
+
+#### Lint and build
+
+```bash
+# ESLint for every project; for the library this also checks package.json against its imports
+npm run lint
+
+# Build the library into dist/libs/ngx-duckkit, the folder published to npm
+npm run build
+
+# What CI runs on every pull request
+npx nx run-many -t lint test build
+```
+
+#### Trying the built library in another app
+
+```bash
+# Build, then pack dist/libs/ngx-duckkit into ngx-duckkit-<version>.tgz
+npm run build
+cd dist/libs/ngx-duckkit && npm pack
+
+# In the other Angular 22 app: install the tarball and the DuckDB peer dependency
+npm install /path/to/ngx-duckkit-0.1.0.tgz @duckdb/duckdb-wasm
+```
+
+A tarball installs like a published package. `npm link` can make the other app load this workspace's copy of `@angular/core` as well as its own, which breaks dependency injection.
 
 ## Releasing
 
@@ -59,19 +198,19 @@ Add `-- --dry-run` to preview a release without changing anything.
 
 | Workflow      | Runs on                         | What it does                                                      |
 | ------------- | ------------------------------- | ----------------------------------------------------------------- |
-| `ci.yml`      | pull requests, pushes to `main` | Lints, tests and builds every project                             |
+| `ci.yml`      | pull requests, pushes to `main` | Lints, tests and builds every project, and builds the docs        |
 | `publish.yml` | `v*` tags                       | Builds the library and publishes it to npm via trusted publishing |
-| `docs.yml`    | pushes to `main`                | Builds the docs app and deploys it to GitHub Pages                |
+| `docs.yml`    | pushes to `main`                | Builds the docs and the demo and deploys them to GitHub Pages     |
 
 ### One-time setup
 
 1. **GitHub Pages:** in the repository settings, open **Pages** and set **Source** to **GitHub Actions**.
-2. **First npm release:** npm only lets you set up trusted publishing for a package that already exists, so publish the first version from your machine:
+2. **First npm release:** npm only lets you set up trusted publishing for a package that exists, so publish the first version from your machine, before pushing its tag:
 
    ```bash
    npm login
-   npm run release -- 0.1.0 --first-release
-   npx nx release publish --first-release
+   npm run release
+   npx nx release publish
    git push --follow-tags
    ```
 

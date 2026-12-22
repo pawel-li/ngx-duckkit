@@ -1,0 +1,54 @@
+import { DUCKKIT_ERROR } from './constants';
+import { DuckkitErrorCode } from './types';
+
+/**
+ * The base of every error ngx-duckkit throws. Its `code` says what went wrong; the subclasses
+ * add what is needed to handle it, such as the query and DuckDB's position for a
+ * `SqlQueryError`. Messages are for people and may change: check `code` or the class instead.
+ *
+ * It is thrown as it is only for `no-provider`, `destroyed` and `worker-failed`.
+ */
+export class DuckkitError<
+  C extends DuckkitErrorCode = DuckkitErrorCode,
+> extends Error {
+  override readonly name: string = 'DuckkitError';
+
+  static {
+    // On the prototype, so it is not an own property that shows in logs and comparisons.
+    Object.defineProperty(this.prototype, DUCKKIT_ERROR, { value: true });
+  }
+
+  constructor(
+    /** What went wrong: see {@link DuckkitErrorCode}. */
+    readonly code: C,
+    message: string,
+    options?: ErrorOptions,
+  ) {
+    super(message, options);
+  }
+}
+
+/**
+ * Whether a value is an error from ngx-duckkit, such as `sqlResource().error()`. Unlike
+ * `instanceof DuckkitError`, it is also true for errors from another copy of the library, as
+ * another package may bring.
+ *
+ * @example
+ * ```ts
+ * const error = orders.error();
+ * if (error instanceof SqlQueryError) highlight(error.position);
+ * else if (isDuckkitError(error) && error.code === DUCKKIT_ERROR_CODE.START_FAILED) showOfflineNotice();
+ * ```
+ */
+export function isDuckkitError(value: unknown): value is DuckkitError {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    (value as { [DUCKKIT_ERROR]?: unknown })[DUCKKIT_ERROR] === true
+  );
+}
+
+/** The message of a thrown value, which need not be an `Error`. */
+export function messageOf(thrown: unknown): string {
+  return thrown instanceof Error ? thrown.message : String(thrown);
+}
