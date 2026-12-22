@@ -2,7 +2,9 @@
 
 A write goes through `DuckDB.query()`; then `reload()` reads the table again.
 
-<a href="/ngx-duckkit/demo/#notes" target="_self">Try it live</a>
+<LiveExample name="notes" />
+
+## The code
 
 <<< ../../apps/demo/src/app/examples/notes.ts
 

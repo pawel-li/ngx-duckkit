@@ -80,7 +80,7 @@ If a page shows a single view of the data, or the data is large, filtered per us
 | [NgRx](https://pawel-li.github.io/ngx-duckkit/guide/ngrx) and [TanStack Query](https://pawel-li.github.io/ngx-duckkit/guide/tanstack-query) | Stores and caching                                |
 | [Serving DuckDB yourself](https://pawel-li.github.io/ngx-duckkit/guide/self-hosting)                                                        | Your own origin, Content Security Policy          |
 | [Good to know](https://pawel-li.github.io/ngx-duckkit/guide/good-to-know)                                                                   | Limits to know before production                  |
-| [Examples](https://pawel-li.github.io/ngx-duckkit/examples/revenue-by-region)                                                               | Complete components, running in the demo          |
+| [Examples](https://pawel-li.github.io/ngx-duckkit/examples/revenue-by-region)                                                               | Complete components, running in the page          |
 | [API](https://pawel-li.github.io/ngx-duckkit/api)                                                                                           | Everything the package exports                    |
 
 ## License

@@ -32,7 +32,7 @@ jobs:
 
       - run: npm ci
 
-      # VitePress into dist/docs, with the demo app in dist/docs/demo. Both are built for
+      # VitePress into dist/docs, with the live examples from apps/demo in its pages. Built for
       # https://pawel-li.github.io/ngx-duckkit/
       - run: npm run build:docs
 

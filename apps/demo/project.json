@@ -8,19 +8,16 @@
   "targets": {
     "build": {
       "executor": "@angular/build:application",
-      "outputs": ["{options.outputPath}"],
+      "outputs": ["{workspaceRoot}/docs/public/live"],
       "defaultConfiguration": "production",
       "options": {
-        "outputPath": "dist/apps/demo",
+        "outputPath": {
+          "base": "docs/public/live",
+          "browser": ""
+        },
         "browser": "apps/demo/src/main.ts",
         "tsConfig": "apps/demo/tsconfig.app.json",
-        "assets": [
-          {
-            "glob": "**/*",
-            "input": "apps/demo/public"
-          }
-        ],
-        "styles": ["apps/demo/src/styles.css"]
+        "index": false
       },
       "configurations": {
         "production": {
@@ -29,49 +26,15 @@
               "type": "initial",
               "maximumWarning": "500kb",
               "maximumError": "1mb"
-            },
-            {
-              "type": "anyComponentStyle",
-              "maximumWarning": "4kb",
-              "maximumError": "8kb"
             }
           ],
-          "outputHashing": "all"
+          "outputHashing": "none"
         },
         "development": {
           "optimization": false,
           "extractLicenses": false,
           "sourceMap": true
         }
-      }
-    },
-    "serve": {
-      "continuous": true,
-      "readyWhen": {
-        "signal": true
-      },
-      "executor": "@angular/build:dev-server",
-      "defaultConfiguration": "development",
-      "configurations": {
-        "production": {
-          "buildTarget": "demo:build:production"
-        },
-        "development": {
-          "buildTarget": "demo:build:development"
-        }
-      }
-    },
-    "serve-static": {
-      "continuous": true,
-      "readyWhen": {
-        "signal": true
-      },
-      "dependsOn": ["build"],
-      "executor": "@nx/web:file-server",
-      "options": {
-        "buildTarget": "demo:build",
-        "staticFilePath": "dist/apps/demo/browser",
-        "spa": true
       }
     }
   }

@@ -1,4 +1,4 @@
-<div class="card" [class.busy]="orders.isFetching()">
+<div [class.busy]="orders.isFetching()">
   <div class="filters">
     @for (r of regions; track r) {
     <button

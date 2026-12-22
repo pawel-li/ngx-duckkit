@@ -24,6 +24,8 @@ To keep the previous rows on screen while a new query loads, the demo uses a `li
 
 ## A complete store
 
-The store behind the <a href="/ngx-duckkit/demo/" target="_self">live demo</a>: filters in state, two queries that share one `WHERE` clause, and the previous rows kept on screen while new ones load.
+The store behind the [live demo](/demo/): filters in state, two queries that share one `WHERE` clause, and the previous rows kept on screen while new ones load.
+
+<LiveExample name="orders-explorer" />
 
 <<< ../../apps/demo/src/app/demo/orders.store.ts

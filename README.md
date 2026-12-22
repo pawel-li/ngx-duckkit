@@ -39,13 +39,13 @@ readonly orders = sqlResource<Order>(
 
 This repository is an [Nx](https://nx.dev) workspace:
 
-| Path               | Contents                                                                                 |
-| ------------------ | ---------------------------------------------------------------------------------------- |
-| `libs/ngx-duckkit` | The library, the only thing published to npm (its `README.md` is the npm page)           |
-| `docs`             | The documentation site, built with [VitePress](https://vitepress.dev)                    |
-| `apps/demo`        | The live demo: an orders explorer, an SQL playground and the examples that the docs show |
+| Path               | Contents                                                                           |
+| ------------------ | ---------------------------------------------------------------------------------- |
+| `libs/ngx-duckkit` | The library, the only thing published to npm (its `README.md` is the npm page)     |
+| `docs`             | The documentation site, built with [VitePress](https://vitepress.dev)              |
+| `apps/demo`        | The live examples in the docs: Angular components that the docs pages load and run |
 
-The demo app imports `ngx-duckkit` straight from `libs/ngx-duckkit/src` (path alias in `tsconfig.base.json`), so library changes show up without rebuilding it.
+`apps/demo` imports `ngx-duckkit` straight from `libs/ngx-duckkit/src` (path alias in `tsconfig.base.json`), so the examples always run the current library code. It has no page of its own: `nx build demo` writes a module to `docs/public/live`, and `<LiveExample name="…" />` in a docs page mounts a component from it.
 
 [ROADMAP.md](ROADMAP.md) lists what could come next, and what to read for it.
 
@@ -102,26 +102,26 @@ You need Node.js 24 or newer. It ships npm 11, which `package-lock.json` needs; 
 npm ci
 ```
 
-#### The docs and the demo
+#### The docs and their live examples
 
 ```bash
-# Documentation, with live reload
+# Builds the examples, then serves the docs with live reload
 npm run docs
 
-# Demo app on http://localhost:4200.
-# Edits to the library show up at once, as the app imports it from libs/ngx-duckkit/src.
-npm start
+# In a second terminal, while you edit apps/demo or the library: rebuilds the examples on
+# every change. Reload the page to see it.
+npm run watch:examples
 
-# Both, as GitHub Pages serves them: the demo is in dist/docs/demo
+# The site as GitHub Pages serves it
 npm run build:docs
 npm run preview:docs
 ```
 
-The code on the docs' example pages is the demo's own source, in `apps/demo/src/app/examples`, so it always compiles.
+The code on the docs' example pages is the source of the component that runs above it, in `apps/demo/src/app/examples`, so it always compiles. To add an example, write the component, name it in `apps/demo/src/main.ts`, and use that name in the page. Its styles are in `docs/.vitepress/theme/live-example.css`.
 
-The first query downloads DuckDB-WASM (about 8 MB) from jsDelivr, so the demo needs a network connection on first load; a "Starting DuckDB" notice shows meanwhile. After that, every query runs in the page.
+The first query downloads DuckDB-WASM (about 8 MB) from jsDelivr, so the examples need a network connection on first load; a "Starting DuckDB" notice shows meanwhile. After that, every query runs in the page. DuckDB keeps running as you move between docs pages.
 
-Where the demo lives, in `apps/demo/src/app`:
+What is in `apps/demo/src/app`:
 
 | File                     | What it does                                                                 |
 | ------------------------ | ---------------------------------------------------------------------------- |
@@ -132,6 +132,7 @@ Where the demo lives, in `apps/demo/src/app`:
 | `demo/sql-playground.*`  | Free-form SQL against the same database                                      |
 | `demo/tanstack-orders.*` | The same database through TanStack Query, with cached results                |
 | `demo/load-time.ts`      | Times the queries and DuckDB's start, for the figures on the page            |
+| `live-example.ts`        | Shows one component, with a notice while DuckDB starts                       |
 | `examples/*`             | The components on the docs' example pages                                    |
 
 #### Tests
@@ -212,7 +213,7 @@ Add `-- --dry-run` to preview a release without changing anything.
 | ------------- | ------------------------------- | ------------------------------------------------------------------------------ |
 | `ci.yml`      | pull requests, pushes to `main` | Lints, tests and builds every project and the docs, and runs the browser tests |
 | `publish.yml` | `v*` tags                       | Tests the package in browsers and publishes it to npm via trusted publishing   |
-| `docs.yml`    | pushes to `main`                | Builds the docs and the demo and deploys them to GitHub Pages                  |
+| `docs.yml`    | pushes to `main`                | Builds the docs with their live examples and deploys them to GitHub Pages      |
 
 ### One-time setup
 

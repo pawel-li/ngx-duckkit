@@ -11,7 +11,6 @@ hero:
     - theme: alt
       text: Live demo
       link: /demo/
-      target: _self
 features:
   - title: A regular resource
     details: sqlResource() returns Angular's ResourceRef. The query runs again when a signal it reads changes.
