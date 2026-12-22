@@ -1,0 +1,132 @@
+import {
+  ChangeDetectionStrategy,
+  Component,
+  booleanAttribute,
+  computed,
+  input,
+  model,
+  output,
+  viewChild,
+} from '@angular/core';
+import {
+  DkEditor,
+  SqlCompletion,
+  SqlEditorError,
+  SqlRunRequest,
+} from 'ngx-duckkit-sql-editor';
+import { twMerge } from 'tailwind-merge';
+
+/** The parts of the component that `classes` can restyle. */
+export type SqlEditorPart = 'toolbar' | 'run' | 'editor' | 'error';
+
+/**
+ * An SQL editor with a toolbar and a Run button. Content goes into the toolbar.
+ *
+ * Restyle it with your theme's colors, with `class` and `classes`, or by copying this file into
+ * your app: `ng generate ngx-duckkit:copy sql-editor`.
+ */
+@Component({
+  selector: 'dk-sql-editor',
+  imports: [DkEditor],
+  template: `
+    <div data-slot="toolbar" [class]="part('toolbar')">
+      <div class="flex min-w-0 flex-1 items-center gap-1">
+        <ng-content />
+      </div>
+      <button
+        type="button"
+        data-slot="run"
+        [class]="part('run')"
+        [disabled]="running()"
+        (click)="editor.submit()"
+      >
+        <svg
+          class="size-3"
+          viewBox="0 0 12 12"
+          fill="currentColor"
+          aria-hidden="true"
+        >
+          <path d="M2 1.5v9L10.5 6z" />
+        </svg>
+        {{ running() ? 'Running…' : 'Run' }}
+      </button>
+    </div>
+    <div
+      dkEditor
+      #editor="dkEditor"
+      data-slot="editor"
+      [class]="part('editor')"
+      [(value)]="value"
+      [completion]="completion()"
+      [error]="error()"
+      [placeholder]="placeholder()"
+      [label]="label()"
+      [readOnly]="readOnly()"
+      (run)="onRun($event)"
+    ></div>
+    @if (error(); as error) {
+      <p role="alert" data-slot="error" [class]="part('error')">
+        {{ error.message }}
+      </p>
+    }
+  `,
+  host: { 'data-slot': 'sql-editor', '[class]': 'root()' },
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class SqlEditor {
+  readonly value = model('');
+  readonly completion = input<SqlCompletion>({});
+  readonly error = input<SqlEditorError | undefined>(undefined);
+  readonly running = input(false, { transform: booleanAttribute });
+  readonly readOnly = input(false, { transform: booleanAttribute });
+  readonly placeholder = input('SELECT …');
+  readonly label = input('SQL');
+  /** Classes for the component itself. They win over the ones here. */
+  readonly userClass = input('', { alias: 'class' });
+  /** Classes for its parts, which win over the ones here. */
+  readonly classes = input<Partial<Record<SqlEditorPart, string>>>({});
+
+  readonly run = output<SqlRunRequest>();
+
+  /** The headless editor inside, for `insert()`, `focus()` and the CodeMirror view. */
+  readonly editor = viewChild.required(DkEditor);
+
+  protected readonly root = computed(() =>
+    twMerge(
+      'flex min-h-40 flex-col overflow-hidden rounded-lg border border-border bg-background text-foreground',
+      this.userClass(),
+    ),
+  );
+
+  /** The key does nothing while a query runs, as the button: held down, it would run on and on. */
+  protected onRun(request: SqlRunRequest): void {
+    if (!this.running()) this.run.emit(request);
+  }
+
+  protected part(part: SqlEditorPart): string {
+    return twMerge(STYLES[part], this.classes()[part]);
+  }
+}
+
+const STYLES: Record<SqlEditorPart, string> = {
+  toolbar:
+    'flex items-center gap-2 border-b border-border bg-muted/50 px-2 py-1.5',
+  run: 'inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-default disabled:opacity-50',
+  editor: [
+    'min-h-0 flex-1 overflow-auto font-mono text-sm leading-6',
+    // The editor fills the space, so a click anywhere in it puts the cursor there.
+    '[&_.cm-editor]:h-full',
+    '[&_.cm-gutters]:text-muted-foreground!',
+    '[&_.cm-selectionBackground]:bg-primary/20!',
+    '[&_.cm-placeholder]:text-muted-foreground!',
+    '[&_.cm-tooltip]:rounded-md [&_.cm-tooltip]:border-border! [&_.cm-tooltip]:bg-popover! [&_.cm-tooltip]:text-popover-foreground!',
+    '[&_[aria-selected=true]]:bg-primary! [&_[aria-selected=true]]:text-primary-foreground!',
+    '[&_.tok-keyword]:font-semibold [&_.tok-keyword]:text-syntax-keyword',
+    '[&_.tok-string]:text-syntax-string [&_.tok-string2]:text-syntax-string',
+    '[&_.tok-number]:text-syntax-number [&_.tok-bool]:text-syntax-number',
+    '[&_.tok-typeName]:text-syntax-type',
+    '[&_.tok-comment]:text-muted-foreground [&_.tok-comment]:italic',
+  ].join(' '),
+  error:
+    'max-h-32 overflow-auto border-t border-destructive/30 bg-destructive/10 px-3 py-2 font-mono text-xs whitespace-pre-wrap text-destructive',
+};
