@@ -139,15 +139,19 @@ test('moves through the tree with the keyboard', async ({ page }) => {
 
 test('goes on after the worker crashes', async ({ page }) => {
   const editor = sqlEditor(page);
+  await editor.type('SELECT 1 AS n');
+  await editor.runByButton();
+  await expect(rows(page)).toHaveText('[{"n":1}]');
+
   await page.workers()[0].evaluate(() => {
     setTimeout(() => {
       throw new Error('crash');
     });
   });
-  await editor.type('SELECT 1 AS n');
+  await editor.type('SELECT 2 AS n');
   await expect(async () => {
     await editor.runByButton();
-    await expect(rows(page)).toHaveText('[{"n":1}]', { timeout: 2000 });
+    await expect(rows(page)).toHaveText('[{"n":2}]', { timeout: 2000 });
   }).toPass();
 });
 
