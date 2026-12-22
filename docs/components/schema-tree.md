@@ -15,7 +15,7 @@ For the styled component, [set up the styles](/components/#styles).
 ## Use it
 
 ```ts
-import { databaseSchema } from 'ngx-duckkit-schema-tree';
+import { SchemaNode, databaseSchema } from 'ngx-duckkit-schema-tree';
 import { DkSchemaTreeActions, SchemaTree } from 'ngx-duckkit-schema-tree/ui';
 
 @Component({
@@ -30,10 +30,14 @@ import { DkSchemaTreeActions, SchemaTree } from 'ngx-duckkit-schema-tree/ui';
 })
 export class Tables {
   readonly schema = databaseSchema();
+
+  preview(node: SchemaNode): void {
+    console.log(node.path);
+  }
 }
 ```
 
-DuckDB does not tell when its tables change. Call `schema.reload()` after a query that may change them.
+DuckDB does not tell when its tables change. Call `schema.reload()` after a query that may change them, and after a [worker failure](/guide/good-to-know#if-the-worker-fails).
 
 ## databaseSchema()
 

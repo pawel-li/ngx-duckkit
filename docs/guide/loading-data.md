@@ -62,6 +62,5 @@ this.orders.reload();
 
 ## Good practice
 
-- **Load only what the user may see.** Anyone can read every row in the page, so a `WHERE` clause is not access control.
 - **Use the `connection` that `init` receives.** `DuckDB.query()` waits for `init` to finish, so calling it inside `init` waits for ever.
 - **Select the columns you need**, to save memory: `CREATE TABLE orders AS SELECT id, amount FROM '…'`.

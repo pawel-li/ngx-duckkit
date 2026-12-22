@@ -9,7 +9,7 @@
     "build:docs": "nx run-many -t build -p demo workbench && vitepress build docs",
     "preview:docs": "vitepress preview docs",
     "test": "nx run-many -t test",
-    "e2e": "npm run build && nx build workbench && node e2e/build-app.mjs && playwright test -c e2e",
+    "e2e": "npm run build && npm run build:docs && node e2e/build-app.mjs && playwright test -c e2e",
     "lint": "nx run-many -t lint",
     "release": "nx release --skip-publish"
   },
@@ -70,7 +70,8 @@
     "typescript-eslint": "^8.58.0",
     "verdaccio": "^6.3.2",
     "vitepress": "^1.6.4",
-    "vitest": "^4.0.8"
+    "vitest": "^4.0.8",
+    "zod": "^4.6.7"
   },
   "packageManager": "npm@11.21.3",
   "nx": {

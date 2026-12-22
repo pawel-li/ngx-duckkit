@@ -200,7 +200,7 @@ Nx caches test, lint and build results and replays them when nothing changed; ad
 
 #### Browser tests
 
-The unit tests cannot cover the Web Worker, so `e2e` does. It packs every library, installs them in a clean Angular app outside this workspace, copies a component into it, and runs that app in Chromium, Firefox and WebKit: queries, a worker that crashes or does not load, files, keys and the SQL editor. It also tests the workbench, with an accessibility check of each style.
+The unit tests cannot cover the Web Worker, so `e2e` does. It packs every library, installs them in a clean Angular app outside this workspace, copies a component into it, and runs that app in Chromium, Firefox and WebKit: queries, a worker that crashes or does not load, files, keys and the SQL editor. It also tests the workbench, with an accessibility check of each style. And it opens every live example in the built docs.
 
 ```bash
 # Once: download the browsers

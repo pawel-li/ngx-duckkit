@@ -69,7 +69,7 @@ async remove(id: number) {
 
 ## The sql tag {#the-sql-tag}
 
-Builds a query whose interpolated values are bound parameters, never part of the SQL text, so user input cannot change the query:
+Values become bound parameters, never part of the SQL text, so user input cannot change the query:
 
 ```ts
 sql`SELECT * FROM orders WHERE region = ${region}`;
@@ -84,13 +84,20 @@ sql`SELECT count(*) AS n FROM orders ${where}`;
 // fragments are inlined with their parameters
 ```
 
-Values can be strings, numbers, booleans, `bigint`, `Date` (sent as its instant in UTC: see [Dates and time zones](/guide/results#dates-and-time-zones) before passing a date the user picked), `null` and `undefined` (sent as `NULL`). `NaN`, which an empty number field gives, is also sent as `NULL`; `Infinity` works with `FLOAT` and `DOUBLE` columns, and is an error for other types. Table and column names cannot be parameters. Write them in the template itself, or quote one known only at run time with `sqlIdentifier()`: ``sql`SELECT * FROM ${sqlIdentifier(table)}` ``.
+| Value                                | Sent as                                                                             |
+| ------------------------------------ | ----------------------------------------------------------------------------------- |
+| string, number, boolean, `bigint`    | itself                                                                              |
+| `Date`                               | its instant in UTC: see [Dates and time zones](/guide/results#dates-and-time-zones) |
+| `null`, `undefined`, `NaN`           | `NULL`                                                                              |
+| `Infinity`                           | itself, for `FLOAT` and `DOUBLE`; an error for other types                          |
+| an array                             | a list, for `IN`                                                                    |
+| a query from `sql` or `toSqlQuery()` | part of the SQL, with its own values                                                |
 
-The SQL text is used as written, so a backslash reaches DuckDB as it would from a `.sql` file: ``sql`SELECT * FROM files WHERE regexp_matches(name, '\d+')` `` matches digits, where a plain template literal would have turned `'\d+'` into `'d+'`. A backtick or `${` cannot be written in the text; bind them as values.
+Table and column names cannot be values. Write them in the template, or quote one known only at run time: ``sql`SELECT * FROM ${sqlIdentifier(table)}` ``.
 
-Only queries built by the `sql` tag or `toSqlQuery()` are inlined as fragments. Any other object is bound as a value, so text from outside your code can never run as SQL, and TypeScript rejects a `{ text, params }` object written by hand: pass it through `toSqlQuery()` first.
+Backslashes reach DuckDB as written, so `'\d+'` works in a regular expression.
 
-Inside `sqlResource()`, take the tag from the query function's argument. Import it for everything else: `DuckDB.query()`, and fragments built outside a resource. A helper that builds a fragment for several queries can also take the tag as a parameter, typed `SqlTag`:
+A helper that builds a fragment for several queries takes the tag as a parameter:
 
 ```ts
 const where = (sql: SqlTag) => sql`WHERE amount >= ${minAmount()}`;

@@ -20,6 +20,11 @@ export default defineConfig({
         'python3 -m http.server 4401 --bind 127.0.0.1 -d ../docs/public/workbench',
       url: 'http://127.0.0.1:4401',
     },
+    // The docs, as they are published.
+    {
+      command: 'npx vitepress preview ../docs --port 4402',
+      url: 'http://localhost:4402/ngx-duckkit/',
+    },
   ],
   use: { baseURL: 'http://127.0.0.1:4400' },
   projects: [

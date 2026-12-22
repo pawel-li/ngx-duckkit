@@ -14,9 +14,9 @@ SELECT produc FROM orders LIMIT 3</textarea
     >
     <button type="button" (click)="submitted.set(editor.value)">Run</button>
 
-    @if (failure(); as error) {
+    @if (result.error(); as error) {
       <pre class="notice error">{{ error.message }}</pre>
-      @for (name of error.candidates; track name) {
+      @for (name of suggestions(); track name) {
         <p>Did you mean {{ name }}?</p>
       }
     } @else if (result.hasValue()) {
@@ -34,9 +34,10 @@ export class SqlEditor {
     return text === undefined ? undefined : toSqlQuery(text);
   });
 
-  protected readonly failure = computed(() => {
+  // Only DuckDB's own errors come with suggestions.
+  protected readonly suggestions = computed(() => {
     const error = this.result.error();
-    return error instanceof SqlQueryError ? error : undefined;
+    return error instanceof SqlQueryError ? error.candidates : [];
   });
 
   protected readonly json = computed(() =>
