@@ -2,7 +2,9 @@
 
 A search box that waits for a pause in typing, and pages of five rows. The old rows stay on screen while new ones load.
 
-<a href="/ngx-duckkit/demo/#order-search" target="_self">Try it live</a>
+<LiveExample name="order-search" />
+
+## The code
 
 <<< ../../apps/demo/src/app/examples/order-search.ts
 

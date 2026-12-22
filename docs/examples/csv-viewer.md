@@ -2,7 +2,9 @@
 
 The user picks a CSV file and DuckDB reads it in the page. Nothing is uploaded. DuckDB works out the columns and their types.
 
-<a href="/ngx-duckkit/demo/#csv-viewer" target="_self">Try it live</a>
+<LiveExample name="csv-viewer" />
+
+## The code
 
 <<< ../../apps/demo/src/app/examples/csv-viewer.ts
 

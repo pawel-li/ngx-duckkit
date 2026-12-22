@@ -84,4 +84,5 @@ Move the slider: the query reads `minAmount()`, so it runs again, in the page, w
 
 - [When to use it](/guide/when-to-use): what it is good at, and what it costs.
 - [Writing queries](/guide/queries): lists, optional filters and fragments.
-- [Examples](/examples/revenue-by-region): complete components, all running in the <a href="/ngx-duckkit/demo/" target="_self">live demo</a>.
+- [Examples](/examples/revenue-by-region): complete components, each running next to its code.
+- [Live demo](/demo/): filter 100,000 orders, or query them with your own SQL.

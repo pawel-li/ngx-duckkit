@@ -1,4 +1,4 @@
-<div class="card" [class.busy]="result.isLoading()">
+<div [class.busy]="result.isLoading()">
   <div class="examples">
     @for (example of examples; track example.label) {
     <button type="button" class="secondary" (click)="run(example.sql)">

@@ -1,8 +1,10 @@
 # SQL editor with error hints
 
-Runs SQL that the user typed, and shows where it went wrong. The query below has a typo, so press _Run_ in the demo to see the hint.
+Runs SQL that the user typed, and shows where it went wrong. The query below has a typo: press _Run_ to see the hint.
 
-<a href="/ngx-duckkit/demo/#sql-editor" target="_self">Try it live</a>
+<LiveExample name="sql-editor" />
+
+## The code
 
 <<< ../../apps/demo/src/app/examples/sql-editor.ts
 

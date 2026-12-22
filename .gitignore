@@ -49,3 +49,5 @@ Thumbs.db
 __screenshots__/
 
 docs/.vitepress/cache
+# The live examples, built from apps/demo
+docs/public/live

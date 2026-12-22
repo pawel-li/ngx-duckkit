@@ -6,3 +6,4 @@
 package-lock.json
 .angular
 docs/.vitepress/cache
+docs/public/live

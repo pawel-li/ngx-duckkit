@@ -2,7 +2,9 @@
 
 Two queries share one `WHERE` clause. A helper takes the `sql` tag, so each query passes in its own, and moving the slider runs both again.
 
-<a href="/ngx-duckkit/demo/#revenue-by-region" target="_self">Try it live</a>
+<LiveExample name="revenue-by-region" />
+
+## The code
 
 <<< ../../apps/demo/src/app/examples/revenue-by-region.ts
 

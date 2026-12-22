@@ -22,8 +22,12 @@ readonly orders = injectQuery(() => ({
 queryClient.invalidateQueries({ queryKey: ['orders'] });
 ```
 
-Import `sql` from `ngx-duckkit` for this, and check rows with `parseRows()` if you use a schema. The <a href="/ngx-duckkit/demo/" target="_self">demo</a> has a live example.
+Import `sql` from `ngx-duckkit` for this, and check rows with `parseRows()` if you use a schema.
 
 ## A complete component
+
+Pick a region, then go back to one you saw: its rows appear at once, from the cache.
+
+<LiveExample name="tanstack-orders" />
 
 <<< ../../apps/demo/src/app/demo/tanstack-orders.ts
