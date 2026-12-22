@@ -1,0 +1,144 @@
+<div
+  class="flex h-dvh flex-col bg-background text-foreground min-[600px]:flex-row"
+  data-testid="workbench"
+>
+  <aside
+    class="flex max-h-[45dvh] shrink-0 flex-col gap-4 overflow-auto border-border bg-muted/40 p-3 max-[600px]:border-b min-[600px]:max-h-none min-[600px]:w-60 lg:w-72 min-[600px]:border-e"
+  >
+    <dk-file-upload
+      [classes]="look().upload ?? {}"
+      (imported)="schema.reload()"
+    />
+
+    <dk-schema-tree
+      class="flex-1"
+      filterable
+      [nodes]="schema.nodes()"
+      [classes]="look().tree ?? {}"
+      (activated)="insert($event)"
+    >
+      <ng-container *dkSchemaTreeActions="let node">
+        @if (node.kind === 'table' || node.kind === 'view') {
+        <button
+          type="button"
+          class="cursor-pointer rounded px-1.5 text-xs hover:bg-primary hover:text-primary-foreground"
+          [attr.aria-label]="'Query ' + node.name"
+          (click)="query(node)"
+        >
+          Query
+        </button>
+        <button
+          type="button"
+          class="cursor-pointer rounded px-1.5 text-xs text-destructive hover:bg-destructive hover:text-background"
+          [attr.aria-label]="'Drop ' + node.name"
+          (click)="drop(node)"
+        >
+          Drop
+        </button>
+        }
+      </ng-container>
+      @if (duckdb.error(); as error) { DuckDB did not start: {{ error.message }}
+      } @else if (schema.isLoading()) { Starting DuckDB… } @else { No tables.
+      Drop a file above. }
+    </dk-schema-tree>
+
+    <label class="flex items-center gap-2 text-xs text-muted-foreground">
+      Style
+      <select
+        #style
+        class="flex-1 rounded-md border border-input bg-background px-2 py-1 text-foreground"
+        (change)="lookId.set(style.value)"
+      >
+        @for (option of LOOKS; track option.id) {
+        <option [value]="option.id" [selected]="option === look()">
+          {{ option.name }}
+        </option>
+        }
+      </select>
+    </label>
+  </aside>
+
+  <main class="flex min-h-0 min-w-0 flex-1 flex-col">
+    <h1 class="sr-only">ngx-duckkit workbench</h1>
+    <dk-sql-editor
+      class="h-1/2 shrink-0 rounded-none border-0 border-b"
+      [classes]="look().editor ?? {}"
+      [value]="tabs.current().text"
+      (valueChange)="tabs.setText($event)"
+      [completion]="schema.completion()"
+      [error]="runner.error()"
+      [running]="runner.rows.isLoading()"
+      (run)="runner.run($event)"
+    >
+      <div class="flex gap-1 overflow-x-auto" role="group" aria-label="Queries">
+        @for (tab of tabs.all(); track tab.id) {
+        <span
+          class="inline-flex shrink-0 items-center rounded-md text-sm has-aria-pressed:bg-accent"
+        >
+          <button
+            type="button"
+            class="cursor-pointer px-2.5 py-1"
+            [attr.aria-pressed]="tab.id === tabs.current().id || null"
+            (click)="tabs.select(tab.id)"
+          >
+            {{ tab.name }}
+          </button>
+          @if (tabs.all().length > 1) {
+          <button
+            type="button"
+            class="cursor-pointer pe-2 text-muted-foreground hover:text-foreground"
+            [attr.aria-label]="'Close ' + tab.name"
+            (click)="tabs.close(tab.id)"
+          >
+            ×
+          </button>
+          }
+        </span>
+        }
+      </div>
+      <button
+        type="button"
+        class="cursor-pointer rounded-md px-2 py-1 hover:bg-accent"
+        aria-label="New query"
+        (click)="tabs.open()"
+      >
+        +
+      </button>
+    </dk-sql-editor>
+
+    @if (rows(); as rows) {
+    <app-results-table
+      class="min-h-0 flex-1 transition-opacity"
+      [class.opacity-50]="runner.rows.isLoading()"
+      [rows]="rows"
+    />
+    } @else {
+    <p class="flex-1 p-4 text-sm text-muted-foreground">
+      Run a query to see its rows here.
+    </p>
+    }
+
+    <footer
+      class="flex items-center gap-3 border-t border-border px-3 py-1.5 text-xs text-muted-foreground"
+    >
+      @if (rows(); as rows) {
+      <span role="status">
+        {{ runner.limited() ? 'First ' : '' }}{{ rows.length.toLocaleString() }}
+        {{ rows.length === 1 ? 'row' : 'rows' }}
+      </span>
+      }
+      <label class="ms-auto flex items-center gap-2">
+        Show at most
+        <select
+          #max
+          class="rounded-md border border-input bg-background px-2 py-1 text-foreground"
+          (change)="limit.set(+max.value)"
+        >
+          @for (option of LIMITS; track option) {
+          <option [value]="option">{{ option.toLocaleString() }} rows</option>
+          }
+        </select>
+      </label>
+    </footer>
+  </main>
+</div>

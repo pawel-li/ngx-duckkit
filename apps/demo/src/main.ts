@@ -21,8 +21,6 @@ const EXAMPLES: Record<string, () => Promise<Type<unknown>>> = {
     import('./app/examples/revenue-by-region').then((m) => m.RevenueByRegion),
   'sql-editor': () =>
     import('./app/examples/sql-editor').then((m) => m.SqlEditor),
-  'sql-playground': () =>
-    import('./app/demo/sql-playground').then((m) => m.SqlPlayground),
   'tanstack-orders': () =>
     import('./app/demo/tanstack-orders').then((m) => m.TanStackOrders),
 };

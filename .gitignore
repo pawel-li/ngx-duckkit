@@ -51,3 +51,6 @@ __screenshots__/
 docs/.vitepress/cache
 # The live examples, built from apps/demo
 docs/public/live
+
+# The workbench demo, built from apps/workbench
+docs/public/workbench
