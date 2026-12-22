@@ -22,6 +22,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # for the date each page last changed
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -30,16 +32,14 @@ jobs:
 
       - run: npm ci
 
-      # The site is served from https://pawel-li.github.io/ngx-duckkit/
-      - run: npx nx build docs --base-href /ngx-duckkit/
-
-      # Serve index.html for unknown paths so client-side routes work on reload.
-      - run: cp dist/apps/docs/browser/index.html dist/apps/docs/browser/404.html
+      # VitePress into dist/docs, with the demo app in dist/docs/demo. Both are built for
+      # https://pawel-li.github.io/ngx-duckkit/
+      - run: npm run build:docs
 
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
-          path: dist/apps/docs/browser
+          path: dist/docs
 
   deploy:
     needs: build

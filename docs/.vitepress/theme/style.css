@@ -1,0 +1,14 @@
+/* The amber of the demo app. */
+:root {
+  --vp-c-brand-1: #b45309;
+  --vp-c-brand-2: #92400e;
+  --vp-c-brand-3: #b45309;
+  --vp-c-brand-soft: rgb(180 83 9 / 12%);
+}
+
+.dark {
+  --vp-c-brand-1: #fbbf24;
+  --vp-c-brand-2: #f59e0b;
+  --vp-c-brand-3: #b45309;
+  --vp-c-brand-soft: rgb(251 191 36 / 14%);
+}

@@ -48,4 +48,7 @@ export async function seedOrders({
       round(5 + random() * 495, 2)::DECIMAL(10, 2) AS amount
     FROM range(1, ${ORDER_COUNT + 1}) t(i)
   `);
+
+  // For the notes example, which writes to the database.
+  await connection.query(`CREATE TABLE notes (id INTEGER, body VARCHAR)`);
 }

@@ -29,3 +29,5 @@ jobs:
 
       - run: npm ci
       - run: npx nx run-many -t lint test build
+      # Fails on dead links, and on examples that are not there.
+      - run: npm run build:docs

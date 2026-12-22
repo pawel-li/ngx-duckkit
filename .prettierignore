@@ -5,3 +5,4 @@
 /.nx/workspace-data
 package-lock.json
 .angular
+docs/.vitepress/cache

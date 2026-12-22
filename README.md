@@ -7,7 +7,7 @@ Run SQL in the browser from Angular: [DuckDB-WASM](https://duckdb.org/docs/stabl
 
 > **0.x:** the API may still change before 1.0.
 
-**Docs and live demo:** https://pawel-li.github.io/ngx-duckkit/
+**[Documentation](https://pawel-li.github.io/ngx-duckkit/)** · **[Live demo](https://pawel-li.github.io/ngx-duckkit/demo/)**
 
 ## Installation
 
@@ -33,18 +33,19 @@ readonly orders = sqlResource<Order>(
 );
 ```
 
-`sqlResource()` returns a regular Angular `ResourceRef` and runs the query again, in the browser, whenever a signal it reads changes. The query function receives the `sql` tag, which binds every value as a parameter, so one import is enough. The [library README](libs/ngx-duckkit/README.md) (also the npm page) documents the whole API, NgRx use and self-hosting the DuckDB files.
+`sqlResource()` returns a regular Angular `ResourceRef` and runs the query again, in the browser, whenever a signal it reads changes. The query function receives the `sql` tag, which binds every value as a parameter, so one import is enough. The [documentation](https://pawel-li.github.io/ngx-duckkit/) covers the whole API, with examples.
 
 ## Development
 
 This repository is an [Nx](https://nx.dev) workspace:
 
-| Path               | Contents                                                                                            |
-| ------------------ | --------------------------------------------------------------------------------------------------- |
-| `libs/ngx-duckkit` | The library, the only thing published to npm (its `README.md` is the npm page)                      |
-| `apps/docs`        | Docs and demo app (orders explorer with NgRx SignalStore, SQL playground), deployed to GitHub Pages |
+| Path               | Contents                                                                                 |
+| ------------------ | ---------------------------------------------------------------------------------------- |
+| `libs/ngx-duckkit` | The library, the only thing published to npm (its `README.md` is the npm page)           |
+| `docs`             | The documentation site, built with [VitePress](https://vitepress.dev)                    |
+| `apps/demo`        | The live demo: an orders explorer, an SQL playground and the examples that the docs show |
 
-The docs app imports `ngx-duckkit` straight from `libs/ngx-duckkit/src` (path alias in `tsconfig.base.json`), so library changes show up without rebuilding it.
+The demo app imports `ngx-duckkit` straight from `libs/ngx-duckkit/src` (path alias in `tsconfig.base.json`), so library changes show up without rebuilding it.
 
 [ROADMAP.md](ROADMAP.md) lists what could come next, and what to read for it.
 
@@ -64,6 +65,8 @@ src/
     core/                plain TypeScript: no Angular, no DuckDB-WASM
       sql/               the sql`` tag, which turns values into query parameters
       rows/              turns DuckDB's Arrow results into plain objects
+      tasks/             aborts and queues promises
+      errors/            the base error class and every error code
       schema/            checks rows with a Standard Schema, a parse method or a function
   testing/               test helpers: DuckDB in Node, stand-in schemas (not published)
 ```
@@ -99,23 +102,26 @@ You need Node.js 24 or newer. It ships npm 11, which `package-lock.json` needs; 
 npm ci
 ```
 
-#### The docs and demo app
+#### The docs and the demo
 
 ```bash
-# Dev server with live reload on http://localhost:4200.
+# Documentation, with live reload
+npm run docs
+
+# Demo app on http://localhost:4200.
 # Edits to the library show up at once, as the app imports it from libs/ngx-duckkit/src.
 npm start
 
-# Production build of the docs app, into dist/apps/docs/browser
+# Both, as GitHub Pages serves them: the demo is in dist/docs/demo
 npm run build:docs
-
-# Production build, served from dist as GitHub Pages serves it
-npx nx serve-static docs
+npm run preview:docs
 ```
+
+The code on the docs' example pages is the demo's own source, in `apps/demo/src/app/examples`, so it always compiles.
 
 The first query downloads DuckDB-WASM (about 8 MB) from jsDelivr, so the demo needs a network connection on first load; a "Starting DuckDB" notice shows meanwhile. After that, every query runs in the page.
 
-Where the demo lives, in `apps/docs/src/app`:
+Where the demo lives, in `apps/demo/src/app`:
 
 | File                     | What it does                                                                 |
 | ------------------------ | ---------------------------------------------------------------------------- |
@@ -124,7 +130,9 @@ Where the demo lives, in `apps/docs/src/app`:
 | `demo/orders.store.ts`   | NgRx SignalStore: filters in state, two `sqlResource`s that read them        |
 | `demo/orders-explorer.*` | The filters, totals, bars and table on top of the store                      |
 | `demo/sql-playground.*`  | Free-form SQL against the same database                                      |
-| `snippets.ts`            | The code samples shown on the page                                           |
+| `demo/tanstack-orders.*` | The same database through TanStack Query, with cached results                |
+| `demo/load-time.ts`      | Times the queries and DuckDB's start, for the figures on the page            |
+| `examples/*`             | The components on the docs' example pages                                    |
 
 #### Tests
 
@@ -190,19 +198,19 @@ Add `-- --dry-run` to preview a release without changing anything.
 
 | Workflow      | Runs on                         | What it does                                                      |
 | ------------- | ------------------------------- | ----------------------------------------------------------------- |
-| `ci.yml`      | pull requests, pushes to `main` | Lints, tests and builds every project                             |
+| `ci.yml`      | pull requests, pushes to `main` | Lints, tests and builds every project, and builds the docs        |
 | `publish.yml` | `v*` tags                       | Builds the library and publishes it to npm via trusted publishing |
-| `docs.yml`    | pushes to `main`                | Builds the docs app and deploys it to GitHub Pages                |
+| `docs.yml`    | pushes to `main`                | Builds the docs and the demo and deploys them to GitHub Pages     |
 
 ### One-time setup
 
 1. **GitHub Pages:** in the repository settings, open **Pages** and set **Source** to **GitHub Actions**.
-2. **First npm release:** npm only lets you set up trusted publishing for a package that already exists, so publish the first version from your machine:
+2. **First npm release:** npm only lets you set up trusted publishing for a package that exists, so publish the first version from your machine, before pushing its tag:
 
    ```bash
    npm login
-   npm run release -- 0.1.0 --first-release
-   npx nx release publish --first-release
+   npm run release
+   npx nx release publish
    git push --follow-tags
    ```
 
