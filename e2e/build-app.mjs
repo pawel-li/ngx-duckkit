@@ -1,5 +1,5 @@
-// Builds e2e/app the way a user's app is built: outside this workspace, with the packed library
-// from dist/libs/ngx-duckkit. A file missing from the package, a wrong `exports` entry or a peer
+// Builds e2e/app the way a user's app is built: outside this workspace, with the packed libraries
+// from dist/libs, and with a component copied into it. A file missing from the package, a wrong `exports` entry or a peer
 // dependency range that does not fit fails here. The built app goes to dist/e2e.
 import { execSync } from 'node:child_process';
 import {
@@ -23,17 +23,24 @@ const versions = (names) =>
     names.map((name) => [name, packages[`node_modules/${name}`].version]),
   );
 
+const LIBRARIES = ['ngx-duckkit', 'sql-editor', 'schema-tree', 'upload'];
+
 const app = mkdtempSync(join(tmpdir(), 'ngx-duckkit-e2e-'));
 const run = (command, cwd = app) =>
   execSync(command, { cwd, stdio: ['ignore', 'pipe', 'inherit'] }).toString();
 
 try {
   cpSync(join(root, 'e2e/app'), app, { recursive: true });
-  const [{ filename }] = JSON.parse(
-    run(
-      `npm pack --json --pack-destination "${app}"`,
-      resolve(root, 'dist/libs/ngx-duckkit'),
-    ),
+  const packed = Object.fromEntries(
+    LIBRARIES.map((library) => {
+      const [{ name, filename }] = JSON.parse(
+        run(
+          `npm pack --json --pack-destination "${app}"`,
+          resolve(root, 'dist/libs', library),
+        ),
+      );
+      return [name, `file:${filename}`];
+    }),
   );
 
   const manifest = join(app, 'package.json');
@@ -47,21 +54,33 @@ try {
           '@angular/compiler',
           '@angular/core',
           '@angular/platform-browser',
+          '@codemirror/autocomplete',
+          '@codemirror/commands',
+          '@codemirror/lang-sql',
+          '@codemirror/language',
+          '@codemirror/lint',
+          '@codemirror/state',
+          '@codemirror/view',
           '@duckdb/duckdb-wasm',
+          '@lezer/highlight',
           'rxjs',
+          'tailwind-merge',
           'tslib',
         ]),
-        'ngx-duckkit': `file:${filename}`,
+        ...packed,
       },
       devDependencies: versions([
         '@angular/build',
         '@angular/cli',
         '@angular/compiler-cli',
+        '@tailwindcss/postcss',
+        'tailwindcss',
         'typescript',
       ]),
     }),
   );
   run('npm install --no-audit --no-fund');
+  run('npx ng generate ngx-duckkit:copy sql-editor');
   run('npx ng build');
 
   const output = join(root, 'dist/e2e');
