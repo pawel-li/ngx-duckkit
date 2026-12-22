@@ -56,7 +56,30 @@ describe('skipSingleParents', () => {
 describe('toCompletion', () => {
   it('lets a table win over a schema with its name', () => {
     const tree = toSchemaTree([row('a', 'main', 'raw'), row('a', 'raw', 'u')]);
-    expect(toCompletion(tree)).toEqual({ raw: ['id'] });
+    expect(toCompletion(tree, 'a')).toEqual({ raw: ['id'] });
+  });
+
+  it('puts the tables of other databases under the name of theirs', () => {
+    const tree = toSchemaTree([
+      row('far', 'main', 't'),
+      row('far', 'raw', 'u'),
+      row('here', 'main', 't', 'other'),
+    ]);
+    expect(toCompletion(tree, 'here')).toEqual({
+      t: ['other'],
+      far: { t: ['id'], raw: { u: ['id'] } },
+    });
+  });
+
+  it('takes names that every object has', () => {
+    const tree = toSchemaTree([
+      row('a', 'constructor', 't'),
+      row('a', 'main', '__proto__'),
+    ]);
+    expect(Object.entries(toCompletion(tree, 'a'))).toEqual([
+      ['__proto__', ['id']],
+      ['constructor', { t: ['id'] }],
+    ]);
   });
 });
 

@@ -44,24 +44,45 @@ export function skipSingleParents(
 }
 
 /**
- * The names to suggest in an editor. Tables in a `main` schema go by their own name; those in
- * other schemas also need the schema's.
+ * The names to suggest in an editor, as SQL needs them. Tables in a `main` schema go by their own
+ * name, others are under their schema's, and those outside the current database under its name.
  */
-export function toCompletion(nodes: readonly SchemaNode[]): SchemaCompletion {
-  const completion: Record<string, SchemaCompletion | readonly string[]> = {};
-  const schemas = nodes.flatMap((database) => database.children);
-  for (const schema of schemas) {
-    const tables = Object.fromEntries(
-      schema.children.map((table) => [
-        key(table.name),
-        table.children.map((column) => column.name),
-      ]),
+export function toCompletion(
+  nodes: readonly SchemaNode[],
+  current: string | undefined,
+): SchemaCompletion {
+  const here = nodes.find(({ name }) => name === current);
+  const others = nodes.filter((node) => node !== here);
+  return toNames([
+    ...(here ? databaseNames(here) : []),
+    ...others.map((node) => [node.name, toNames(databaseNames(node))] as const),
+  ]);
+}
+
+type Name = readonly [string, SchemaCompletion | readonly string[]];
+
+/** Tables come first, as DuckDB looks for them before schemas. */
+function databaseNames({ children: schemas }: SchemaNode): Name[] {
+  const tables = (schema: SchemaNode) =>
+    schema.children.map(
+      ({ name, children }): Name => [name, children.map((c) => c.name)],
     );
-    if (schema.name === 'main') Object.assign(completion, tables);
-    // A table with the schema's name wins, as DuckDB looks for tables first.
-    else completion[key(schema.name)] ??= tables;
+  const isMain = ({ name }: SchemaNode) => name === 'main';
+  return [
+    ...schemas.filter(isMain).flatMap(tables),
+    ...schemas
+      .filter((schema) => !isMain(schema))
+      .map((schema): Name => [schema.name, toNames(tables(schema))]),
+  ];
+}
+
+/** Of names that are the same, the first wins. A map, as a table can be called `__proto__`. */
+function toNames(names: readonly Name[]): SchemaCompletion {
+  const first = new Map<string, Name[1]>();
+  for (const [name, value] of names) {
+    if (!first.has(key(name))) first.set(key(name), value);
   }
-  return completion;
+  return Object.fromEntries(first);
 }
 
 /** Editors read a dot as the next level, unless a backslash comes before it. */

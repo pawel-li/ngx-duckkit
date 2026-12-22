@@ -37,16 +37,16 @@ export class Tables {
 }
 ```
 
-DuckDB does not tell when its tables change. Call `schema.reload()` after a query that may change them, and after a [worker failure](/guide/good-to-know#if-the-worker-fails).
+DuckDB does not tell when its tables change. Call `schema.reload()` after a query that may change them. After a [worker failure](/guide/good-to-know#if-the-worker-fails) it reloads by itself, once DuckDB runs again.
 
 ## databaseSchema()
 
-| Member                   | What it gives                                                                             |
-| ------------------------ | ----------------------------------------------------------------------------------------- |
-| `nodes()`                | The tree. It stays while a reload runs.                                                   |
-| `completion()`           | Table and column names, for the [SQL editor](/components/sql-editor)'s `completion` input |
-| `isLoading()`, `error()` | As for a resource                                                                         |
-| `reload()`               | Reads the database again                                                                  |
+| Member                   | What it gives                                                                                                                                 |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `nodes()`                | The tree. It stays while a reload runs.                                                                                                       |
+| `completion()`           | Names to suggest, as SQL needs them (`far.orders` in an attached database), for the [SQL editor](/components/sql-editor)'s `completion` input |
+| `isLoading()`, `error()` | As for a resource                                                                                                                             |
+| `reload()`               | Reads the database again                                                                                                                      |
 
 A node has a `kind`, `name`, `children` and `path`; a column also has its `dataType` and `nullable`, and a table its estimated `rowCount`. Use `path` to name the node in SQL, whatever characters are in it:
 

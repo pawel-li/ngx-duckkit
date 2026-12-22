@@ -1,4 +1,4 @@
-import { ApplicationRef } from '@angular/core';
+import { ApplicationRef, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { nodeDuckDB, startBlockingDuckDB } from '@ngx-duckkit/testing';
 import { DuckDB, provideDuckDB, sql, sqlIdentifier } from 'ngx-duckkit';
@@ -88,6 +88,41 @@ describe('databaseSchema', () => {
     );
     expect(rows).toEqual([{ n: 7 }]);
     expect(schema.completion()).toEqual({ 'my "odd"\\.table': ['n'] });
+  });
+
+  it('suggests names that work in SQL, for attached databases too', async () => {
+    await run(`
+      CREATE TABLE near AS SELECT 1 AS n;
+      ATTACH ':memory:' AS other; CREATE TABLE other.far AS SELECT 2 AS n`);
+    const schema = create();
+    await settled();
+    expect(schema.completion()).toEqual({
+      near: ['n'],
+      other: { far: ['n'] },
+    });
+    await run('DETACH other');
+  });
+
+  it('reads the database again when DuckDB has started again', async () => {
+    const status = signal('ready');
+    const query = vi.fn(async () => []);
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [{ provide: DuckDB, useValue: { status, query } }],
+    });
+    create();
+    await settled();
+    expect(query).toHaveBeenCalledTimes(1);
+
+    for (const next of ['error', 'loading']) {
+      status.set(next);
+      await settled();
+    }
+    // Not before: that would start a worker that keeps failing over and over.
+    expect(query).toHaveBeenCalledTimes(1);
+    status.set('ready');
+    await settled();
+    expect(query).toHaveBeenCalledTimes(2);
   });
 
   it('needs an injection context, or an injector', () => {
