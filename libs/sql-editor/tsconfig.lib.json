@@ -8,5 +8,5 @@
     "types": []
   },
   "include": ["src/**/*.ts", "ui/**/*.ts"],
-  "exclude": ["src/**/*.spec.ts", "ui/**/*.spec.ts"]
+  "exclude": ["src/**/*.spec.ts", "ui/**/*.spec.ts", "src/test-setup.ts"]
 }
