@@ -1,7 +1,7 @@
 import { defineConfig } from 'vitepress';
 
 // The site is served from https://pawel-li.github.io/ngx-duckkit/. The live examples in it are
-// apps/demo, which `nx build demo` puts in public/live.
+// apps/demo and apps/workbench, built into public/live and public/workbench.
 export default defineConfig({
   title: 'ngx-duckkit',
   description:
@@ -19,6 +19,7 @@ export default defineConfig({
         link: '/examples/revenue-by-region',
         activeMatch: '/examples/',
       },
+      { text: 'Components', link: '/components/', activeMatch: '/components/' },
       { text: 'API', link: '/api' },
       { text: 'Live demo', link: '/demo/' },
     ],
@@ -40,6 +41,15 @@ export default defineConfig({
           { text: 'Results and types', link: '/guide/results' },
           { text: 'Errors', link: '/guide/errors' },
           { text: 'Good to know', link: '/guide/good-to-know' },
+        ],
+      },
+      {
+        text: 'Components',
+        items: [
+          { text: 'Overview and styles', link: '/components/' },
+          { text: 'SQL editor', link: '/components/sql-editor' },
+          { text: 'Schema tree', link: '/components/schema-tree' },
+          { text: 'File upload', link: '/components/upload' },
         ],
       },
       {

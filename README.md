@@ -41,15 +41,53 @@ This repository is an [Nx](https://nx.dev) workspace:
 
 | Path               | Contents                                                                           |
 | ------------------ | ---------------------------------------------------------------------------------- |
-| `libs/ngx-duckkit` | The library, the only thing published to npm (its `README.md` is the npm page)     |
+| `libs/ngx-duckkit` | The library: DuckDB as a resource. Its `README.md` is the npm page                 |
+| `libs/sql-editor`  | `ngx-duckkit-sql-editor`: edits and runs SQL                                       |
+| `libs/schema-tree` | `ngx-duckkit-schema-tree`: shows tables and columns                                |
+| `libs/upload`      | `ngx-duckkit-upload`: turns files into tables                                      |
 | `docs`             | The documentation site, built with [VitePress](https://vitepress.dev)              |
 | `apps/demo`        | The live examples in the docs: Angular components that the docs pages load and run |
 
 `apps/demo` imports `ngx-duckkit` straight from `libs/ngx-duckkit/src` (path alias in `tsconfig.base.json`), so the examples always run the current library code. It has no page of its own: `nx build demo` writes a module to `docs/public/live`, and `<LiveExample name="…" />` in a docs page mounts a component from it.
 
+`apps/workbench` is the SQL workbench on the docs' demo page: the three component packages in one app, with five styles. It builds to `docs/public/workbench`.
+
 [ROADMAP.md](ROADMAP.md) lists what could come next, and what to read for it.
 
-### Library layout
+### Architecture
+
+```mermaid
+flowchart TB
+  subgraph apps[Apps, not published]
+    workbench[apps/workbench<br/>SQL workbench]
+    demo[apps/demo<br/>examples in the docs]
+  end
+  subgraph components[Component packages: /ui on top of a headless entry]
+    editor[ngx-duckkit-sql-editor<br/>dkEditor, sqlRunner]
+    tree[ngx-duckkit-schema-tree<br/>dkTree, databaseSchema]
+    upload[ngx-duckkit-upload<br/>dkDropzone, fileImports]
+  end
+  subgraph core[ngx-duckkit]
+    resource[resource: sqlResource] --> database[database: DuckDB service] --> plain[core: sql tag, rows, schema, errors]
+  end
+  workbench --> editor & tree & upload
+  demo --> resource
+  editor & tree & upload --> core
+  database --> worker[DuckDB-WASM in a Web Worker]
+```
+
+A component package imports only `ngx-duckkit`, never another component package, and lint checks it. An app connects them: `databaseSchema().completion()` goes into the editor, and the upload's `imported` event reloads the tree.
+
+Each component package has the same shape:
+
+| Path      | Holds                                                                                        |
+| --------- | -------------------------------------------------------------------------------------------- |
+| `src/lib` | The headless part, published as the package itself: directives, functions, no styles         |
+| `ui/src`  | The Tailwind component, published as `/ui`, and as source for `ng generate ngx-duckkit:copy` |
+
+`ui/src` may import the headless part only by the package's name, so that a copy works in any app. Lint checks that too. The theme and the `copy` schematic are in `libs/ngx-duckkit`.
+
+### Layout of libs/ngx-duckkit
 
 `libs/ngx-duckkit/src/lib` has three layers, and each module has its own folder in one of them, named after it:
 
@@ -112,6 +150,9 @@ npm run docs
 # every change. Reload the page to see it.
 npm run watch:examples
 
+# The workbench by itself, with live reload
+npx nx serve workbench
+
 # The site as GitHub Pages serves it
 npm run build:docs
 npm run preview:docs
@@ -129,7 +170,6 @@ What is in `apps/demo/src/app`:
 | `demo/seed.ts`           | `seedOrders`: generates the 100,000-row `orders` table with SQL, in the page |
 | `demo/orders.store.ts`   | NgRx SignalStore: filters in state, two `sqlResource`s that read them        |
 | `demo/orders-explorer.*` | The filters, totals, bars and table on top of the store                      |
-| `demo/sql-playground.*`  | Free-form SQL against the same database                                      |
 | `demo/tanstack-orders.*` | The same database through TanStack Query, with cached results                |
 | `demo/load-time.ts`      | Times the queries and DuckDB's start, for the figures on the page            |
 | `live-example.ts`        | Shows one component, with a notice while DuckDB starts                       |
@@ -160,7 +200,7 @@ Nx caches test, lint and build results and replays them when nothing changed; ad
 
 #### Browser tests
 
-The unit tests cannot cover the Web Worker, so `e2e` does. It packs the library, installs it in a clean Angular app outside this workspace, and runs that app in Chromium, Firefox and WebKit: queries, a worker that crashes, and one that does not load.
+The unit tests cannot cover the Web Worker, so `e2e` does. It packs every library, installs them in a clean Angular app outside this workspace, copies a component into it, and runs that app in Chromium, Firefox and WebKit: queries, a worker that crashes or does not load, files, keys and the SQL editor. It also tests the workbench, with an accessibility check of each style.
 
 ```bash
 # Once: download the browsers
@@ -175,7 +215,7 @@ npm run e2e
 # ESLint for every project; for the library this also checks package.json against its imports
 npm run lint
 
-# Build the library into dist/libs/ngx-duckkit, the folder published to npm
+# Build the libraries into dist/libs, the folders published to npm
 npm run build
 
 # What CI runs on every pull request, besides the browser tests
@@ -198,11 +238,11 @@ A tarball installs like a published package. `npm link` can make the other app l
 
 ## Releasing
 
-Releases use [Nx Release](https://nx.dev/features/manage-releases), and each release is tagged `vX.Y.Z`. The next version comes from [Conventional Commits](https://www.conventionalcommits.org). While the version is `0.x`, `feat:` and `fix:` bump the patch number and breaking changes bump the minor; from 1.0 on, normal semver applies.
+Releases use [Nx Release](https://nx.dev/features/manage-releases). The four packages share one version, and each release is tagged `vX.Y.Z`. The next version comes from [Conventional Commits](https://www.conventionalcommits.org). While the version is `0.x`, `feat:` and `fix:` bump the patch number and breaking changes bump the minor; from 1.0 on, normal semver applies.
 
 ```bash
 npm run release              # build, bump the version, update CHANGELOG.md, commit and tag
-git push --follow-tags       # the tag triggers the Publish workflow, which publishes to npm
+git push origin main vX.Y.Z  # the new tag starts the Publish workflow, which publishes to npm
 ```
 
 Add `-- --dry-run` to preview a release without changing anything.
@@ -224,16 +264,15 @@ Add `-- --dry-run` to preview a release without changing anything.
    npm login
    npm run release
    npx nx release publish
-   git push --follow-tags
    ```
 
-3. **Trusted publishing:** on npmjs.com, open the package's **Settings**, add a trusted publisher for GitHub Actions (repository `pawel-li/ngx-duckkit`, workflow `publish.yml`) and allow `npm publish`. Or use the CLI (npm 11.15+):
+3. **Trusted publishing**, for each of the four packages: on npmjs.com, open the package's **Settings**, add a trusted publisher for GitHub Actions (repository `pawel-li/ngx-duckkit`, workflow `publish.yml`) and allow `npm publish`. Or use the CLI (npm 11.15+):
 
    ```bash
    npm trust github ngx-duckkit --file publish.yml --repo pawel-li/ngx-duckkit --allow-publish
    ```
 
-After that, every release is `npm run release` followed by `git push --follow-tags`.
+After that, every release is `npm run release` followed by a push of `main` and the new tag.
 
 ## License
 

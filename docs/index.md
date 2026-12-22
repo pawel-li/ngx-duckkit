@@ -21,6 +21,9 @@ features:
   - title: Plain, typed rows
     details: Rows are plain objects. Check and type them with Zod, Valibot, ArkType or a function.
     link: /guide/validation
+  - title: Components for SQL tools
+    details: An editor, a schema tree and a file upload, headless or in Tailwind. Copy them into your app to change them.
+    link: /components/
 ---
 
 ```ts

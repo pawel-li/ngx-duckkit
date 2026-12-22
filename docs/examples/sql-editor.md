@@ -1,5 +1,7 @@
 # SQL editor with error hints
 
+A plain text field and `sqlResource()`, with nothing else to install. For highlighting, completion and marks in the text, use the [SQL editor component](/components/sql-editor).
+
 Runs SQL that the user typed, and shows where it went wrong. The query below has a typo: press _Run_ to see the hint.
 
 <LiveExample name="sql-editor" />

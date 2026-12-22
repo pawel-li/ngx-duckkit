@@ -50,9 +50,9 @@
     }
   },
   "release": {
-    "projects": ["ngx-duckkit"],
+    "projects": ["tag:type:core", "tag:type:component"],
     "version": {
-      "preVersionCommand": "npx nx build ngx-duckkit",
+      "preVersionCommand": "npx nx run-many -t build -p tag:type:core tag:type:component",
       "conventionalCommits": true
     }
   }
