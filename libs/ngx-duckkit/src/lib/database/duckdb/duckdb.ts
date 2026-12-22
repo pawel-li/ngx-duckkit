@@ -278,10 +278,12 @@ async function run(
   }
 }
 
-/** DuckDB-WASM sends parameters as JSON, which has no `bigint`, `Date` or `undefined`. */
+/** DuckDB-WASM sends parameters as JSON, which has no `bigint`, `Date`, `undefined` or infinity. */
 function toParam(value: SqlParam): string | number | boolean | null {
   if (value === undefined) return null;
   if (value instanceof Date) return value.toISOString();
+  // As text, which DuckDB casts. JSON would make them NULL, which no row matches.
+  if (value === Infinity || value === -Infinity) return String(value);
   if (typeof value === 'bigint') {
     const safe =
       value <= BigInt(Number.MAX_SAFE_INTEGER) &&

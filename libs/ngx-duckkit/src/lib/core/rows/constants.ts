@@ -24,3 +24,9 @@ export const ARROW_TIME_UNIT = {
   MICROSECOND: 2,
   NANOSECOND: 3,
 } as const;
+
+/**
+ * `'infinity'` as a `TIMESTAMP_NS`, in milliseconds: DuckDB stores it as the largest 64-bit
+ * integer, which in nanoseconds reads as a date in 2262. In coarser units it is out of range.
+ */
+export const INFINITE_NANOSECONDS = Number(2n ** 63n - 1n) / 1_000_000;

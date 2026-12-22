@@ -28,5 +28,7 @@ jobs:
 
       - run: npm ci
       - run: npx nx run-many -t lint test
-      - run: npx nx build ngx-duckkit
+      - run: npx playwright install --with-deps chromium firefox webkit
+      # Builds the library, and tests the package that the next step publishes.
+      - run: npm run e2e
       - run: npx nx release publish

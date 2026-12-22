@@ -230,6 +230,8 @@ describe('instantiateDuckDB', () => {
       message: expect.stringMatching(/out of memory/),
       cause,
     });
+    // Left running, it would keep its memory next to the worker that replaces it.
+    expect(workers[0].terminated).toBe(true);
   });
 
   it('revokes the blob: URL when the browser refuses to create the worker', async () => {

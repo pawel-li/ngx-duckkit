@@ -220,6 +220,67 @@ describe('tableToRows', () => {
     });
   });
 
+  it('refuses an infinite TIMESTAMP_NS, which Arrow reads as a date in 2262', () => {
+    for (const value of ['infinity', '-infinity'])
+      expect(thrown(`SELECT [TIMESTAMP_NS '${value}'] AS t`)).toMatchObject({
+        code: 'unsupported-type',
+        columns: ['t'],
+      });
+
+    expect(rows(`SELECT TIMESTAMP_NS '2262-04-11 23:47:16.85' AS t`)).toEqual([
+      { t: Date.UTC(2262, 3, 11, 23, 47, 16, 850) },
+    ]);
+  });
+
+  it('refuses a struct with unnamed fields, as one object cannot hold them all', () => {
+    expect(thrown(`SELECT [(1, 2)] AS pair`)).toMatchObject({
+      code: 'unsupported-type',
+      columns: ['pair'],
+      message: expect.stringMatching(/Column "pair" .*struct_pack/),
+    });
+    expect(rows(`SELECT NULL::STRUCT(a INTEGER) AS s`)).toEqual([{ s: null }]);
+  });
+
+  it('keeps the sign of small and wide decimals', () => {
+    expect(
+      rows(
+        `SELECT (-0.05)::DECIMAL(4,2) AS a, (-12345.67)::DECIMAL(9,2) AS b, (-0.05)::DECIMAL(18,2) AS c, (-5)::DECIMAL(38,0) AS d, (-7)::HUGEINT AS e`,
+      ),
+    ).toEqual([{ a: -0.05, b: -12345.67, c: -0.05, d: -5, e: -7 }]);
+  });
+
+  it('keeps NULLs and empty values inside nested values', () => {
+    expect(
+      rows(
+        `SELECT [NULL, 1.5] AS list, [[1.5], []] AS lists, [{'a': 1.5}, NULL] AS structs, MAP {'k': NULL} AS map, MAP() AS empty, NULL::INTEGER[] AS nothing`,
+      ),
+    ).toEqual([
+      {
+        list: [null, 1.5],
+        lists: [[1.5], []],
+        structs: [{ a: 1.5 }, null],
+        map: { k: null },
+        empty: {},
+        nothing: null,
+      },
+    ]);
+  });
+
+  it('reads results that DuckDB returns in more than one batch', () => {
+    const result = rows(
+      `SELECT i, CASE WHEN i % 3 = 0 THEN NULL ELSE (i / 4)::DECIMAL(9,2) END AS d, (CASE WHEN i % 2 = 0 THEN 'even' ELSE 'odd' END)::ENUM('even', 'odd') AS e, [i] AS l FROM range(5000) t(i) ORDER BY i`,
+    );
+
+    expect(result).toHaveLength(5000);
+    for (const i of [0, 2047, 2048, 4999])
+      expect(result[i]).toEqual({
+        i,
+        d: i % 3 === 0 ? null : i / 4,
+        e: i % 2 === 0 ? 'even' : 'odd',
+        l: [i],
+      });
+  });
+
   it('keeps a column, struct field or map key named __proto__ as an ordinary property', () => {
     const [row] = rows(
       `SELECT 1 AS "__proto__", {'__proto__': 2} AS struct, MAP {'__proto__': 3} AS map`,
