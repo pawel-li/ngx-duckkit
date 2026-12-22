@@ -74,6 +74,43 @@ test('puts a name in the query on a double click', async ({ page }) => {
   await expect(sqlEditor(page).content).toHaveText('SELECT * FROM "sales"');
 });
 
+test('rolls back a transaction that the text leaves open', async ({ page }) => {
+  await open(page);
+  const editor = sqlEditor(page);
+  await editor.type('BEGIN; DELETE FROM ducks');
+  await editor.runByButton();
+  await expect(page.getByRole('alert')).toContainText('no COMMIT');
+
+  await editor.type('SELECT count(*) > 0 AS safe FROM ducks');
+  await editor.runByButton();
+  await expect(page.getByRole('cell', { name: 'true' })).toBeVisible();
+});
+
+test('shows what the new database has after the worker crashes', async ({
+  page,
+}) => {
+  await open(page);
+  const editor = sqlEditor(page);
+  await editor.type('CREATE TABLE extra AS SELECT 1 AS n');
+  await editor.runByButton();
+  await expect(item(page, 'extra')).toBeVisible();
+
+  await page.workers()[0].evaluate(() => {
+    setTimeout(() => {
+      throw new Error('crash');
+    });
+  });
+  await editor.type('SELECT 2 AS two');
+  await expect(async () => {
+    await editor.runByButton();
+    await expect(page.getByRole('cell', { name: '2' })).toBeVisible({
+      timeout: 2000,
+    });
+  }).toPass();
+  await expect(item(page, 'extra')).toHaveCount(0);
+  await expect(item(page, 'ducks')).toBeVisible();
+});
+
 for (const look of ['light', 'dark', 'terminal', 'paper', 'brutal']) {
   test(`has no accessibility problems axe can find: ${look}`, async ({
     page,
