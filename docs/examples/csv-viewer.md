@@ -1,5 +1,7 @@
 # Open a CSV file
 
+This is the code to do it yourself. The [upload component](/components/upload) also takes dropped files, Parquet and JSON.
+
 The user picks a CSV file and DuckDB reads it in the page. Nothing is uploaded. DuckDB works out the columns and their types.
 
 <LiveExample name="csv-viewer" />

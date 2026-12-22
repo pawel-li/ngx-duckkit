@@ -1,0 +1,96 @@
+import { ApplicationRef } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { nodeDuckDB, startBlockingDuckDB } from '@ngx-duckkit/testing';
+import { DuckDB, provideDuckDB, sql, sqlIdentifier } from 'ngx-duckkit';
+import { databaseSchema } from './database-schema';
+import { SchemaNode } from './types';
+
+const outline = (nodes: readonly SchemaNode[], depth = 0): string[] =>
+  nodes.flatMap((node) => [
+    `${'  '.repeat(depth)}${node.kind} ${node.name}${node.dataType ? ` ${node.dataType}` : ''}`,
+    ...outline(node.children, depth + 1),
+  ]);
+
+describe('databaseSchema', () => {
+  beforeEach(async () => {
+    // A database of its own for each test, as each one lists all there is.
+    const { db } = nodeDuckDB(await startBlockingDuckDB());
+    TestBed.configureTestingModule({
+      providers: [provideDuckDB({ instantiate: async () => db })],
+    });
+  });
+
+  const settled = () => TestBed.inject(ApplicationRef).whenStable();
+  const run = async (text: string) =>
+    (await TestBed.inject(DuckDB).connection()).query(text);
+  const create = () => TestBed.runInInjectionContext(() => databaseSchema());
+
+  it('is empty for an empty database', async () => {
+    const schema = create();
+    await settled();
+    expect(schema.nodes()).toEqual([]);
+    expect(schema.completion()).toEqual({});
+    expect(schema.error()).toBeUndefined();
+  });
+
+  it('lists tables, views and columns, with types', async () => {
+    await run(`
+      CREATE TABLE orders (id INTEGER NOT NULL, amount DECIMAL(10, 2));
+      INSERT INTO orders VALUES (1, 2), (2, 3);
+      CREATE VIEW big AS SELECT amount FROM orders;
+      CREATE SCHEMA raw; CREATE TABLE raw.trips (km DOUBLE)`);
+    const schema = create();
+    await settled();
+
+    expect(outline(schema.nodes())).toEqual([
+      'database memory',
+      '  schema main',
+      '    view big',
+      '      column amount DECIMAL(10,2)',
+      '    table orders',
+      '      column id INTEGER',
+      '      column amount DECIMAL(10,2)',
+      '  schema raw',
+      '    table trips',
+      '      column km DOUBLE',
+    ]);
+    const orders = schema.nodes()[0].children[0].children[1];
+    expect(orders.rowCount).toBe(2);
+    expect(orders.children.map((column) => column.nullable)).toEqual([
+      false,
+      true,
+    ]);
+    expect(schema.completion()).toEqual({
+      big: ['amount'],
+      orders: ['id', 'amount'],
+      raw: { trips: ['km'] },
+    });
+  });
+
+  it('sees changes after reload(), and keeps what it had until then', async () => {
+    await run('CREATE TABLE a (i INTEGER)');
+    const schema = create();
+    await settled();
+    await run('CREATE TABLE b (i INTEGER)');
+    schema.reload();
+    expect(schema.nodes()[0].children[0].children).toHaveLength(1);
+    await settled();
+    expect(schema.nodes()[0].children[0].children).toHaveLength(2);
+  });
+
+  it('gives paths that name the node in SQL, however it is called', async () => {
+    await run(`CREATE TABLE "my ""odd"".table" AS SELECT 7 AS n`);
+    const schema = create();
+    await settled();
+    const table = schema.nodes()[0].children[0].children[0];
+    const rows = await TestBed.inject(DuckDB).query(
+      sql`FROM ${sqlIdentifier(...table.path)}`,
+    );
+    expect(rows).toEqual([{ n: 7 }]);
+    expect(schema.completion()).toEqual({ 'my "odd"\\.table': ['n'] });
+  });
+
+  it('needs an injection context, or an injector', () => {
+    expect(() => databaseSchema()).toThrow(/injection context/);
+  });
+});

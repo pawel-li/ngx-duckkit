@@ -67,6 +67,10 @@ ngx-duckkit pays off when people look at the same data in many ways: dashboards,
 
 If a page shows a single view of the data, or the data is large, filtered per user for permissions, or changes often, query the server instead.
 
+## Components
+
+For apps where people bring their own files and write their own SQL, there is an [SQL editor](https://pawel-li.github.io/ngx-duckkit/components/sql-editor), a [schema tree](https://pawel-li.github.io/ngx-duckkit/components/schema-tree) and a [file upload](https://pawel-li.github.io/ngx-duckkit/components/upload), each in a package of its own. See them [together in a workbench](https://pawel-li.github.io/ngx-duckkit/demo/).
+
 ## Documentation
 
 | Page                                                                                                                                        | What it covers                                    |

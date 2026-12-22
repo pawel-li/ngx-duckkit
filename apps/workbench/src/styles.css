@@ -1,0 +1,72 @@
+@import 'tailwindcss';
+/* In an app: @import 'ngx-duckkit/theme.css'; */
+@import '../../../libs/ngx-duckkit/theme.css';
+/* theme.css finds the installed packages; here they are source code. */
+@source '../../../libs/*/ui/src';
+
+app-root {
+  display: block;
+}
+
+.theme-terminal {
+  --radius: 0px;
+  --background: #050805;
+  --foreground: #b6f7c1;
+  --popover: #0b130c;
+  --popover-foreground: #b6f7c1;
+  --primary: #3dff6e;
+  --primary-foreground: #050805;
+  --muted: #0b130c;
+  --muted-foreground: #6fae7b;
+  --accent: #12311a;
+  --accent-foreground: #d9ffe0;
+  --border: #1d4a28;
+  --input: #1d4a28;
+  --ring: #3dff6e;
+  --syntax-keyword: #3dff6e;
+  --syntax-string: #ffd166;
+  --syntax-number: #5ce1e6;
+  --syntax-type: #ff8fd0;
+}
+
+.theme-paper {
+  --radius: 0.75rem;
+  --background: #fdfaf3;
+  --foreground: #3b3226;
+  --popover: #fffdf8;
+  --popover-foreground: #3b3226;
+  --primary: #9a4a26;
+  --primary-foreground: #fffaf2;
+  --muted: #f5eedf;
+  --muted-foreground: #75674f;
+  --accent: #efe3cb;
+  --accent-foreground: #3b3226;
+  --border: #e4d8bf;
+  --input: #d6c7a8;
+  --ring: #9a4a26;
+  --syntax-keyword: #9a4a26;
+  --syntax-string: #4f6b2a;
+  --syntax-number: #8a5a00;
+  --syntax-type: #6a4a86;
+}
+
+.theme-brutal {
+  --radius: 0px;
+  --background: #ffffff;
+  --foreground: #000000;
+  --popover: #ffffff;
+  --popover-foreground: #000000;
+  --primary: #ffd400;
+  --primary-foreground: #000000;
+  --muted: #f2f2f2;
+  --muted-foreground: #444444;
+  --accent: #b8f2e6;
+  --accent-foreground: #000000;
+  --border: #000000;
+  --input: #000000;
+  --ring: #000000;
+  --syntax-keyword: #0033cc;
+  --syntax-string: #007a3d;
+  --syntax-number: #b34700;
+  --syntax-type: #8a00b8;
+}

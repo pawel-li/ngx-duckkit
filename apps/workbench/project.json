@@ -1,0 +1,43 @@
+{
+  "name": "workbench",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "projectType": "application",
+  "prefix": "app",
+  "sourceRoot": "apps/workbench/src",
+  "tags": ["type:app"],
+  "targets": {
+    "build": {
+      "executor": "@angular/build:application",
+      "outputs": ["{workspaceRoot}/docs/public/workbench"],
+      "defaultConfiguration": "production",
+      "options": {
+        "outputPath": {
+          "base": "docs/public/workbench",
+          "browser": ""
+        },
+        "browser": "apps/workbench/src/main.ts",
+        "index": "apps/workbench/src/index.html",
+        "tsConfig": "apps/workbench/tsconfig.app.json",
+        "styles": ["apps/workbench/src/styles.css"],
+        "baseHref": "./"
+      },
+      "configurations": {
+        "production": {
+          "outputHashing": "all"
+        },
+        "development": {
+          "optimization": false,
+          "extractLicenses": false,
+          "sourceMap": true
+        }
+      }
+    },
+    "serve": {
+      "executor": "@angular/build:dev-server",
+      "continuous": true,
+      "options": {
+        "buildTarget": "workbench:build:development"
+      }
+    }
+  }
+}

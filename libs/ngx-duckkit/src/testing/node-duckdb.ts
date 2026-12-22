@@ -26,6 +26,8 @@ export interface BlockingConnection {
 interface BlockingDuckDB {
   instantiate(): Promise<unknown>;
   connect(): BlockingConnection;
+  registerFileBuffer(name: string, buffer: Uint8Array): void;
+  dropFile(name: string): void;
 }
 
 interface DuckDBNodeModule {
@@ -90,6 +92,8 @@ export interface NodeDuckDBCalls {
   connects: number;
   closedStatements: number;
   closedConnections: number;
+  /** The files registered and not dropped yet. */
+  readonly files: Set<string>;
   terminated: boolean;
 }
 
@@ -107,6 +111,7 @@ export function nodeDuckDB(blocking: BlockingDuckDB): {
     connects: 0,
     closedStatements: 0,
     closedConnections: 0,
+    files: new Set(),
     terminated: false,
   };
 
@@ -142,5 +147,23 @@ export function nodeDuckDB(blocking: BlockingDuckDB): {
     calls.terminated = true;
   };
 
-  return { db: { connect, terminate } as unknown as AsyncDuckDB, calls };
+  const registerFileBuffer = async (name: string, buffer: Uint8Array) => {
+    calls.files.add(name);
+    blocking.registerFileBuffer(name, buffer);
+  };
+
+  const dropFile = async (name: string) => {
+    calls.files.delete(name);
+    blocking.dropFile(name);
+  };
+
+  return {
+    db: {
+      connect,
+      terminate,
+      registerFileBuffer,
+      dropFile,
+    } as unknown as AsyncDuckDB,
+    calls,
+  };
 }

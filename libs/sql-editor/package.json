@@ -1,0 +1,41 @@
+{
+  "name": "ngx-duckkit-sql-editor",
+  "version": "0.2.0",
+  "description": "An SQL editor for Angular and DuckDB: a headless CodeMirror directive, a query runner, and a Tailwind component to use or copy.",
+  "keywords": [
+    "angular",
+    "duckdb",
+    "sql",
+    "sql-editor",
+    "tailwindcss",
+    "headless"
+  ],
+  "license": "MIT",
+  "author": "pawel-li (https://github.com/pawel-li)",
+  "homepage": "https://pawel-li.github.io/ngx-duckkit/components/sql-editor",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pawel-li/ngx-duckkit.git",
+    "directory": "libs/sql-editor"
+  },
+  "bugs": {
+    "url": "https://github.com/pawel-li/ngx-duckkit/issues"
+  },
+  "peerDependencies": {
+    "@angular/core": "^22.0.0",
+    "@codemirror/autocomplete": "^6.20.0",
+    "@codemirror/commands": "^6.10.0",
+    "@codemirror/lang-sql": "^6.10.0",
+    "@codemirror/language": "^6.12.0",
+    "@codemirror/lint": "^6.9.0",
+    "@codemirror/state": "^6.6.0",
+    "@codemirror/view": "^6.40.0",
+    "@lezer/highlight": "^1.2.0",
+    "ngx-duckkit": "^0.2.0",
+    "tailwind-merge": "^3.0.0"
+  },
+  "sideEffects": false,
+  "publishConfig": {
+    "access": "public"
+  }
+}

@@ -1,0 +1,95 @@
+---
+description: An SQL editor for Angular, connected to DuckDB as a resource.
+---
+
+# SQL editor
+
+`ngx-duckkit-sql-editor` edits SQL with [CodeMirror](https://codemirror.net), runs it in the page's DuckDB, and marks the place of an error.
+
+```bash
+npm install ngx-duckkit-sql-editor ngx-duckkit @duckdb/duckdb-wasm
+```
+
+For the styled component, [set up the styles](/components/#styles).
+
+## Use it
+
+`sqlRunner()` connects the editor to the database. Its `rows` is a resource, like the one from `sqlResource()`:
+
+```ts
+import { sqlRunner } from 'ngx-duckkit-sql-editor';
+import { SqlEditor } from 'ngx-duckkit-sql-editor/ui';
+
+@Component({
+  selector: 'app-query',
+  imports: [SqlEditor],
+  template: `
+    <dk-sql-editor [(value)]="text" [error]="runner.error()" [running]="runner.rows.isLoading()" (run)="runner.run($event)" />
+    @if (runner.rows.hasValue()) {
+      <p>{{ runner.rows.value().length }} rows</p>
+    }
+  `,
+})
+export class Query {
+  readonly text = signal('SELECT 1 AS n');
+  readonly runner = sqlRunner({ limit: () => 100 });
+}
+```
+
+The Run button, Ctrl+Enter or Cmd+Enter runs the selection, or everything when nothing is selected.
+
+::: warning
+The text runs as it is, with everything your database allows, `DROP TABLE` included. Only run text from the person using the page.
+:::
+
+## sqlRunner()
+
+| Option     | Purpose                                                                                                                                                          |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `limit`    | A function with the most rows to return, so that `SELECT *` from a huge table does not fill the memory. A new limit runs the last query again, unless it writes. |
+| `injector` | Needed only outside an injection context.                                                                                                                        |
+
+| Member      | What it gives                                                                                  |
+| ----------- | ---------------------------------------------------------------------------------------------- |
+| `rows`      | The resource, idle until the first `run()`                                                     |
+| `error()`   | `{ message, position }`, for the editor's `error` input. The position is in the editor's text. |
+| `limited()` | Whether the result was cut at the limit                                                        |
+| `run()`     | Takes the editor's `run` event, or text. The same text runs again; blank text does nothing.    |
+
+Several statements run one after the other, up to the first that fails. The rows are those of the last one.
+
+`EXPLAIN` and `PRAGMA` run without the limit, as DuckDB does not allow one there.
+
+## dk-sql-editor
+
+| Input or output        | Purpose                                                                                          |
+| ---------------------- | ------------------------------------------------------------------------------------------------ |
+| `[(value)]`            | The text                                                                                         |
+| `[completion]`         | Tables and columns to suggest: `{ orders: ['id', 'amount'] }`, or a schema tree's `completion()` |
+| `[error]`              | Shows the message, and marks the place                                                           |
+| `running`              | Turns the button and the key off                                                                 |
+| `readOnly`             | Shows the text without editing                                                                   |
+| `placeholder`, `label` | The text while empty, and the accessible name                                                    |
+| `[classes]`            | Classes for `toolbar`, `run`, `editor` and `error`                                               |
+| `(run)`                | `{ text, from }`: what to run, and where it starts                                               |
+
+Content goes into the toolbar, before the Run button.
+
+## Headless: dkEditor
+
+The directive turns an element into the editor. It takes the font and colors of the element.
+
+```html
+<div dkEditor #editor="dkEditor" [(value)]="text" (run)="runner.run($event)"></div>
+<button (click)="editor.submit()">Go</button>
+```
+
+It has the inputs above except `running` and `classes`, and more:
+
+- `[extensions]`: [CodeMirror extensions](https://codemirror.net/docs/extensions/), which win over the editor's own. Give it a value that stays the same, not a new array on each check.
+- `insert(text)`, `focus()` and `submit()`.
+- `view()`: the CodeMirror `EditorView`, for anything else.
+
+Style the SQL through the classes `tok-keyword`, `tok-string`, `tok-number`, `tok-typeName` and `tok-comment`.
+
+Tab moves the focus out of the editor, as people who use a keyboard expect. To indent with it, pass `keymap.of([indentWithTab])` from CodeMirror as an extension.

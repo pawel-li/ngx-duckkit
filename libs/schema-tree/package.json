@@ -1,0 +1,34 @@
+{
+  "name": "ngx-duckkit-schema-tree",
+  "version": "0.2.0",
+  "description": "A tree of the tables and columns in a DuckDB database, for Angular: headless and accessible, with a Tailwind component to use or copy.",
+  "keywords": [
+    "angular",
+    "duckdb",
+    "sql",
+    "schema-tree",
+    "tailwindcss",
+    "headless"
+  ],
+  "license": "MIT",
+  "author": "pawel-li (https://github.com/pawel-li)",
+  "homepage": "https://pawel-li.github.io/ngx-duckkit/components/schema-tree",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pawel-li/ngx-duckkit.git",
+    "directory": "libs/schema-tree"
+  },
+  "bugs": {
+    "url": "https://github.com/pawel-li/ngx-duckkit/issues"
+  },
+  "peerDependencies": {
+    "@angular/common": "^22.0.0",
+    "@angular/core": "^22.0.0",
+    "ngx-duckkit": "^0.2.0",
+    "tailwind-merge": "^3.0.0"
+  },
+  "sideEffects": false,
+  "publishConfig": {
+    "access": "public"
+  }
+}

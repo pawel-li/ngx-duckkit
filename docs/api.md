@@ -53,6 +53,7 @@ The injectable database, for when you need more than a resource:
 | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
 | `sql`                                                          | Builds a query with bound values: see [Writing queries](/guide/queries#the-sql-tag)                                |
 | `toSqlQuery()`                                                 | Turns SQL text you trust, or a `{ text, params }` object, into a query. `undefined` passes through                 |
+| `sqlIdentifier()`                                              | Quotes a table or column name known only at run time: ``sql`SELECT * FROM ${sqlIdentifier(table)}` ``              |
 | `isSqlQuery()`                                                 | Whether a value is a query built by `sql` or `toSqlQuery()`                                                        |
 | `parseRows()`                                                  | Checks rows from `DuckDB.query()` the way `sqlResource()` does. Returns a promise when the schema has async checks |
 | `tableToRows()`                                                | Turns any Arrow table from DuckDB-WASM into plain rows                                                             |

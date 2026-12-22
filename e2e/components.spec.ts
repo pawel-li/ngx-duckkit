@@ -1,0 +1,165 @@
+import { FileChooser, Page, expect, test } from '@playwright/test';
+import { join } from 'node:path';
+import { sqlEditor } from './editor';
+
+// The component packages as an app installs them, together: real files, a real worker, real keys.
+
+const parquet = join(__dirname, 'fixtures/parquet_ducks.parquet');
+const csv = (name: string, text: string) => ({
+  name,
+  mimeType: 'text/csv',
+  buffer: Buffer.from(text),
+});
+
+const rows = (page: Page) => page.getByTestId('rows');
+const item = (page: Page, name: string) =>
+  page.getByRole('treeitem').filter({ hasText: name });
+
+async function pick(page: Page, files: Parameters<FileChooser['setFiles']>[0]) {
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Add files' }).click();
+  await (await chooser).setFiles(files);
+}
+
+test.beforeEach(async ({ page }) => {
+  await page.goto('/?components');
+  await expect(page.getByText('No tables yet.')).toBeVisible();
+});
+
+test('goes from files, through the tree, to a query over them', async ({
+  page,
+}) => {
+  const editor = sqlEditor(page);
+  await pick(page, [
+    csv('prices.csv', 'duck_id,price\n1,7.25\n2,30\n'),
+    {
+      name: 'more.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from('[{"id": 3}, {"id": 4}]'),
+    },
+  ]);
+  await expect(item(page, 'prices')).toContainText('2');
+  await expect(item(page, 'more')).toContainText('2');
+  await pick(page, parquet);
+  await item(page, 'parquet_ducks').click();
+  await expect(item(page, 'VARCHAR')).toContainText('name');
+
+  await editor.type(
+    'SELECT name, price FROM parquet_ducks JOIN prices ON id = duck_id ORDER BY price DESC',
+  );
+  await editor.runByButton();
+  await expect(rows(page)).toHaveText(
+    '[{"name":"Smew","price":30},{"name":"Teal","price":7.25}]',
+  );
+});
+
+test('takes files dropped on it, and says which it cannot take', async ({
+  page,
+}) => {
+  const files = await page.evaluateHandle(() => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File(['id\n1\n'], 'ducks.csv'));
+    transfer.items.add(new File(['x'], 'photo.png'));
+    transfer.items.add(new File(['x'.repeat(1001)], 'big.csv'));
+    return transfer;
+  });
+  const zone = page.locator('[data-slot=dropzone]');
+  await zone.dispatchEvent('dragenter', { dataTransfer: files });
+  await expect(zone).toHaveAttribute('data-dragging');
+  await zone.dispatchEvent('drop', { dataTransfer: files });
+
+  await expect(zone).not.toHaveAttribute('data-dragging');
+  await expect(item(page, 'ducks')).toBeVisible();
+  await expect(page.getByText('photo.png: this kind')).toBeVisible();
+  await expect(page.getByText('big.csv: this file is too large')).toBeVisible();
+});
+
+test('runs what is typed with the keyboard, then only the selection', async ({
+  page,
+}) => {
+  const editor = sqlEditor(page);
+  await editor.type("SELECT 'one' AS n; SELECT 'two' AS n");
+  await editor.runByKey();
+  await expect(rows(page)).toHaveText('[{"n":"two"}]');
+
+  await page.keyboard.press('Home');
+  for (let i = 0; i < "SELECT 'one' AS n".length; i++) {
+    await page.keyboard.press('Shift+ArrowRight');
+  }
+  await editor.runByKey();
+  await expect(rows(page)).toHaveText('[{"n":"one"}]');
+});
+
+test('marks an error in the text, and clears it once the query works', async ({
+  page,
+}) => {
+  const editor = sqlEditor(page);
+  await editor.type('SELECT nope FROM range(3)');
+  await editor.runByKey();
+  await expect(page.getByRole('alert')).toContainText('"nope" not found');
+  await expect(page.locator('.cm-lintRange-error')).toHaveText('nope');
+
+  await editor.type('SELECT * FROM range(9)');
+  await editor.runByKey();
+  await expect(page.getByRole('alert')).toBeHidden();
+  await expect(page.locator('.cm-lintRange-error')).toHaveCount(0);
+  await expect(rows(page)).toHaveText('[{"range":0},{"range":1},{"range":2}]');
+  await expect(page.getByTestId('limited')).toHaveText('true');
+});
+
+test('shows a table made in the editor, and suggests its columns', async ({
+  page,
+}) => {
+  const editor = sqlEditor(page);
+  await editor.type('CREATE TABLE ponds (depth INTEGER)');
+  await editor.runByKey();
+  await expect(item(page, 'ponds')).toBeVisible();
+
+  await editor.type('FROM ponds WHERE ponds.');
+  await page.keyboard.press('Control+Space');
+  await expect(page.locator('.cm-tooltip-autocomplete')).toContainText('depth');
+  // CodeMirror ignores Enter for 75 ms, so that a list that just opened does not take it.
+  await page.waitForTimeout(150);
+  await page.keyboard.press('Enter');
+  await expect(editor.content).toContainText('ponds.depth');
+});
+
+test('moves through the tree with the keyboard', async ({ page }) => {
+  await pick(page, csv('ducks.csv', 'id,name\n1,Teal\n'));
+  await expect(item(page, 'ducks')).toBeVisible();
+
+  await page.getByRole('searchbox').focus();
+  await page.keyboard.press('Tab');
+  await expect(item(page, 'memory')).toBeFocused();
+  await page.keyboard.press('End');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('[role=treeitem]:focus')).toContainText('id');
+});
+
+test('goes on after the worker crashes', async ({ page }) => {
+  const editor = sqlEditor(page);
+  await page.workers()[0].evaluate(() => {
+    setTimeout(() => {
+      throw new Error('crash');
+    });
+  });
+  await editor.type('SELECT 1 AS n');
+  await expect(async () => {
+    await editor.runByButton();
+    await expect(rows(page)).toHaveText('[{"n":1}]', { timeout: 2000 });
+  }).toPass();
+});
+
+test('has its styles: Tailwind finds the classes in the packages', async ({
+  page,
+}) => {
+  await expect(page.getByRole('button', { name: 'Run' })).not.toHaveCSS(
+    'background-color',
+    'rgba(0, 0, 0, 0)',
+  );
+  await expect(page.locator('[data-slot=dropzone]')).toHaveCSS(
+    'border-style',
+    'dashed',
+  );
+});

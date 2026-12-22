@@ -1,0 +1,164 @@
+import { TestBed } from '@angular/core/testing';
+import { nodeDuckDB, startBlockingDuckDB } from '@ngx-duckkit/testing';
+import { DuckDB, provideDuckDB, sql, sqlIdentifier } from 'ngx-duckkit';
+import { FileImportsOptions, fileImports } from './file-imports';
+import {
+  FILE_READERS,
+  extensionOf,
+  freeName,
+  tableNameFor,
+} from './file-readers';
+
+const csv = (name: string, rows: number) =>
+  new File(
+    [
+      'id,name\n',
+      ...Array.from({ length: rows }, (_, i) => `${i},duck ${i}\n`),
+    ],
+    name,
+  );
+
+describe('fileImports', () => {
+  let calls: ReturnType<typeof nodeDuckDB>['calls'];
+  beforeEach(async () => {
+    const node = nodeDuckDB(await startBlockingDuckDB());
+    calls = node.calls;
+    TestBed.configureTestingModule({
+      providers: [provideDuckDB({ instantiate: async () => node.db })],
+    });
+  });
+
+  const create = (options?: FileImportsOptions) =>
+    TestBed.runInInjectionContext(() => fileImports(options));
+  const read = (...table: [string, ...string[]]) =>
+    TestBed.inject(DuckDB).query(sql`FROM ${sqlIdentifier(...table)}`);
+
+  it('makes a table from a CSV file, and lets go of the file', async () => {
+    const files = create();
+    const [done] = await files.add([csv('Ducks.csv', 3)]);
+    expect(done.error).toBeUndefined();
+    expect(done).toMatchObject({ status: 'done', table: 'ducks', rowCount: 3 });
+    expect((await read('ducks'))[1]).toEqual({ id: 1, name: 'duck 1' });
+    expect(calls.files.size).toBe(0);
+  });
+
+  it('reads tab-separated files', async () => {
+    await create().add([new File(['a\tb\n1\t2\n'], 'x.tsv')]);
+    expect(await read('x')).toEqual([{ a: 1, b: 2 }]);
+  });
+
+  it('gives a second file with the same name another table', async () => {
+    const files = create();
+    const same = await Promise.all([
+      files.add([csv('ducks.csv', 1), csv('DUCKS.csv', 2)]),
+      files.add([csv('ducks.csv', 3)]),
+    ]);
+    expect(same.flat().map((f) => [f.table, f.rowCount])).toEqual([
+      ['ducks', 1],
+      ['ducks_2', 2],
+      ['ducks_3', 3],
+    ]);
+  });
+
+  it('replaces the table on request', async () => {
+    const files = create({ onConflict: 'replace' });
+    await files.add([csv('ducks.csv', 1), csv('ducks.csv', 2)]);
+    expect(await read('ducks')).toHaveLength(2);
+  });
+
+  it('puts tables in the schema asked for', async () => {
+    const connection = await TestBed.inject(DuckDB).connection();
+    await connection.query('CREATE SCHEMA raw; CREATE TABLE ducks (i INTEGER)');
+    const [done] = await create({ schema: 'raw' }).add([csv('ducks.csv', 1)]);
+    expect(done.table).toBe('ducks');
+    expect(await read('raw', 'ducks')).toHaveLength(1);
+  });
+
+  it('reports a file that fails, goes on with the next, and lets go of both', async () => {
+    const files = create();
+    const done = await files.add([
+      new File(['x'], 'broken.parquet'),
+      new File(['x'], 'photo.png'),
+      new File(['x'], 'README'),
+      csv('ok.csv', 1),
+    ]);
+    expect(done.map((f) => f.status)).toEqual([
+      'error',
+      'error',
+      'error',
+      'done',
+    ]);
+    expect(done[1].error?.message).toContain('Cannot read .png');
+    expect(done[2].error?.message).toContain('without an extension');
+    expect(calls.files.size).toBe(0);
+  });
+
+  it('keeps hostile file names out of the SQL', async () => {
+    await create().add([csv('safe.csv', 1)]);
+    const [done] = await create().add([csv(`'); DROP TABLE safe; --.csv`, 1)]);
+    expect(done).toMatchObject({ status: 'done', table: 'drop_table_safe' });
+    expect(await read('safe')).toHaveLength(1);
+  });
+
+  it('shows each step in imports()', async () => {
+    const files = create();
+    // The first file is read only when the test says so.
+    const slow = csv('a.csv', 1);
+    let finish: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => (finish = resolve));
+    const bytes = slow.arrayBuffer.bind(slow);
+    slow.arrayBuffer = () => held.then(bytes);
+
+    const adding = files.add([slow, csv('b.csv', 1)]);
+    const statuses = () => files.imports().map((f) => f.status);
+    expect(statuses()).toEqual(['waiting', 'waiting']);
+    await vi.waitUntil(() => statuses()[0] === 'loading');
+    expect(statuses()).toEqual(['loading', 'waiting']);
+    finish();
+    await adding;
+    expect(files.imports().map((f) => f.status)).toEqual(['done', 'done']);
+  });
+
+  it('dismisses only what is finished', async () => {
+    const files = create();
+    const adding = files.add([csv('a.csv', 1)]);
+    const { id } = files.imports()[0];
+    files.dismiss(id);
+    expect(files.imports()).toHaveLength(1);
+    await adding;
+    files.dismiss(id);
+    expect(files.imports()).toEqual([]);
+    expect(await read('a')).toHaveLength(1);
+  });
+
+  it('takes other readers', async () => {
+    const files = create({ readers: { ...FILE_READERS, '.log': 'read_csv' } });
+    expect(files.accept).toBe('.csv,.tsv,.parquet,.json,.jsonl,.ndjson,.log');
+    const [done] = await files.add([csv('app.log', 2)]);
+    expect(done.rowCount).toBe(2);
+  });
+});
+
+describe('table names', () => {
+  it.each([
+    ['Q1 Sales (final).csv', 'q1_sales_final'],
+    ['2026-orders.csv', 't_2026_orders'],
+    ['zamówienia.csv', 'zamowienia'],
+    ['データ.csv', 'データ'],
+    ['a.b.csv', 'a_b'],
+    ['---.csv', 'data'],
+    ['.csv', 'csv'],
+  ])('%s gives %s', (file, table) => expect(tableNameFor(file)).toBe(table));
+
+  it('finds extensions', () => {
+    expect(extensionOf('A.CSV')).toBe('.csv');
+    expect(extensionOf('a.b.parquet')).toBe('.parquet');
+    expect(extensionOf('none')).toBe('');
+    expect(extensionOf('.hidden')).toBe('');
+  });
+
+  it('finds a free name, ignoring case', () => {
+    expect(freeName('a', ['A', 'a_2'])).toBe('a_3');
+    expect(freeName('a', ['b'])).toBe('a');
+  });
+});

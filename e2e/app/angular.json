@@ -1,6 +1,8 @@
 {
   "version": 1,
-  "cli": { "analytics": false },
+  "cli": {
+    "analytics": false
+  },
   "projects": {
     "app": {
       "projectType": "application",
@@ -19,7 +21,8 @@
                 "input": "node_modules/@duckdb/duckdb-wasm/dist",
                 "output": "duckdb"
               }
-            ]
+            ],
+            "styles": ["src/styles.css"]
           }
         }
       }
