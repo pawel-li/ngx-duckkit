@@ -1,3 +1,14 @@
+## 0.3.1 (2026-12-22)
+
+### 🩹 Fixes
+
+- **schema-tree:** suggest names that work for attached databases, and reload after a worker restart ([2eece00](https://github.com/pawel-li/ngx-duckkit/commit/2eece00))
+- **sql-editor:** roll back open transactions, finish writes, and split escape strings and nested comments ([b5f5317](https://github.com/pawel-li/ngx-duckkit/commit/b5f5317))
+
+### ❤️ Thank You
+
+- pawel-li @pawel-li
+
 ## 0.3.0 (2026-12-22)
 
 ### 🚀 Features
