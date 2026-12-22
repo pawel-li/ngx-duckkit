@@ -15,7 +15,14 @@
     "skipDefaultLibCheck": true,
     "strict": false,
     "paths": {
-      "ngx-duckkit": ["./libs/ngx-duckkit/src/index.ts"]
+      "ngx-duckkit": ["./libs/ngx-duckkit/src/index.ts"],
+      "ngx-duckkit-sql-editor": ["./libs/sql-editor/src/index.ts"],
+      "ngx-duckkit-sql-editor/ui": ["./libs/sql-editor/ui/src/index.ts"],
+      "ngx-duckkit-schema-tree": ["./libs/schema-tree/src/index.ts"],
+      "ngx-duckkit-schema-tree/ui": ["./libs/schema-tree/ui/src/index.ts"],
+      "ngx-duckkit-upload": ["./libs/upload/src/index.ts"],
+      "ngx-duckkit-upload/ui": ["./libs/upload/ui/src/index.ts"],
+      "@ngx-duckkit/testing": ["./libs/ngx-duckkit/src/testing/node-duckdb.ts"]
     }
   },
   "exclude": ["node_modules", "tmp"]

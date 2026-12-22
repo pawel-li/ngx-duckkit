@@ -31,7 +31,7 @@ export { DuckDBStartError } from './lib/database/instantiate/errors';
 export { DUCKKIT_ERROR_CODE } from './lib/core/errors/constants';
 export { DuckkitError, isDuckkitError } from './lib/core/errors/errors';
 export type { DuckkitErrorCode } from './lib/core/errors/types';
-export { isSqlQuery, sql, toSqlQuery } from './lib/core/sql/sql';
+export { isSqlQuery, sql, sqlIdentifier, toSqlQuery } from './lib/core/sql/sql';
 export type {
   SqlInput,
   SqlParam,

@@ -1,0 +1,84 @@
+/*
+ * The colors of the ngx-duckkit components, for Tailwind CSS 4:
+ *
+ *   @import 'tailwindcss';
+ *   @import 'ngx-duckkit/theme.css';
+ *
+ * They have the names that Spartan and shadcn use, so an app with such a theme can set its own
+ * after this import, or leave it out and define only the `syntax` ones. Change any of them in
+ * `:root`, or in any element around a component.
+ */
+
+/* Tailwind skips node_modules, so tell it where the components' classes are. */
+@source '../ngx-duckkit-*/fesm2022/*.mjs';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-syntax-keyword: var(--syntax-keyword);
+  --color-syntax-string: var(--syntax-string);
+  --color-syntax-number: var(--syntax-number);
+  --color-syntax-type: var(--syntax-type);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+}
+
+@layer base {
+  :root {
+    --radius: 0.5rem;
+    --background: oklch(1 0 0);
+    --foreground: oklch(0.21 0.02 265);
+    --popover: oklch(1 0 0);
+    --popover-foreground: oklch(0.21 0.02 265);
+    --primary: oklch(0.51 0.2 262);
+    --primary-foreground: oklch(0.99 0 0);
+    --muted: oklch(0.965 0.005 265);
+    --muted-foreground: oklch(0.5 0.02 265);
+    --accent: oklch(0.94 0.02 262);
+    --accent-foreground: oklch(0.21 0.02 265);
+    --destructive: oklch(0.53 0.21 27);
+    --border: oklch(0.91 0.008 265);
+    --input: oklch(0.87 0.01 265);
+    --ring: oklch(0.6 0.16 262);
+    --syntax-keyword: oklch(0.48 0.2 262);
+    --syntax-string: oklch(0.5 0.12 155);
+    --syntax-number: oklch(0.53 0.13 60);
+    --syntax-type: oklch(0.5 0.17 310);
+  }
+
+  .dark {
+    --background: oklch(0.19 0.015 265);
+    --foreground: oklch(0.94 0.005 265);
+    --popover: oklch(0.24 0.018 265);
+    --popover-foreground: oklch(0.94 0.005 265);
+    --primary: oklch(0.7 0.14 258);
+    --primary-foreground: oklch(0.17 0.02 265);
+    --muted: oklch(0.25 0.015 265);
+    --muted-foreground: oklch(0.71 0.02 265);
+    --accent: oklch(0.31 0.03 262);
+    --accent-foreground: oklch(0.97 0 0);
+    --destructive: oklch(0.71 0.17 22);
+    --border: oklch(0.32 0.018 265);
+    --input: oklch(0.38 0.02 265);
+    --ring: oklch(0.62 0.14 258);
+    --syntax-keyword: oklch(0.76 0.13 255);
+    --syntax-string: oklch(0.8 0.13 155);
+    --syntax-number: oklch(0.81 0.12 75);
+    --syntax-type: oklch(0.79 0.12 310);
+  }
+}

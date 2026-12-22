@@ -12,7 +12,7 @@ import { SqlInput, SqlParam, SqlQuery, SqlValue } from './types';
  *   parameters, to build queries from parts. Nothing else is inlined.
  *
  * Values cannot stand in for identifiers (table or column names) or keywords; write those in
- * the template itself.
+ * the template itself, or use {@link sqlIdentifier} for a name known only at run time.
  *
  * The SQL text is taken as written, from the template's raw strings, so a backslash reaches
  * DuckDB as it would from a `.sql` file: `'\d+'` stays a regular expression for digits, where a
@@ -54,6 +54,23 @@ export function sql(
   });
 
   return tagged(text, params);
+}
+
+/**
+ * A table, column or schema name for the {@link sql} tag, quoted so that it can only ever be a
+ * name. Values cannot stand in for names, so use this for one that is known only at run time.
+ * Several parts make a qualified name: `sqlIdentifier('main', 'orders')` is `"main"."orders"`.
+ *
+ * @example
+ * ```ts
+ * sql`SELECT * FROM ${sqlIdentifier(table)} WHERE id = ${id}`
+ * ```
+ */
+export function sqlIdentifier(...parts: [string, ...string[]]): SqlQuery {
+  return tagged(
+    parts.map((part) => `"${part.replaceAll('"', '""')}"`).join('.'),
+    [],
+  );
 }
 
 /** Whether `value` is a query built by {@link sql} or {@link toSqlQuery}, from any copy of this library. */

@@ -1,4 +1,4 @@
-import { isSqlQuery, sameQuery, sql, toSqlQuery } from './sql';
+import { isSqlQuery, sameQuery, sql, sqlIdentifier, toSqlQuery } from './sql';
 import { SqlQuery } from './types';
 
 describe('sql', () => {
@@ -143,5 +143,25 @@ describe('sameQuery', () => {
     expect(sameQuery(sql`SELECT ${[1, 2]}`, sql`SELECT ${[1]}, ${2}`)).toBe(
       false,
     );
+  });
+});
+
+describe('sqlIdentifier', () => {
+  it('quotes a name, and joins the parts of a qualified one', () => {
+    expect(sqlIdentifier('orders').text).toBe('"orders"');
+    expect(sqlIdentifier('main', 'my orders').text).toBe('"main"."my orders"');
+  });
+
+  it('keeps a hostile name a name', () => {
+    expect(sqlIdentifier('a"; DROP TABLE users; --').text).toBe(
+      '"a""; DROP TABLE users; --"',
+    );
+  });
+
+  it('nests in the sql tag, next to bound values', () => {
+    const query = sql`SELECT * FROM ${sqlIdentifier('orders')} WHERE id = ${7}`;
+
+    expect(query.text).toBe('SELECT * FROM "orders" WHERE id = ?');
+    expect(query.params).toEqual([7]);
   });
 });

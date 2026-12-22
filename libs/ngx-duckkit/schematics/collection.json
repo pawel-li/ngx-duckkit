@@ -1,0 +1,10 @@
+{
+  "$schema": "../../../node_modules/@angular-devkit/schematics/collection-schema.json",
+  "schematics": {
+    "copy": {
+      "description": "Copies a component's source into your app, for you to edit.",
+      "factory": "./copy/index.cjs#copy",
+      "schema": "./copy/schema.json"
+    }
+  }
+}
