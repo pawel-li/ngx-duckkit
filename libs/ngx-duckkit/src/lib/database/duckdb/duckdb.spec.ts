@@ -143,6 +143,49 @@ describe('DuckDB', () => {
     });
   });
 
+  it('sends an infinite number as itself, not as NULL, and NaN as NULL', async () => {
+    const { duckdb } = setup();
+    const matches = async (max: number, type: string) => {
+      const [row] = await duckdb.query(
+        sql`SELECT count(*) AS n FROM range(3) t(i) WHERE i::DOUBLE <= ${max}`,
+      );
+      return `${type}: ${row['n']}`;
+    };
+
+    expect(await matches(Infinity, 'all')).toBe('all: 3');
+    expect(await matches(-Infinity, 'none')).toBe('none: 0');
+    // As JSON does, and as an empty number field means.
+    expect(await duckdb.query(sql`SELECT ${NaN} IS NULL AS missing`)).toEqual([
+      { missing: true },
+    ]);
+    // Other types have no infinity: an error, where NULL would match no row and hide it.
+    await expect(
+      duckdb.query(sql`SELECT 1 WHERE 1.5 <= ${Infinity}`),
+    ).rejects.toMatchObject({
+      kind: 'Conversion',
+      message: expect.stringMatching(/Infinity/),
+    });
+  });
+
+  it('gives back text, small and large numbers exactly as they were bound', async () => {
+    const { duckdb } = setup();
+    for (const value of [
+      '',
+      "it's",
+      '🦆 żółw',
+      'a\u0000b',
+      '$1 ?',
+      5e-324,
+      1e300,
+      0.1,
+      -1.5e-7,
+      true,
+    ])
+      expect(await duckdb.query(sql`SELECT ${value} AS v`)).toEqual([
+        { v: value },
+      ]);
+  });
+
   it('sends a Date as its instant in UTC, which matches values read from rows and TIMESTAMPTZ', async () => {
     const { duckdb } = setup();
     const [read] = await duckdb.query<{ day: number; ts: number }>(

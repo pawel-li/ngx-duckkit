@@ -84,7 +84,7 @@ sql`SELECT count(*) AS n FROM orders ${where}`;
 // fragments are inlined with their parameters
 ```
 
-Values can be strings, numbers, booleans, `bigint`, `Date` (sent as its instant in UTC: see [Dates and time zones](/guide/results#dates-and-time-zones) before passing a date the user picked), `null` and `undefined` (sent as `NULL`). Table and column names cannot be parameters; write them in the template itself.
+Values can be strings, numbers, booleans, `bigint`, `Date` (sent as its instant in UTC: see [Dates and time zones](/guide/results#dates-and-time-zones) before passing a date the user picked), `null` and `undefined` (sent as `NULL`). `NaN`, which an empty number field gives, is also sent as `NULL`; `Infinity` works with `FLOAT` and `DOUBLE` columns, and is an error for other types. Table and column names cannot be parameters; write them in the template itself.
 
 The SQL text is used as written, so a backslash reaches DuckDB as it would from a `.sql` file: ``sql`SELECT * FROM files WHERE regexp_matches(name, '\d+')` `` matches digits, where a plain template literal would have turned `'\d+'` into `'d+'`. A backtick or `${` cannot be written in the text; bind them as values.
 

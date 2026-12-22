@@ -99,6 +99,8 @@ function failureOf(worker: Worker): AbortSignal {
         { cause: event.error ?? event },
       ),
     );
+    // DuckDB-WASM has dropped its requests, so it is of no more use: free its memory.
+    worker.terminate();
   });
   return failure.signal;
 }

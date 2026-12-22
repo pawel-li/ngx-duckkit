@@ -14,7 +14,7 @@ All queries share one connection and run one at a time in the worker. A supersed
 
 ## If the worker fails
 
-When the worker fails with an uncaught error, the queries waiting for it reject with `worker-failed`, `DuckDB.status()` becomes `'error'`, and the next query starts a new worker and runs `init` again. Tables made after `init` are gone, unless they are in an OPFS file.
+When the worker fails with an uncaught error, the queries waiting for it reject with `worker-failed`, `DuckDB.status()` becomes `'error'`, and the next query starts a new worker and runs `init` again. Tables made after `init` are gone.
 
 ## connection() is shared
 
@@ -30,4 +30,4 @@ Angular counts a loading resource as pending work, so `ApplicationRef.whenStable
 
 ## In memory
 
-The database is rebuilt on every page load, unless you open a file in the browser's private storage (OPFS) with `config.path`.
+The database is rebuilt on every page load. Do not count on a file in the browser's private storage (OPFS) to keep it: with `@duckdb/duckdb-wasm` 1.33.1-dev57.0, a database opened with an `opfs://` path in `config` accepts writes, but they are gone after a reload.

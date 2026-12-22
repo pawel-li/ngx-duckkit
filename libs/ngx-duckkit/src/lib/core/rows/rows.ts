@@ -1,6 +1,10 @@
 import { DUCKKIT_ERROR_CODE } from '../errors/constants';
 import { messageOf } from '../errors/errors';
-import { ARROW_TIME_UNIT, ARROW_TYPE_ID } from './constants';
+import {
+  ARROW_TIME_UNIT,
+  ARROW_TYPE_ID,
+  INFINITE_NANOSECONDS,
+} from './constants';
 import { SqlResultError } from './errors';
 import {
   ArrowField,
@@ -25,7 +29,8 @@ import {
  * `SELECT *` over a join often gives: a row object holds one value per name, so the others
  * would be lost. Also for values that cannot be read (`unsupported-type`): an `INTERVAL`, which
  * Apache Arrow's JavaScript reader decodes wrongly; a `UNION` with a member that needs
- * converting, as Arrow does not say which member a value is; a date or timestamp out of range, such as
+ * converting, as Arrow does not say which member a value is; a `STRUCT` with unnamed fields; a
+ * date or timestamp out of range, such as
  * `'infinity'`; and, in `'number'` mode, an integer too large for a number to hold exactly.
  */
 export function tableToRows(
@@ -104,7 +109,11 @@ function convert(
     case ARROW_TYPE_ID.DATE:
     case ARROW_TYPE_ID.TIMESTAMP:
       // Caught by read(), which names the column. A Date cannot hold it either.
-      if (Number.isNaN(new Date(value as number).getTime()))
+      if (
+        Number.isNaN(new Date(value as number).getTime()) ||
+        (type.unit === ARROW_TIME_UNIT.NANOSECOND &&
+          Math.abs(value as number) >= INFINITE_NANOSECONDS)
+      )
         throw new RangeError('it is outside the range of a JavaScript date.');
       return value;
     case ARROW_TYPE_ID.TIME:
@@ -123,7 +132,14 @@ function convert(
     }
     case ARROW_TYPE_ID.STRUCT: {
       const fields = type.children ?? [];
-      return toObject(value, (i) => fields[i]?.type, bigint, column);
+      const struct = toObject(value, (i) => fields[i]?.type, bigint, column);
+      if (Object.keys(struct).length < fields.length)
+        throw new SqlResultError(
+          DUCKKIT_ERROR_CODE.UNSUPPORTED_TYPE,
+          [column],
+          `[ngx-duckkit] Column "${column}" holds a struct with unnamed fields, as (a, b) or row(a, b) gives: an object holds one value per name, so the others would be lost. Name them in SQL, with {'a': a, 'b': b} or struct_pack(a := a, b := b).`,
+        );
+      return struct;
     }
     case ARROW_TYPE_ID.MAP: {
       // A map is a list of `entries: Struct<key, value>`.

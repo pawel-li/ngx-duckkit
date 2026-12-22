@@ -9,7 +9,8 @@ import { SQL_QUERY } from './constants';
  * before in a `DATE` column; pass `'YYYY-MM-DD'` text for those, and wall-clock text such as
  * `'2024-01-15 10:00:00'` for a `TIMESTAMP`. `bigint` is sent as a number when it fits,
  * otherwise as a string.
- * `undefined` is bound as `NULL`.
+ * `undefined` and `NaN` are bound as `NULL`. `Infinity` works with `FLOAT` and `DOUBLE`; for
+ * other types DuckDB rejects the query, as they have no infinity.
  */
 export type SqlParam =
   | string

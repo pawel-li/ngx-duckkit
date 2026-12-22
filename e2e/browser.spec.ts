@@ -42,6 +42,8 @@ test('starts again, init included, after the worker crashes', async ({
   await expect(field(page, 'starts')).toHaveText('2');
   await expect(field(page, 'status')).toHaveText('ready');
   await expect(ducks(page)).toHaveCount(3);
+  // The worker that crashed is gone, and its memory with it.
+  expect(page.workers()).toHaveLength(1);
 });
 
 test('reports a worker script that does not load, and recovers once it does', async ({
@@ -56,5 +58,42 @@ test('reports a worker script that does not load, and recovers once it does', as
 
   await page.unroute(worker);
   await page.getByRole('button', { name: 'Reload' }).click();
+  await expect(ducks(page)).toHaveCount(3);
+});
+
+test('rejects the query a worker crashes on, rather than wait for ever', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await expect(ducks(page)).toHaveCount(3);
+
+  await page.workers()[0].evaluate(() => {
+    globalThis.onmessage = () => {
+      throw new Error('crash');
+    };
+  });
+  await page.getByLabel('Minimum price').fill('10');
+  await expect(field(page, 'code')).toHaveText('worker-failed');
+
+  await page.getByLabel('Minimum price').fill('20');
+  await expect(ducks(page)).toHaveText(['Mandarin 30']);
+  await expect(field(page, 'code')).toBeEmpty();
+});
+
+test('runs under the Content Security Policy that the docs give for self-hosted files', async ({
+  page,
+}) => {
+  await page.route('/', async (route) =>
+    route.fulfill({
+      response: await route.fetch(),
+      headers: {
+        'content-type': 'text/html',
+        'content-security-policy':
+          "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'",
+      },
+    }),
+  );
+  await page.goto('/');
+
   await expect(ducks(page)).toHaveCount(3);
 });

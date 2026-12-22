@@ -9,7 +9,7 @@ export interface InstantiateDuckDBOptions {
    * serve them yourself.
    */
   readonly bundles?: DuckDBBundles;
-  /** Passed to `AsyncDuckDB.open()`, for example to attach an OPFS file with `path`. */
+  /** Passed to `AsyncDuckDB.open()`. */
   readonly config?: DuckDBConfig;
   /** DuckDB-WASM logger. Defaults to a logger that discards everything. */
   readonly logger?: Logger;
