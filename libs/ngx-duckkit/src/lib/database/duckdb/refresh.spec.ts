@@ -95,13 +95,29 @@ describe('DuckDB.refresh()', () => {
   /** The Node build does not look for a registered file under an `http` name. */
   const local = (text: string) => text.replaceAll('://', '-');
 
-  /** Serves `content` at `url`, in place of what was there. */
+  const served = new Map<string, Uint8Array<ArrayBuffer>>();
+  const fetched = vi.fn<typeof fetch>(async (url) => {
+    const body = served.get(String(url));
+    return new Response(body, { status: body ? 200 : 404 });
+  });
+
+  beforeEach(() => {
+    served.clear();
+    fetched.mockClear();
+    vi.stubGlobal('fetch', fetched);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  /**
+   * Serves `content` at `url`, in place of what was there. DuckDB goes on reading the first, as
+   * in the browser, where it downloads a URL only once.
+   */
   function serve(url: string, content: string | Uint8Array) {
-    blocking.dropFile(local(url));
-    blocking.registerFileBuffer(
-      local(url),
+    const body = Uint8Array.from(
       typeof content === 'string' ? encode(content) : content,
     );
+    if (!served.has(url)) blocking.registerFileBuffer(local(url), body.slice());
+    served.set(url, body);
   }
 
   /** A database that reads what `serve()` serves, and can hold a query back. */
@@ -201,9 +217,11 @@ describe('DuckDB.refresh()', () => {
         tables: { ducks: fromHttp('/api/ducks', { format: 'csv' }) },
       });
       const http = TestBed.inject(HttpTestingController);
+      const caches: unknown[] = [];
       // An ArrayBuffer of jsdom, which flush() checks for.
       const respond = async (text: string) => {
         const request = await vi.waitFor(() => http.expectOne('/api/ducks'));
+        caches.push(request.request.cache);
         const buffer = new ArrayBuffer(text.length);
         new Uint8Array(buffer).set(encode(text));
         request.flush(buffer);
@@ -218,6 +236,9 @@ describe('DuckDB.refresh()', () => {
 
       await expect(rows()).resolves.toEqual([{ a: 2 }]);
       http.verify();
+      // The browser's cache may answer the first, but not the refresh.
+      expect(caches[0]).not.toBe('no-cache');
+      expect(caches[1]).toBe('no-cache');
     });
 
     it('with what its URL serves now', async () => {
@@ -231,6 +252,11 @@ describe('DuckDB.refresh()', () => {
 
       await expect(rows()).resolves.toEqual([{ a: 2 }]);
       expect(calls.files.size).toBe(0);
+      // Not a copy that the browser's cache has.
+      expect(fetched).toHaveBeenCalledExactlyOnceWith(
+        url,
+        expect.objectContaining({ cache: 'no-cache' }),
+      );
     });
 
     it("with what a relative URL serves now, resolved against the page's", async () => {
@@ -621,10 +647,14 @@ describe('DuckDB.refresh()', () => {
       await expect(duckdb.refresh('ducks')).rejects.toMatchObject({
         code: 'refresh-failed',
       });
-      blocking.dropFile(local(url));
+      const kept = served.get(url);
+      served.delete(url);
       await expect(duckdb.refresh('ducks')).rejects.toMatchObject({
         code: 'refresh-failed',
+        message:
+          '[ngx-duckkit] The table "ducks" did not refresh: the server answered with status 404.',
       });
+      if (kept) served.set(url, kept);
       await expect(rows()).resolves.toEqual([{ a: 1 }]);
 
       serve(url, 'a\n2\n');
@@ -874,20 +904,21 @@ describe('DuckDB.refresh()', () => {
     });
   });
 
-  it('runs the loader in an injection context, with a signal that has not aborted', async () => {
+  it('runs the loader in an injection context, with a signal that has not aborted, and says that it is a refresh', async () => {
     const VALUE = new InjectionToken('VALUE', { factory: () => 2 });
     const aborted: boolean[] = [];
-    const { duckdb, rows } = setup({
-      tables: {
-        ducks: startsWith(one(1), async ({ signal }) => {
-          aborted.push(signal.aborted);
-          return one(inject(VALUE));
-        }),
-      },
+    const load = startsWith(one(1), async ({ signal }) => {
+      aborted.push(signal.aborted);
+      return one(inject(VALUE));
     });
+    const { duckdb, rows } = setup({ tables: { ducks: load } });
     await duckdb.refresh('ducks');
     await expect(rows()).resolves.toEqual([{ a: 2 }]);
     expect(aborted).toEqual([false]);
+    expect(load.mock.calls.map(([{ refresh }]) => refresh)).toEqual([
+      false,
+      true,
+    ]);
   });
 
   describe('when its injector is destroyed', () => {
@@ -908,6 +939,26 @@ describe('DuckDB.refresh()', () => {
       await settle();
       expect(calls.queries).toHaveLength(sent);
       expect(calls.files.size).toBe(0);
+    });
+
+    it('cancels the download of a URL', async () => {
+      const url = 'https://example.com/cancelled.csv';
+      serve(url, 'a\n1\n');
+      const { duckdb, child, rows } = setup({ tables: { ducks: url } });
+      await rows();
+      fetched.mockImplementationOnce(() => new Promise(() => undefined));
+      const refreshed = caught(duckdb.refresh('ducks'));
+      const signal = await vi.waitFor(() => {
+        const sent = fetched.mock.lastCall?.[1]?.signal;
+        if (!sent) throw new Error('Not sent yet.');
+        return sent;
+      });
+      expect(signal.aborted).toBe(false);
+
+      child.destroy();
+
+      expect((await refreshed).code).toBe('destroyed');
+      expect(signal.aborted).toBe(true);
     });
 
     it('cancels the request of fromHttp()', async () => {

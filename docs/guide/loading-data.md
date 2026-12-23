@@ -103,7 +103,8 @@ refresh() {
 A resource that names the table with `table()` runs again by itself. One that writes `FROM orders` does not: call its `reload()`. `keepPrevious` holds the old rows until the new ones arrive, so nothing flashes.
 
 - If the refresh fails, it rejects with the code `refresh-failed` and the table keeps its rows.
-- With `fromHttp()` or a function of your own, queries go on while the file downloads. When DuckDB downloads a URL itself, they wait for it.
+- Queries go on with the old rows while the file downloads.
+- The browser asks the server for the file even when its cache has a copy. In a function of your own, do so when `refresh` is `true`: `async ({ signal, refresh }) => …`.
 - When two refreshes of one table overlap, the one called last wins.
 - Tables that `init` made from it are not updated. For a table that is not in `tables`, run `CREATE OR REPLACE TABLE` with `DuckDB.query()`, then call `reload()`.
 - What people changed in the table is replaced too.

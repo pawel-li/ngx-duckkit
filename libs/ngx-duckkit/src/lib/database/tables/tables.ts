@@ -12,7 +12,7 @@ import {
   DuckDBTableContext,
   DuckDBTableFile,
   DuckDBTableFormat,
-  DuckDBTableSource,
+  DuckDBTableLoader,
   DuckDBTables,
   TableSchema,
   TableTarget,
@@ -32,13 +32,19 @@ export async function loadTables(
   signals: AbortSignals,
 ): Promise<void> {
   const stop = new AbortController();
-  const context: DuckDBTableContext = { signal: stop.signal };
+  const context: DuckDBTableContext = {
+    signal: stop.signal,
+    refresh: false,
+  };
   const target: TableTarget = {
     db: database.db,
     query: (text) => database.connection.query(text),
   };
   const loading = Object.entries(tables).map(([name, source]) => {
-    const file = getFile(source, context, injector);
+    const file: Promise<string | DuckDBTableFile> =
+      typeof source === 'string'
+        ? Promise.resolve(source)
+        : getFile(source, context, injector);
     // One that fails is reported in its turn, or not at all if another failed before it.
     file.catch(() => undefined);
     return { name, file };
@@ -62,15 +68,29 @@ export async function loadTables(
   }
 }
 
-/** The file of a table, or its URL when DuckDB downloads it. A loader that throws at once rejects. */
+/** The file that a loader gives. Async, so that one that throws at once fails like one that rejects. */
 export async function getFile(
-  source: DuckDBTableSource,
+  source: DuckDBTableLoader,
   context: DuckDBTableContext,
   injector: Injector,
-): Promise<string | DuckDBTableFile> {
-  return typeof source === 'string'
-    ? source
-    : runInInjectionContext(injector, () => source(context));
+): Promise<DuckDBTableFile> {
+  return runInInjectionContext(injector, () => source(context));
+}
+
+/**
+ * Downloads the file at a URL for a refresh. DuckDB would not: it keeps its first download of a
+ * URL, and reads that again. `no-cache` has the browser ask the server whether its copy is still
+ * the newest.
+ */
+export async function download(
+  url: string,
+  signal: AbortSignal,
+): Promise<DuckDBTableFile> {
+  const format = formatOf(url);
+  const response = await fetch(absolute(url), { cache: 'no-cache', signal });
+  if (!response.ok)
+    throw new Error(`the server answered with status ${response.status}.`);
+  return { data: new Uint8Array(await response.arrayBuffer()), format };
 }
 
 /** Where a connection creates tables now, which a `USE` changes. */

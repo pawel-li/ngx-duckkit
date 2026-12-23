@@ -26,6 +26,7 @@ import { AbortSignals } from '../../core/tasks/types';
 import {
   createTable,
   currentSchema,
+  download,
   getFile,
   loadTables,
   missingTables,
@@ -171,8 +172,8 @@ export class DuckDB {
    * Loads one of the `tables` of `provideDuckDB()` again from its source, and replaces it. Each
    * `sqlResource()` that names it with `table()` then runs its query again.
    *
-   * Queries run on the old rows while a loader, such as `fromHttp()`, gets the file; they wait
-   * while DuckDB downloads a URL itself, and while it creates the table. When two refreshes of a
+   * Queries run on the old rows while the file downloads, and wait only while DuckDB creates the
+   * table. The browser asks the server for the file, also when its cache has a copy. When two refreshes of a
    * table overlap, the one called last wins. Tables that `init` made from it are not updated.
    *
    * Rejects with a `DuckkitError`: `unknown-table` for a name that is not in `tables`, or
@@ -200,14 +201,20 @@ export class DuckDB {
     };
     const stop = new AbortController();
     try {
+      const source = tables[table];
       const file = await abortable(
-        getFile(tables[table], { signal: stop.signal }, this.#injector),
+        typeof source === 'string'
+          ? download(source, stop.signal)
+          : getFile(
+              source,
+              { signal: stop.signal, refresh: true },
+              this.#injector,
+            ),
         signals,
       );
       // DuckDB would make an empty table of it, in place of the rows. A loader that gives the
       // same array twice does this, as the first load emptied it.
-      if (typeof file !== 'string' && file.data.byteLength === 0)
-        throw new Error('the file is empty.');
+      if (file.data.byteLength === 0) throw new Error('the file is empty.');
       await queue.run(async () => {
         // A refresh called after this one was faster, so its rows are newer.
         if ((this.#refreshed.get(table) ?? 0) > turn) return;

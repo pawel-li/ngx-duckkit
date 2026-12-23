@@ -20,6 +20,11 @@ export interface DuckDBTableFile {
 export interface DuckDBTableContext {
   /** Aborts when the file is no longer needed: another table failed, or the injector was destroyed. */
   readonly signal: AbortSignal;
+  /**
+   * Whether `DuckDB.refresh()` asks for the file, and not the start of DuckDB: then get it past
+   * any cache, as `fromHttp()` does.
+   */
+  readonly refresh: boolean;
 }
 
 /**
