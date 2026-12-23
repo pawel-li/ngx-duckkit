@@ -90,3 +90,17 @@ export function withoutLimit(
     statement.text.length,
   );
 }
+
+/**
+ * DuckDB's message for a statement that ends too early, without the bracket that
+ * {@link limitRows} puts after it. One that closes more brackets than it opens is to blame itself.
+ */
+export function withoutLimitBracket(
+  statement: SqlStatement,
+  message: string,
+): string {
+  const count = (bracket: string) => statement.text.split(bracket).length;
+  return count(')') > count('(')
+    ? message
+    : message.replace(/at or near "\)"$/, 'at end of input');
+}

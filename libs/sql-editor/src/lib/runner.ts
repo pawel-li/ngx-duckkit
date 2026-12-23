@@ -21,6 +21,7 @@ import {
   limitRows,
   splitStatements,
   withoutLimit,
+  withoutLimitBracket,
 } from './statements';
 import { SqlEditorError, SqlRunRequest } from './types';
 
@@ -62,6 +63,8 @@ interface Plan {
   readonly from: number;
   readonly limit: number | undefined;
   readonly steps: readonly Step[];
+  /** Whether it only returns rows, so that a newer run can replace it. */
+  readonly reads: boolean;
 }
 
 /**
@@ -100,12 +103,12 @@ export function sqlRunner(options: SqlRunnerOptions = {}): SqlRunner {
     if (!requested) return undefined;
     const { from, statements } = requested;
     // Read without tracking when something writes, as a new limit must not write again.
-    const max = statements.every(({ reads }) => reads)
-      ? limit()
-      : untracked(limit);
+    const reads = statements.every((statement) => statement.reads);
+    const max = reads ? limit() : untracked(limit);
     const last = statements.length - 1;
     return {
       from,
+      reads,
       limit: max,
       steps: statements.map((statement, i) => {
         const limited = i === last && statement.reads && max !== undefined;
@@ -118,18 +121,29 @@ export function sqlRunner(options: SqlRunnerOptions = {}): SqlRunner {
   /** The run before, which a new one waits for. */
   let last: Promise<unknown> = Promise.resolve();
 
+  const start = ({ steps }: Plan, signal?: AbortSignal): Promise<SqlRow[]> => {
+    const result = last.then(() => {
+      signal?.throwIfAborted();
+      return execute(duckdb, steps, signal);
+    });
+    last = result.catch(() => undefined);
+    return result;
+  };
+
+  /**
+   * What `run()` started itself, as it writes: the resource never loads one that a newer run
+   * replaces first, and stopping between two writes would leave the work half done. In both
+   * cases nothing would say so.
+   */
+  const writing = new WeakMap<Plan, Promise<SqlRow[]>>();
+
   const rows = resource({
     params: () => plan(),
-    loader: ({ params: { steps }, abortSignal }) => {
-      const run = async () => {
-        abortSignal.throwIfAborted();
-        // Stopping between two writes would leave the work half done, with nothing to say so.
-        const reads = steps.every(({ statement }) => statement.reads);
-        return execute(duckdb, steps, reads ? abortSignal : undefined);
-      };
-      const result = last.then(run);
-      last = result.catch(() => undefined);
-      return result;
+    loader: ({ params, abortSignal }) => {
+      const started = writing.get(params);
+      // Once only, as reload() runs it again.
+      writing.delete(params);
+      return started ?? start(params, params.reads ? abortSignal : undefined);
     },
     injector,
     debugName: 'sqlRunner',
@@ -150,7 +164,13 @@ export function sqlRunner(options: SqlRunnerOptions = {}): SqlRunner {
     const position = limited
       ? withoutLimit(statement, thrown.position)
       : thrown.position;
-    return { message, position: current.from + statement.from + position };
+    return {
+      message:
+        limited && position === statement.text.length
+          ? withoutLimitBracket(statement, message)
+          : message,
+      position: current.from + statement.from + position,
+    };
   });
 
   const limited = computed(() => {
@@ -172,7 +192,15 @@ export function sqlRunner(options: SqlRunnerOptions = {}): SqlRunner {
       const { text, from } =
         typeof input === 'string' ? { text: input, from: 0 } : input;
       const statements = splitStatements(text);
-      if (statements.length > 0) request.set({ from, statements });
+      if (statements.length === 0) return;
+      request.set({ from, statements });
+      if (statements.every(({ reads }) => reads)) return;
+      try {
+        const next = untracked(plan);
+        if (next) writing.set(next, start(next));
+      } catch {
+        // The limit is not valid. The resource reads plan() too, and holds the error.
+      }
     },
   };
 }

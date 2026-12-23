@@ -218,6 +218,41 @@ describe('sqlRunner', () => {
     expect(runner.rows.value()).toEqual([{ n: 3 }]);
   });
 
+  it('runs every text that writes, also one replaced before its turn', async () => {
+    const runner = create();
+    // Not started yet when the next one comes.
+    runner.run("INSERT INTO ducks VALUES ('Teal')");
+    runner.run("INSERT INTO ducks VALUES ('Mallard')");
+    TestBed.tick();
+    // Started, but waiting for the ones before it.
+    runner.run("INSERT INTO ducks VALUES ('Eider')");
+    TestBed.tick();
+    runner.run('SELECT nope');
+    TestBed.tick();
+    runner.run('FROM ducks');
+    await settled();
+
+    expect(runner.rows.value()).toEqual([
+      { name: 'Teal' },
+      { name: 'Mallard' },
+      { name: 'Eider' },
+    ]);
+  });
+
+  it('does not blame a bracket that is not in the text', async () => {
+    const runner = create(() => 10);
+    runner.run('SELECT 1 +');
+    await settled();
+    expect(runner.error()).toEqual({
+      message: 'Parser Error: syntax error at end of input',
+      position: 10,
+    });
+    // This one is.
+    runner.run('SELECT 1)');
+    await settled();
+    expect(runner.error()?.message).toContain('near ")"');
+  });
+
   it('gives an error for a limit that is not a whole number', async () => {
     const runner = create(() => 1.5);
     runner.run('SELECT 1');
