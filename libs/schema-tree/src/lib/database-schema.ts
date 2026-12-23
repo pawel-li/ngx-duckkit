@@ -28,7 +28,10 @@ export interface DatabaseSchema {
   reload(): void;
 }
 
-/** Every table and view people made, a row per column. One without columns to show has one row. */
+/**
+ * Every table and view people made, a row per column. One without columns to show has one row.
+ * The count is a `DOUBLE`, which stays a number with `bigint: 'bigint'`.
+ */
 const SCHEMA_QUERY = sql`
   SELECT
     t.database_name AS database,
@@ -41,7 +44,7 @@ const SCHEMA_QUERY = sql`
     c.data_type,
     c.is_nullable AS nullable
   FROM (
-    SELECT database_name, schema_name, table_name AS name, 'table' AS kind, estimated_size AS row_count
+    SELECT database_name, schema_name, table_name AS name, 'table' AS kind, estimated_size::DOUBLE AS row_count
     FROM duckdb_tables() WHERE NOT internal
     UNION ALL
     SELECT database_name, schema_name, view_name, 'view', NULL
