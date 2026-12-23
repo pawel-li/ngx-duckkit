@@ -25,6 +25,7 @@ import { TaskQueue, abortable, throwIfAborted } from '../../core/tasks/tasks';
 import { AbortSignals } from '../../core/tasks/types';
 import {
   createTable,
+  currentSchema,
   getFile,
   loadTables,
   missingTables,
@@ -187,10 +188,11 @@ export class DuckDB {
       );
     }
     const turn = ++this.#refreshes;
-    const { db, connection, queue, failure } = await this.#start();
+    const { db, connection, queue, failure, schema } = await this.#start();
     const signals = [failure, this.#destroyed.signal];
     const target: TableTarget = {
       db,
+      schema,
       query: (text) =>
         connection.query(text).catch((cause: unknown) => {
           throw new SqlQueryError(toSqlQuery(text), cause);
@@ -202,6 +204,10 @@ export class DuckDB {
         getFile(tables[table], { signal: stop.signal }, this.#injector),
         signals,
       );
+      // DuckDB would make an empty table of it, in place of the rows. A loader that gives the
+      // same array twice does this, as the first load emptied it.
+      if (typeof file !== 'string' && file.data.byteLength === 0)
+        throw new Error('the file is empty.');
       await queue.run(async () => {
         // A refresh called after this one was faster, so its rows are newer.
         if ((this.#refreshed.get(table) ?? 0) > turn) return;
@@ -375,6 +381,10 @@ export class DuckDB {
             : tables;
         await loadTables(missing, context, this.#injector, signals);
       }
+      const schema =
+        tables && init
+          ? await abortable(currentSchema(context), signals)
+          : undefined;
       if (init) {
         const done = runInInjectionContext(this.#injector, () => init(context));
         await abortable(Promise.resolve(done), signals);
@@ -393,7 +403,7 @@ export class DuckDB {
         this.#fail(failure.reason);
       });
       this.#status.set('ready');
-      return { ...context, queue: new TaskQueue(), failure };
+      return { ...context, queue: new TaskQueue(), failure, schema };
     } catch (cause) {
       const error = toStartError(cause);
       if (!destroyed.aborted) this.#fail(error);

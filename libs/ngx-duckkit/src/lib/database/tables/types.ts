@@ -30,10 +30,15 @@ export type DuckDBTableLoader = (
   context: DuckDBTableContext,
 ) => Promise<DuckDBTableFile>;
 
+/** The names of a database and a schema in it. */
+export type TableSchema = readonly [database: string, schema: string];
+
 /** What creates a table: the database, and how to run SQL on it. */
 export interface TableTarget {
   readonly db: AsyncDuckDB;
   readonly query: (text: string) => Promise<unknown>;
+  /** The database and schema to create it in, when that need not be the current one. */
+  readonly schema?: TableSchema;
 }
 
 /**

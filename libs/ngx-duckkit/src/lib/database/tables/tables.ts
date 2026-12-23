@@ -14,6 +14,7 @@ import {
   DuckDBTableFormat,
   DuckDBTableSource,
   DuckDBTables,
+  TableSchema,
   TableTarget,
 } from './types';
 
@@ -72,6 +73,18 @@ export async function getFile(
     : runInInjectionContext(injector, () => source(context));
 }
 
+/** Where a connection creates tables now, which a `USE` changes. */
+export async function currentSchema({
+  connection,
+}: DuckDBInitContext): Promise<TableSchema> {
+  const [row] = tableToRows(
+    await connection.query(
+      'SELECT current_database() AS database, current_schema() AS schema',
+    ),
+  );
+  return [String(row['database']), String(row['schema'])];
+}
+
 /** Those of `tables` that the database does not have yet, as one kept from an earlier visit may. */
 export async function missingTables(
   tables: DuckDBTables,
@@ -106,12 +119,14 @@ export function formatOf(url: string): DuckDBTableFormat {
 export async function createTable(
   name: string,
   source: string | DuckDBTableFile,
-  { db, query }: TableTarget,
+  { db, query, schema }: TableTarget,
   signals: AbortSignals,
 ): Promise<void> {
+  const table = (schema ? sqlIdentifier(...schema, name) : sqlIdentifier(name))
+    .text;
   const create = (path: string, format: DuckDBTableFormat) =>
     query(
-      `CREATE OR REPLACE TABLE ${sqlIdentifier(name).text} AS FROM ${TABLE_READERS[format]}('${path.replaceAll("'", "''")}')`,
+      `CREATE OR REPLACE TABLE ${table} AS FROM ${TABLE_READERS[format]}('${path.replaceAll("'", "''")}')`,
     );
 
   if (typeof source === 'string') {
