@@ -4,7 +4,7 @@ import type {
   AsyncPreparedStatement,
 } from '@duckdb/duckdb-wasm';
 import { asyncDuckDB } from '../../testing/src/lib/async-duckdb';
-import { locateDuckDB } from '../../testing/src/lib/engine';
+import { duckdbDistFiles, locateDuckDB } from '../../testing/src/lib/engine';
 import type { BlockingDuckDB } from '../../testing/src/lib/types';
 
 /*
@@ -117,9 +117,11 @@ export async function startWorkerDuckDB(): Promise<AsyncDuckDB> {
   const { Worker } = globalThis.process.getBuiltinModule('worker_threads');
   const { AsyncDuckDB, VoidLogger } =
     require('@duckdb/duckdb-wasm/dist/duckdb-node.cjs') as typeof import('@duckdb/duckdb-wasm');
+  // Its name from DuckDB 2 on, and before.
+  const build = duckdbDistFiles().includes('duckdb-base.wasm') ? 'base' : 'eh';
   const thread = new Worker(WEB_WORKER, {
     eval: true,
-    workerData: join(dist, 'duckdb-node-eh.worker.cjs'),
+    workerData: join(dist, `duckdb-node-${build}.worker.cjs`),
     // It prints every error that it also sends.
     stdout: true,
     stderr: true,
@@ -135,6 +137,6 @@ export async function startWorkerDuckDB(): Promise<AsyncDuckDB> {
     removeEventListener: () => undefined,
   };
   const db = new AsyncDuckDB(new VoidLogger(), worker as unknown as Worker);
-  await db.instantiate(join(dist, 'duckdb-eh.wasm'));
+  await db.instantiate(join(dist, `duckdb-${build}.wasm`));
   return db;
 }

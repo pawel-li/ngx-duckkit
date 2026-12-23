@@ -306,20 +306,32 @@ describe('DuckDB', () => {
         expect(spy.mock.calls.length).toBeLessThan(10);
       });
 
-      it('keeps the transaction, for a ROLLBACK or more', async () => {
+      it('leaves a query in a transaction to its end, and the transaction as it is', async () => {
         const separate = setup({
           instantiate: async () => db,
         }).duckdb.separateConnection();
         await separate.query(sql`CREATE TABLE t AS SELECT 1 AS a`);
         await separate.query(sql`BEGIN`);
         await separate.query(sql`INSERT INTO t VALUES (2)`);
-        const { running, controller } = await begin(separate);
+
+        const cancel = vi.spyOn(db, 'cancelPendingQuery');
+        const run = vi.spyOn(db, 'runQuery');
+        const controller = new AbortController();
+        const text = `SELECT sum(sqrt(a.i * b.i)) AS s FROM range(20000) a(i), range(5000) b(i)`;
+        const running = separate.query(toSqlQuery(text), {
+          signal: controller.signal,
+        });
+        running.catch(() => undefined);
+        await vi.waitFor(() =>
+          expect(run).toHaveBeenCalledWith(expect.anything(), text),
+        );
         controller.abort(new Error('stop'));
         await expect(running).rejects.toThrow('stop');
 
         await expect(separate.query(sql`FROM t`)).resolves.toMatchObject({
           rows: [{ a: 1 }, { a: 2 }],
         });
+        expect(cancel).not.toHaveBeenCalled();
         await separate.query(sql`ROLLBACK`);
         await expect(separate.query(sql`FROM t`)).resolves.toMatchObject({
           rows: [{ a: 1 }],

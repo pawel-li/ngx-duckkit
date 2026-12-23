@@ -76,7 +76,8 @@ The Run button is off while a query runs, so add a button that stops it:
 
 `rows` is `idle` then, without a value or an error, and the result does not appear later. When nothing runs, `cancel()` does nothing.
 
-- It does nothing either for text that writes, or that has anything else than queries in it, such as `BEGIN`, `SET` or `EXPLAIN ANALYZE`. All of that runs to its end.
+- It does nothing either for text that writes, or that has anything else than queries in it, such as `SET` or `EXPLAIN ANALYZE`. All of that runs to its end.
+- That includes every statement between `BEGIN` and `COMMIT`, also a slow `SELECT`.
 - DuckDB works in steps of about 0.1 seconds and stops after one, so the next run starts soon. A step takes longer while it reads a file over the network.
 - A query that returns an `ENUM` inside a list or a struct, and a `SUMMARIZE` without a `limit`, cannot be stopped. `rows` is `idle` at once, but the next run waits until DuckDB is done.
 
