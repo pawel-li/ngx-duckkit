@@ -9,6 +9,6 @@ ngx-duckkit pays off when people look at the same data in many ways: dashboards,
 - **Start-up.** The first query waits for DuckDB: about 8 MB of WebAssembly to download, then DuckDB starting in a Web Worker and your data loading. The browser caches the download; starting and loading happen again on every page load, though [a database that stays](/guide/persistence) need not load its data again. The [demo](/demo/) shows how long it takes.
 - **Size.** Everything you load is downloaded to the browser and held in the tab's memory, which is limited, above all on phones.
 - **Everything you load is visible.** Anyone can read every row you load, in DevTools or with a query of their own. Load only data the user may see in full: a `WHERE` clause in the browser is not access control.
-- **Freshness.** The data you load is a snapshot. To show newer data, load it again and call `reload()` on the resources that read it.
+- **Freshness.** The data you load is a snapshot. To show newer data, [refresh its table](/guide/loading-data#loading-newer-data), which downloads all of it again.
 
 If a page shows a single view of the data, or the data is large, filtered per user for permissions, or changes often, query the server instead.

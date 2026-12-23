@@ -51,7 +51,12 @@ export default defineConfig({
     ...BROWSERS.map(({ name, use }) => ({
       name: `${name}-duckdb2`,
       use: { ...use, baseURL: 'http://127.0.0.1:4403' },
-      testMatch: ['opfs.spec.ts', 'core.spec.ts', 'components.spec.ts'],
+      testMatch: [
+        'opfs.spec.ts',
+        'core.spec.ts',
+        'refresh.spec.ts',
+        'components.spec.ts',
+      ],
       // Each test has a WebKit of its own, but they share one OPFS, which takes one start at a time.
       fullyParallel: name !== 'webkit',
     })),

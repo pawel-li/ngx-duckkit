@@ -34,6 +34,21 @@ A query key cannot hold a `bigint`: use `String(id)` in the key.
 
 Import `sql` from `ngx-duckkit` for this, and check rows with `parseRows()` if you use a schema.
 
+## Loading newer data
+
+[`DuckDB.refresh()`](/guide/loading-data#loading-newer-data) replaces a table with a new copy from its source. TanStack Query does not see that, so invalidate the queries that read the table:
+
+```ts
+readonly refreshOrders = injectMutation(() => ({
+  mutationFn: () => this.#duckdb.refresh('orders'),
+  onSuccess: () => this.#queryClient.invalidateQueries({ queryKey: ['orders'] }),
+}));
+```
+
+If it fails, the table and the cached rows stay as they were, and `refreshOrders.error()` says why.
+
+Offline, a mutation waits for a connection, which suits a download. When the table's loader reads local data, set `networkMode: 'always'` here too.
+
 ## A complete component
 
 Pick a region, then go back to one you saw: its rows appear at once, from the cache.

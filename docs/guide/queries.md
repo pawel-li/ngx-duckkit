@@ -70,6 +70,16 @@ readonly orders = sqlResource<Order>(({ sql, chain }) => {
 });
 ```
 
+## Following a table {#table}
+
+`table()` gives the quoted name of a table, and runs the query again when [`DuckDB.refresh()`](/guide/loading-data#loading-newer-data) has replaced that table:
+
+```ts
+readonly orders = sqlResource<Order>(({ sql, table }) => sql`SELECT * FROM ${table('orders')}`);
+```
+
+It follows `refresh()` only. After a write of your own, call `reload()`.
+
 ## Queries outside a resource
 
 For one-off queries and writes, inject `DuckDB` and import the tag:

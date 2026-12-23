@@ -37,7 +37,7 @@ provideDuckDB({
 });
 ```
 
-A new file at that URL, or another URL, changes nothing for people who have the table. For newer data, [replace the table](/guide/loading-data#loading-newer-data).
+A new file at that URL, or another URL, changes nothing for people who have the table. For newer data, call [`DuckDB.refresh()`](/guide/loading-data#loading-newer-data), which also replaces what people changed in that table.
 
 ## init runs on every start
 

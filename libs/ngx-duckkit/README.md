@@ -61,6 +61,8 @@ export class Orders {
 
 `sqlResource()` returns a regular Angular `ResourceRef`, as `httpResource()` does.
 
+For newer data, `inject(DuckDB).refresh('orders')` loads the table again. Queries that name it with `table('orders')` then run again by themselves: see [Loading newer data](https://pawel-li.github.io/ngx-duckkit/guide/loading-data#loading-newer-data).
+
 ## When to use it
 
 It pays off when people look at the same data in many ways: dashboards, explorers, reports with filters. In exchange, the first query waits for the download, the data takes memory in the tab, and people can read every row you load. [More on when to use it](https://pawel-li.github.io/ngx-duckkit/guide/when-to-use).
