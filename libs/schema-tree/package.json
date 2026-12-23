@@ -1,6 +1,6 @@
 {
   "name": "ngx-duckkit-schema-tree",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "A tree of the tables and columns in a DuckDB database, for Angular: headless and accessible, with a Tailwind component to use or copy.",
   "keywords": [
     "angular",
@@ -24,7 +24,7 @@
   "peerDependencies": {
     "@angular/common": "^22.0.0",
     "@angular/core": "^22.0.0",
-    "ngx-duckkit": "^0.3.1",
+    "ngx-duckkit": "^0.3.2",
     "tailwind-merge": "^3.0.0"
   },
   "sideEffects": false,
