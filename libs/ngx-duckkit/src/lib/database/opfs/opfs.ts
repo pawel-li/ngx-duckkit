@@ -3,6 +3,7 @@ import { DUCKKIT_ERROR_CODE } from '../../core/errors/constants';
 import { messageOf } from '../../core/errors/errors';
 import { DuckDBStartError } from '../instantiate/errors';
 import { DuckDBStorage } from '../instantiate/types';
+import { runStatements } from '../statements/statements';
 import { IN_USE, READ_WRITE, RETRY_DELAYS, TRANSIENT } from './constants';
 
 /**
@@ -96,15 +97,13 @@ async function openFile(
  * Makes DuckDB write each change to the file itself. By default it goes to a log (WAL) first,
  * which DuckDB-WASM reads the next time the file opens, and has lost the time after that.
  */
-async function saveEveryWrite(db: AsyncDuckDB): Promise<void> {
-  const connection = await db.connect();
-  try {
+function saveEveryWrite(db: AsyncDuckDB): Promise<void> {
+  return runStatements(
+    db,
     // What an earlier page left in the log.
-    await connection.query('CHECKPOINT');
-    await connection.query(`SET GLOBAL checkpoint_threshold = '0KB'`);
-  } finally {
-    await connection.close();
-  }
+    'CHECKPOINT',
+    `SET GLOBAL checkpoint_threshold = '0KB'`,
+  );
 }
 
 function unsupported(message: string, cause?: unknown): DuckDBStartError {

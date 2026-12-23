@@ -3,6 +3,7 @@ import { duckdbDistFiles } from '../../../testing/node-duckdb';
 import { WORKER_FAILURES } from './constants';
 import { DuckDBStartError } from './errors';
 import { instantiateDuckDB, selfHostedBundles } from './instantiate';
+import { DuckDBStorage } from './types';
 
 interface WorkerMessage {
   messageId: number;
@@ -106,6 +107,67 @@ describe('instantiateDuckDB', () => {
     vi.restoreAllMocks();
     URL.createObjectURL = createObjectURL;
     URL.revokeObjectURL = revokeObjectURL;
+  });
+
+  describe('extensions', () => {
+    /** What ran on connections opened while starting, and `closed` for each that was closed. */
+    let ran: string[];
+    /** Makes such a query fail. */
+    let refuse: Error | undefined;
+
+    beforeEach(() => {
+      ran = [];
+      refuse = undefined;
+      vi.spyOn(AsyncDuckDB.prototype, 'connect').mockImplementation(
+        async () =>
+          ({
+            query: async (text: string) => {
+              ran.push(text);
+              if (refuse) throw refuse;
+            },
+            close: async () => void ran.push('closed'),
+          }) as never,
+      );
+    });
+
+    it.each([
+      ['duckdb/extensions', 'duckdb/extensions'],
+      ['duckdb/extensions/', 'duckdb/extensions'],
+      ['/files//', '/files'],
+      ["it's here/", "it''s%20here"],
+      ['https://cdn.example.com/duckdb/', 'https://cdn.example.com/duckdb'],
+    ])('come from the folder %s', async (extensions, folder) => {
+      await instantiateDuckDB({ extensions });
+      const url = absolute(folder.replace("''", "'")).replace("'", "''");
+      expect(ran).toEqual([
+        `SET GLOBAL custom_extension_repository = '${url}'`,
+        'closed',
+      ]);
+    });
+
+    it('come from where DuckDB looks by itself without it', async () => {
+      await instantiateDuckDB({ config: { path: ':memory:' } });
+      expect(ran).toEqual([]);
+    });
+
+    it('are set once the database is open, as opening it forgets settings', async () => {
+      const open = vi.fn(async () => void ran.push('opened'));
+      await instantiateDuckDB({
+        extensions: 'ext',
+        storage: { open } as unknown as DuckDBStorage,
+      });
+      expect(ran[0]).toBe('opened');
+      expect(ran).toHaveLength(3);
+    });
+
+    it('stop the worker when DuckDB refuses the setting', async () => {
+      refuse = new Error('unrecognized configuration parameter');
+      await expect(
+        instantiateDuckDB({ extensions: 'ext' }),
+      ).rejects.toMatchObject({ code: 'start-failed', cause: refuse });
+      expect(ran.at(-1)).toBe('closed');
+      expect(workers[0].terminated).toBe(true);
+    });
   });
 
   it('refuses to start where there is no Web Worker, as on the server', async () => {

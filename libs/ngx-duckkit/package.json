@@ -34,6 +34,9 @@
     "access": "public"
   },
   "schematics": "./schematics/collection.json",
+  "ng-add": {
+    "save": "dependencies"
+  },
   "exports": {
     "./theme.css": {
       "style": "./theme.css",

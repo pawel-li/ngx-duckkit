@@ -56,7 +56,7 @@ A resource that [names the table](/guide/queries#table) with `table('sales')` ru
 The tables are gone after a reload, unless you [keep the database](/guide/persistence).
 
 ::: info Size
-A file is read into memory, copied into a table and let go of, so for a moment it takes twice its size. DuckDB downloads its Parquet and JSON readers from `extensions.duckdb.org` on first use.
+A file is read into memory, copied into a table and let go of, so for a moment it takes twice its size. DuckDB downloads its Parquet and JSON readers on first use, from `extensions.duckdb.org` or [your own server](/guide/self-hosting#extensions).
 :::
 
 ## Headless: dkDropzone

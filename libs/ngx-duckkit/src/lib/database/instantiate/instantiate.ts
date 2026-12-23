@@ -1,7 +1,9 @@
 import type { AsyncDuckDB, DuckDBBundles } from '@duckdb/duckdb-wasm';
 import { DUCKKIT_ERROR_CODE } from '../../core/errors/constants';
 import { DuckkitError } from '../../core/errors/errors';
+import { sqlString } from '../../core/sql/sql';
 import { abortable } from '../../core/tasks/tasks';
+import { runStatements } from '../statements/statements';
 import { WORKER_FAILURES } from './constants';
 import { DuckDBStartError, toStartError } from './errors';
 import { InstantiateDuckDBOptions } from './types';
@@ -81,6 +83,10 @@ async function start(options: InstantiateDuckDBOptions): Promise<AsyncDuckDB> {
     } else if (options.config) {
       await abortable(db.open(options.config), [failure]);
     }
+    if (options.extensions !== undefined) {
+      const folder = absolute(options.extensions);
+      await abortable(useExtensions(db, folder), [failure]);
+    }
     WORKER_FAILURES.set(db, failure);
     return db;
   } catch (error) {
@@ -89,6 +95,13 @@ async function start(options: InstantiateDuckDBOptions): Promise<AsyncDuckDB> {
   } finally {
     if (blobUrl) URL.revokeObjectURL(blobUrl);
   }
+}
+
+/** Has DuckDB download its extensions from a folder. Before anything runs that needs one. */
+function useExtensions(db: AsyncDuckDB, folder: string): Promise<void> {
+  // DuckDB adds a slash, and `<version>/<platform>/<name>.duckdb_extension.wasm`.
+  const url = sqlString(folder.replace(/\/+$/, ''));
+  return runStatements(db, `SET GLOBAL custom_extension_repository = ${url}`);
 }
 
 /** A signal that aborts when `worker` cannot load its script, or fails later. */

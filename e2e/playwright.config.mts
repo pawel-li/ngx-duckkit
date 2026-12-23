@@ -54,6 +54,7 @@ export default defineConfig({
       testMatch: [
         'opfs.spec.ts',
         'core.spec.ts',
+        'fresh.spec.ts',
         'refresh.spec.ts',
         'components.spec.ts',
       ],

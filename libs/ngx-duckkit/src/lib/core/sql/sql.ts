@@ -73,6 +73,11 @@ export function sqlIdentifier(...parts: [string, ...string[]]): SqlQuery {
   );
 }
 
+/** Text as a string in SQL. For where DuckDB takes no bound value, such as the path of a file. */
+export function sqlString(text: string): string {
+  return `'${text.replaceAll("'", "''")}'`;
+}
+
 /** Whether `value` is a query built by {@link sql} or {@link toSqlQuery}, from any copy of this library. */
 export function isSqlQuery(value: unknown): value is SqlQuery {
   return typeof value === 'object' && value !== null && SQL_QUERY in value;

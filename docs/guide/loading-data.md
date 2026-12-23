@@ -28,7 +28,7 @@ Give the URL of a file, and DuckDB downloads it. The extension gives the format:
 Parquet is the best choice for large tables: it is compressed, and it keeps column types.
 
 ::: info Extensions
-DuckDB downloads its Parquet and JSON readers from `extensions.duckdb.org` when they are first needed. CSV needs no download.
+DuckDB downloads its Parquet and JSON readers from `extensions.duckdb.org` when they are first needed, unless you [serve them yourself](/guide/self-hosting#extensions). CSV needs no download.
 :::
 
 ## From your own API

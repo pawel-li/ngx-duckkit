@@ -13,6 +13,12 @@ The API may still change before 1.0.
 ## Install
 
 ```bash
+ng add ngx-duckkit
+```
+
+This adds DuckDB-WASM to your dependencies and `provideDuckDB()` to the app. With `--self-host`, your app also [serves DuckDB's files itself](/guide/self-hosting). Without the Angular CLI, do the same by hand:
+
+```bash
 npm install ngx-duckkit @duckdb/duckdb-wasm
 ```
 

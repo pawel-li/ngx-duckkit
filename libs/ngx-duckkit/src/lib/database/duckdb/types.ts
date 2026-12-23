@@ -53,7 +53,8 @@ export interface DuckDBOptions extends InstantiateDuckDBOptions {
   readonly bigint?: BigIntMode;
   /**
    * Replaces how the database is started, for example to reuse an `AsyncDuckDB` you already
-   * have. The other start-up options (`bundles`, `config`, `storage`, `logger`) are then ignored.
+   * have. The other start-up options (`bundles`, `extensions`, `config`, `storage`, `logger`) are
+   * then ignored.
    *
    * The database stays yours: only the connection opened on it is closed when the injector is
    * destroyed or starting fails, so another part of the page can go on using it.

@@ -13,7 +13,7 @@
           "options": {
             "browser": "src/main.ts",
             "index": "src/index.html",
-            "tsConfig": "tsconfig.json",
+            "tsConfig": "tsconfig.app.json",
             "outputPath": "dist",
             "assets": [
               {

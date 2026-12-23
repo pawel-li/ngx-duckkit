@@ -30,6 +30,7 @@ Creates a database for the application, or for one route and its children. It st
 | `tables`      | `{ name: source }`: tables to load before the first query. A source is the URL of a file, `fromHttp()`, or a function that returns `{ data, format }`. See [Loading data](/guide/loading-data). |
 | `init`        | `({ db, connection }) => …`: runs once, after `tables` have loaded and before the first query. See [With your own SQL](/guide/loading-data#with-your-own-sql).                                  |
 | `bundles`     | Where DuckDB's files come from. Defaults to jsDelivr: see [Serving DuckDB yourself](/guide/self-hosting).                                                                                       |
+| `extensions`  | The folder with DuckDB's extensions, such as its readers for Parquet and JSON. Defaults to `extensions.duckdb.org`: see [Extensions](/guide/self-hosting#extensions).                           |
 | `storage`     | `opfs('app.db')` keeps the database after a reload: see [Keeping data](/guide/persistence).                                                                                                     |
 | `config`      | Passed to DuckDB-WASM's `open()`.                                                                                                                                                               |
 | `logger`      | A DuckDB-WASM logger. Defaults to none.                                                                                                                                                         |
@@ -66,6 +67,14 @@ Inject it for writes, one-off queries and the DuckDB-WASM API.
 | `selfHostedBundles()`                                          | Points DuckDB at files on your own origin: see [Serving DuckDB yourself](/guide/self-hosting)                      |
 | `instantiateDuckDB()`                                          | Starts DuckDB-WASM without the `DuckDB` service                                                                    |
 | `isDuckkitError()`, `DUCKKIT_ERROR_CODE` and the error classes | See [Errors](/guide/errors)                                                                                        |
+
+## Commands {#commands}
+
+| Command                               | Purpose                                                                                                                           |
+| ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `ng add ngx-duckkit`                  | Adds DuckDB-WASM and `provideDuckDB()` to an app. With `--self-host`, the app [serves DuckDB's files itself](/guide/self-hosting) |
+| `ng generate ngx-duckkit:extensions`  | Puts DuckDB's [extensions](/guide/self-hosting#extensions) in the app. Run it again after an upgrade of DuckDB                    |
+| `ng generate ngx-duckkit:copy <name>` | Copies a [component's source](/components/) into the app, for you to edit                                                         |
 
 ## ngx-duckkit/testing {#testing}
 
