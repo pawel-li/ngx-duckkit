@@ -464,9 +464,10 @@ test('shows the code of an example, all of it, and its other files', async () =>
 
   await visit('guide/getting-started');
   const orders = page.getByRole('group', { name: 'Example orders.ts' });
-  await expect(orders).not.toContainText('nothing like this');
+  const config = orders.getByText('provideDuckDB').last();
+  await expect(config).toBeHidden();
   await press(orders, 'app.config.ts');
-  await expect(orders.getByText('provideDuckDB').last()).toBeVisible();
+  await expect(config).toBeVisible();
 });
 
 test('keeps DuckDB running from page to page', async () => {
