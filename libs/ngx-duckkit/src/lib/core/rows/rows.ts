@@ -1,6 +1,7 @@
 import { DUCKKIT_ERROR_CODE } from '../errors/constants';
 import { messageOf } from '../errors/errors';
 import {
+  ARROW_PLAIN_TYPE_ID,
   ARROW_TIME_UNIT,
   ARROW_TYPE_ID,
   INFINITE_NANOSECONDS,
@@ -12,6 +13,8 @@ import {
   ArrowType,
   ArrowVector,
   BigIntMode,
+  SqlColumn,
+  SqlColumnType,
   SqlRow,
 } from './types';
 
@@ -51,6 +54,55 @@ export function tableToRows(
     rows[r] = row;
   }
   return rows;
+}
+
+/**
+ * The columns of an Apache Arrow table, also when it has no rows. The types say what
+ * {@link tableToRows} makes of the values, so pass the same `bigint` to both.
+ */
+export function tableToColumns(
+  table: Pick<ArrowTable, 'schema'>,
+  bigint: BigIntMode = 'number',
+): SqlColumn[] {
+  return table.schema.fields.map(({ name, type }) => ({
+    name,
+    type: columnType(type, bigint),
+  }));
+}
+
+/** What {@link convert} returns for the values of a type. */
+function columnType(type: ArrowType, bigint: BigIntMode): SqlColumnType {
+  switch (type.typeId) {
+    case ARROW_PLAIN_TYPE_ID.INT:
+      return type.bitWidth === 64 ? bigint : 'number';
+    case ARROW_PLAIN_TYPE_ID.FLOAT:
+      return 'number';
+    case ARROW_TYPE_ID.DECIMAL:
+      // A HUGEINT arrives as a decimal without a scale.
+      return type.scale ? 'number' : bigint;
+    case ARROW_PLAIN_TYPE_ID.UTF8:
+    case ARROW_PLAIN_TYPE_ID.DICTIONARY:
+      return 'string';
+    case ARROW_PLAIN_TYPE_ID.BOOL:
+      return 'boolean';
+    case ARROW_PLAIN_TYPE_ID.BINARY:
+      return 'blob';
+    case ARROW_TYPE_ID.DATE:
+      return 'date';
+    case ARROW_TYPE_ID.TIMESTAMP:
+      return type.timezone ? 'timestamptz' : 'timestamp';
+    case ARROW_TYPE_ID.TIME:
+      return 'time';
+    case ARROW_TYPE_ID.LIST:
+    case ARROW_TYPE_ID.FIXED_SIZE_LIST:
+      return 'list';
+    case ARROW_TYPE_ID.STRUCT:
+      return 'struct';
+    case ARROW_TYPE_ID.MAP:
+      return 'map';
+    default:
+      return 'other';
+  }
 }
 
 /**

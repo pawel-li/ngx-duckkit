@@ -14,11 +14,46 @@ export type SqlRow = Record<string, unknown>;
  */
 export type BigIntMode = 'number' | 'bigint';
 
+/**
+ * What the values of a column are in JavaScript, apart from `null`. It is not the DuckDB type,
+ * which the result does not always tell: a `UUID` and an `ENUM` are a `'string'`.
+ *
+ * - `'date'`, `'timestamp'` and `'timestamptz'`: milliseconds since the epoch.
+ * - `'time'`: milliseconds since midnight.
+ * - `'list'`: an array. `'struct'` and `'map'`: an object.
+ * - `'blob'`: a `Uint8Array`.
+ * - `'other'`: anything else, such as a `UNION`, whose values differ in type.
+ */
+export type SqlColumnType =
+  | 'number'
+  | 'bigint'
+  | 'string'
+  | 'boolean'
+  | 'date'
+  | 'timestamp'
+  | 'timestamptz'
+  | 'time'
+  | 'list'
+  | 'struct'
+  | 'map'
+  | 'blob'
+  | 'other';
+
+/** A column of a result. */
+export interface SqlColumn {
+  readonly name: string;
+  readonly type: SqlColumnType;
+}
+
 // Structural views of the Apache Arrow classes DuckDB-WASM returns, so that this library
 // needs no direct dependency on `apache-arrow`.
 export interface ArrowType {
   readonly typeId: number;
   readonly scale?: number;
+  /** For `Int` types. */
+  readonly bitWidth?: number;
+  /** For `Timestamp` types: set for a `TIMESTAMPTZ`. */
+  readonly timezone?: string | null;
   /** For `Time` types: one of {@link ARROW_TIME_UNIT}. */
   readonly unit?: number;
   readonly children?: readonly ArrowField[] | null;
@@ -33,7 +68,7 @@ export interface ArrowVector {
   get(index: number): unknown;
 }
 
-/** The parts of an Apache Arrow `Table` that {@link tableToRows} reads. */
+/** The parts of an Apache Arrow `Table` that {@link tableToRows} and {@link tableToColumns} read. */
 export interface ArrowTable {
   readonly numRows: number;
   readonly schema: { readonly fields: readonly ArrowField[] };

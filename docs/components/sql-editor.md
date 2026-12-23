@@ -52,6 +52,7 @@ The text runs as it is, with everything your database allows, `DROP TABLE` inclu
 | Member      | What it gives                                                                                  |
 | ----------- | ---------------------------------------------------------------------------------------------- |
 | `rows`      | The resource, idle until the first `run()`                                                     |
+| `columns()` | The columns of `rows`, as `{ name, type }`: see below                                          |
 | `error()`   | `{ message, position }`, for the editor's `error` input. The position is in the editor's text. |
 | `limited()` | Whether the result was cut at the limit                                                        |
 | `run()`     | Takes the editor's `run` event, or text. The same text runs again; blank text does nothing.    |
@@ -61,6 +62,22 @@ Several statements run one after the other, up to the first that fails. The rows
 A new `run()` replaces one that only reads. Statements that write finish first, so none is left half done.
 
 Run `BEGIN` and `COMMIT` together. A transaction that the text leaves open is rolled back, with an error that says so.
+
+### Columns
+
+`columns()` gives the name and type of each column, in the order of the query. They are there for an empty result too, so a table can still show its headers. There are none while `rows` has no result, or when you `set()` rows of your own.
+
+The type says [what the values are in JavaScript](/guide/results#columns), so that a date does not show as a number:
+
+```html
+@for (row of runner.rows.value(); track $index) {
+<tr>
+  @for (column of runner.columns(); track column.name) {
+  <td>{{ column.type === 'date' ? ($any(row[column.name]) | date: 'mediumDate' : 'UTC') : row[column.name] }}</td>
+  }
+</tr>
+}
+```
 
 ### Its own connection
 

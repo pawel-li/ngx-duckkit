@@ -8,7 +8,7 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import { DuckDB, SqlRow, sql, sqlIdentifier } from 'ngx-duckkit';
+import { DuckDB, SqlColumn, SqlRow, sql, sqlIdentifier } from 'ngx-duckkit';
 import { SchemaNode, databaseSchema } from 'ngx-duckkit-schema-tree';
 import { DkSchemaTreeActions, SchemaTree } from 'ngx-duckkit-schema-tree/ui';
 import { sqlRunner } from 'ngx-duckkit-sql-editor';
@@ -17,6 +17,12 @@ import { FileUpload } from 'ngx-duckkit-upload/ui';
 import { LOOKS } from './looks';
 import { ResultsTable } from './results-table';
 import { QueryTabs } from './tabs';
+
+/** Rows with the columns they belong to. */
+interface Result {
+  readonly rows: SqlRow[];
+  readonly columns: readonly SqlColumn[];
+}
 
 /** An SQL workbench: files in, tables on the left, queries and results on the right. */
 @Component({
@@ -58,17 +64,19 @@ export class Workbench {
     () => LOOKS.find(({ id }) => id === this.lookId()) ?? LOOKS[0],
   );
 
-  /** The rows on show: the last ones stay while the next query runs. */
-  protected readonly rows = linkedSignal<
-    { rows: SqlRow[] | undefined; loading: boolean },
-    SqlRow[] | undefined
+  /** The result on show: the last one stays while the next query runs. */
+  protected readonly result = linkedSignal<
+    { result: Result | undefined; loading: boolean },
+    Result | undefined
   >({
     source: () => ({
-      rows: this.runner.rows.hasValue() ? this.runner.rows.value() : undefined,
+      result: this.runner.rows.hasValue()
+        ? { rows: this.runner.rows.value(), columns: this.runner.columns() }
+        : undefined,
       loading: this.runner.rows.isLoading(),
     }),
-    computation: ({ rows, loading }, previous) =>
-      rows ?? (loading ? previous?.value : undefined),
+    computation: ({ result, loading }, previous) =>
+      result ?? (loading ? previous?.value : undefined),
   });
 
   constructor() {

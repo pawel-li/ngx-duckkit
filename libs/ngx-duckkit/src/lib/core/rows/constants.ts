@@ -17,6 +17,17 @@ export const ARROW_TYPE_ID = {
   MAP: 17,
 } as const;
 
+/** The Arrow type IDs whose values are plain already, which {@link tableToColumns} also names. */
+export const ARROW_PLAIN_TYPE_ID = {
+  /** How DuckDB returns an `ENUM`. Its values are read as text. */
+  DICTIONARY: -1,
+  INT: 2,
+  FLOAT: 3,
+  BINARY: 4,
+  UTF8: 5,
+  BOOL: 6,
+} as const;
+
 /** The units of an Arrow `Time` type (the `TimeUnit` enum in its `Schema.fbs`). */
 export const ARROW_TIME_UNIT = {
   SECOND: 0,

@@ -4,22 +4,28 @@ description: Fill the database from Parquet, CSV, JSON or your own API.
 
 # Loading data
 
-Load data in `init`. It runs once, after DuckDB starts, and every query waits for it. If it fails, queries fail with its error and the next query tries again.
-
-## From a file on a server
-
-DuckDB reads Parquet, CSV and JSON files by URL:
+Name the tables in `tables`, each with where it comes from. They load once, after DuckDB starts, and every query waits for them:
 
 ```ts
+import { fromHttp, provideDuckDB } from 'ngx-duckkit';
+
 provideDuckDB({
-  init: async ({ connection }) => {
-    await connection.query(`CREATE TABLE orders AS FROM 'https://example.com/orders.parquet'`);
-    await connection.query(`CREATE TABLE regions AS FROM 'https://example.com/regions.csv'`);
+  tables: {
+    orders: 'https://example.com/orders.parquet',
+    regions: fromHttp('/api/regions', { format: 'json' }),
   },
 });
 ```
 
-The URL must be absolute, and a server on another origin must allow yours with CORS. Parquet is the best choice for large tables: it is compressed, and it keeps column types.
+If a table does not load, queries fail with a `DuckDBStartError` that names it, and the next query loads everything again.
+
+A table that already exists is replaced, data included. A database of your own, given with `instantiate`, may have one when loading starts.
+
+## From a file on a server
+
+Give the URL of a file, and DuckDB downloads it. The extension gives the format: `.csv`, `.tsv`, `.parquet`, `.json`, `.jsonl` or `.ndjson`. A relative URL starts from the page's base URL. A server on another origin must allow yours with CORS.
+
+Parquet is the best choice for large tables: it is compressed, and it keeps column types.
 
 ::: info Extensions
 DuckDB downloads its Parquet and JSON readers from `extensions.duckdb.org` when they are first needed. CSV needs no download.
@@ -27,25 +33,51 @@ DuckDB downloads its Parquet and JSON readers from `extensions.duckdb.org` when 
 
 ## From your own API
 
-To use `HttpClient`, with its interceptors and authentication, fetch the data yourself and register it as a file. `init` runs in an injection context, so call `inject()` before the first `await`:
+`fromHttp()` downloads the file with Angular's `HttpClient`, so your interceptors apply, authentication included. Pass `format` when the URL has no extension that gives it:
 
 ```ts
-import { HttpClient } from '@angular/common/http';
-import { inject } from '@angular/core';
-import { firstValueFrom } from 'rxjs';
-
 provideDuckDB({
-  init: async ({ db, connection }) => {
-    const http = inject(HttpClient);
-    const json = await firstValueFrom(http.get('/api/orders', { responseType: 'text' }));
-
-    await db.registerFileText('orders.json', json);
-    await connection.query(`CREATE TABLE orders AS FROM read_json('orders.json')`);
+  tables: {
+    orders: fromHttp('/api/orders', { format: 'json' }),
+    prices: fromHttp('/files/prices.parquet'),
   },
 });
 ```
 
-For a binary file such as Parquet, ask for an `arraybuffer` and use `db.registerFileBuffer(name, new Uint8Array(buffer))`.
+These files download at the same time, before their tables are created. For JSON, the response should be an array of objects, or one object on each line.
+
+## From anywhere else
+
+A source can also be a function that returns the bytes of a file and their format. It runs in an injection context, so call `inject()` before the first `await`:
+
+```ts
+provideDuckDB({
+  tables: {
+    orders: async ({ signal }) => {
+      const response = await fetch(inject(ORDERS_URL), { signal });
+      return { data: new Uint8Array(await response.arrayBuffer()), format: 'csv' };
+    },
+  },
+});
+```
+
+`signal` aborts when the file is no longer needed, as when another table fails.
+
+## With your own SQL
+
+Use `init` for everything else: to choose columns, build one table from others, or change settings. It runs once, after `tables` have loaded and before the first query:
+
+```ts
+provideDuckDB({
+  tables: { orders: '/data/orders.csv' },
+  init: async ({ connection }) => {
+    await connection.query(`CREATE TABLE totals AS SELECT region, sum(amount) AS total FROM orders GROUP BY region`);
+    await connection.query(`CREATE TABLE trips AS SELECT id, distance FROM 'https://example.com/trips.parquet'`);
+  },
+});
+```
+
+A URL in SQL must be absolute. `init` also receives `db`, the DuckDB-WASM API, and can call `inject()` before its first `await`. When it fails, queries fail with its error, and the next query starts again, tables included.
 
 ## From the user
 
@@ -53,7 +85,7 @@ Read a file the user picks, without uploading it: see [Open a CSV file](/example
 
 ## Loading newer data
 
-What `init` loads is a snapshot. To refresh it, replace the table and reload the resources that read it:
+What `tables` and `init` load is a snapshot. To refresh it, replace the table and reload the resources that read it:
 
 ```ts
 await this.duckdb.query(sql`CREATE OR REPLACE TABLE orders AS FROM 'https://example.com/orders.parquet'`);
@@ -63,4 +95,4 @@ this.orders.reload();
 ## Good practice
 
 - **Use the `connection` that `init` receives.** `DuckDB.query()` waits for `init` to finish, so calling it inside `init` waits for ever.
-- **Select the columns you need**, to save memory: `CREATE TABLE orders AS SELECT id, amount FROM '…'`.
+- **Load only the columns you need**, to save memory: `CREATE TABLE orders AS SELECT id, amount FROM '…'` in `init`, instead of `tables`.

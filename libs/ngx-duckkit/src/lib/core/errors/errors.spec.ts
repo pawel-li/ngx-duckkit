@@ -1,5 +1,5 @@
 import { DUCKKIT_ERROR_CODE } from './constants';
-import { DuckkitError, isDuckkitError } from './errors';
+import { DuckkitError, isDuckkitError, messageOf } from './errors';
 import { DuckkitErrorCode } from './types';
 
 describe('DUCKKIT_ERROR_CODE', () => {
@@ -82,5 +82,16 @@ describe('isDuckkitError', () => {
       {},
     ])
       expect(isDuckkitError(value)).toBe(false);
+  });
+});
+
+describe('messageOf', () => {
+  it('reads the message of anything that has one, and turns the rest into text', () => {
+    expect(messageOf(new Error('broken'))).toBe('broken');
+    // As Angular's HttpErrorResponse, which is not an Error.
+    expect(messageOf({ message: '404 Not Found' })).toBe('404 Not Found');
+    expect(messageOf('broken')).toBe('broken');
+    expect(messageOf(null)).toBe('null');
+    expect(messageOf(undefined)).toBe('undefined');
   });
 });

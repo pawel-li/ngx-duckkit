@@ -10,7 +10,7 @@ Rows are plain objects, which JSON can serialise unless they hold a `BLOB`:
 | ------------------------------ | --------------------------------------------------------------------------------------- |
 | `INTEGER`, `DOUBLE`, …         | `number`                                                                                |
 | `BIGINT`, `UBIGINT`, `HUGEINT` | `number`, or `bigint` with `bigint: 'bigint'`                                           |
-| `DECIMAL`                      | `number` (cast to `VARCHAR` in SQL to keep exact)                                       |
+| `DECIMAL`                      | `number` (cast to `VARCHAR` in SQL to keep exact); without decimals, as `BIGINT`        |
 | `DATE`, `TIMESTAMP`            | epoch milliseconds, as `DatePipe` accepts                                               |
 | `TIME`                         | milliseconds since midnight                                                             |
 | `LIST`, `STRUCT`, `MAP`        | arrays and objects, with their values converted                                         |
@@ -27,6 +27,10 @@ A value that JavaScript cannot hold is an error, never a wrong value. The query 
 - **Dates out of range**, such as `'infinity'`.
 - **Structs with unnamed fields**, such as `(a, b)`. Name them: `{'a': a, 'b': b}`.
 - **Two columns with the same name**, as `SELECT *` over a join often gives. Rename one with `AS`, join with `USING (id)`, or leave one out with `SELECT * EXCLUDE (b.name)`.
+
+## Columns
+
+`runner.columns()` of the [SQL editor](/components/sql-editor#columns) and `tableToColumns()` say which of these a column holds: `'number'`, `'bigint'`, `'string'`, `'boolean'`, `'date'`, `'timestamp'`, `'timestamptz'`, `'time'`, `'list'`, `'struct'`, `'map'`, `'blob'`, or `'other'` for an `INTERVAL` or a `UNION`. This is not the DuckDB type: a `UUID` is a `'string'`, and a `HUGEINT` a `'number'` or a `'bigint'`. For that one, run `DESCRIBE`.
 
 ## Dates and time zones
 

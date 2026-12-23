@@ -17,6 +17,16 @@ export type {
   DuckDBStatus,
   QueryOptions,
 } from './lib/database/duckdb/types';
+export { fromHttp } from './lib/database/from-http/from-http';
+export type { FromHttpOptions } from './lib/database/from-http/types';
+export type {
+  DuckDBTableContext,
+  DuckDBTableFile,
+  DuckDBTableFormat,
+  DuckDBTableLoader,
+  DuckDBTableSource,
+  DuckDBTables,
+} from './lib/database/tables/types';
 export {
   instantiateDuckDB,
   selfHostedBundles,
@@ -40,10 +50,12 @@ export type {
   SqlTag,
   SqlValue,
 } from './lib/core/sql/types';
-export { tableToRows } from './lib/core/rows/rows';
+export { tableToColumns, tableToRows } from './lib/core/rows/rows';
 export type {
   ArrowTable,
   BigIntMode,
+  SqlColumn,
+  SqlColumnType,
   SqlResultErrorCode,
   SqlRow,
 } from './lib/core/rows/types';
