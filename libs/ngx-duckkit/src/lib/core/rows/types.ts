@@ -49,12 +49,15 @@ export interface SqlColumn {
 // needs no direct dependency on `apache-arrow`.
 export interface ArrowType {
   readonly typeId: number;
+  /** For `Decimal` types: how many of the digits are behind the point. */
   readonly scale?: number;
-  /** For `Int` types. */
+  /** For `Float` types: 0 for half, 1 for single and 2 for double. */
+  readonly precision?: number;
+  /** For `Int` and `Decimal` types. */
   readonly bitWidth?: number;
   /** For `Timestamp` types: set for a `TIMESTAMPTZ`. */
   readonly timezone?: string | null;
-  /** For `Time` types: one of {@link ARROW_TIME_UNIT}. */
+  /** For `Time` and `Timestamp` types one of {@link ARROW_TIME_UNIT}, and for `Date` types one of {@link ARROW_DATE_UNIT}. */
   readonly unit?: number;
   readonly children?: readonly ArrowField[] | null;
 }
@@ -66,7 +69,30 @@ export interface ArrowField {
 
 export interface ArrowVector {
   get(index: number): unknown;
+  /** The parts its values are in, one per batch of the result. */
+  readonly data?: readonly ArrowData[];
 }
+
+/** One part of a column, with Arrow's own buffers. */
+export interface ArrowData {
+  readonly length: number;
+  /** Where it starts in the bitmaps, which hold one bit per value. */
+  readonly offset: number;
+  readonly nullCount: number;
+  /** One bit per value: 0 for `NULL`. */
+  readonly nullBitmap?: ArrayLike<number> | null;
+  /** The values, or the bytes of text, as the array that goes with the type. */
+  readonly values?: unknown;
+  /** For text and lists: where each value starts, and where the last one ends. */
+  readonly valueOffsets?: ArrayLike<number>;
+  /** For an `ENUM`: its texts, which `values` has the indexes of. */
+  readonly dictionary?: ArrowVector;
+  /** For a list or a struct: its items, or its fields. */
+  readonly children?: readonly ArrowData[];
+}
+
+/** Reads the value at an index. It gives `undefined` for one that it cannot read. */
+export type CellReader = (index: number) => unknown;
 
 /** The parts of an Apache Arrow `Table` that {@link tableToRows} and {@link tableToColumns} read. */
 export interface ArrowTable {

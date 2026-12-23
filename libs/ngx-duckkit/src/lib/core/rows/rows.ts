@@ -1,5 +1,6 @@
 import { DUCKKIT_ERROR_CODE } from '../errors/constants';
 import { messageOf } from '../errors/errors';
+import { cellReader, setOwn } from './cells';
 import {
   ARROW_PLAIN_TYPE_ID,
   ARROW_TIME_UNIT,
@@ -40,17 +41,18 @@ export function tableToRows(
   table: ArrowTable,
   bigint: BigIntMode = 'number',
 ): SqlRow[] {
-  const fields = table.schema.fields;
-  assertUniqueNames(fields);
-  const columns = fields.map((_, i) => table.getChildAt(i));
-  const rows: SqlRow[] = new Array(table.numRows);
+  const { numRows, schema } = table;
+  assertUniqueNames(schema.fields);
+  // Column by column, as the values of one are all read in the same way.
+  const columns = schema.fields.map((field, c) => ({
+    name: field.name,
+    values: readColumn(table.getChildAt(c), numRows, field, bigint),
+  }));
 
-  for (let r = 0; r < table.numRows; r++) {
+  const rows: SqlRow[] = new Array(numRows);
+  for (let r = 0; r < numRows; r++) {
     const row: SqlRow = {};
-    for (let c = 0; c < fields.length; c++) {
-      const { name, type } = fields[c];
-      setOwn(row, name, read(columns[c], r, type, bigint, name));
-    }
+    for (const { name, values } of columns) setOwn(row, name, values[r]);
     rows[r] = row;
   }
   return rows;
@@ -121,6 +123,25 @@ function assertUniqueNames(fields: readonly ArrowField[]): void {
     [...repeated],
     `[ngx-duckkit] More than one column is named ${names}: a row holds one value per name, so the others would be lost. Give each column its own name with AS, for example SELECT a.*, b.name AS b_name, or leave the extra ones out, with JOIN … USING (…) for join keys or SELECT * EXCLUDE (b.name).`,
   );
+}
+
+/** The values of a column: right from Arrow's buffers where that is sure to be right, or one by one. */
+function readColumn(
+  vector: ArrowVector | null,
+  numRows: number,
+  { name, type }: ArrowField,
+  bigint: BigIntMode,
+): unknown[] {
+  const values: unknown[] = new Array(numRows);
+  let r = 0;
+  for (const part of vector?.data ?? []) {
+    const readCell = cellReader(part, type, bigint);
+    for (let i = 0; i < part.length; i++, r++) values[r] = readCell?.(i);
+  }
+  for (r = 0; r < numRows; r++)
+    if (values[r] === undefined)
+      values[r] = read(vector, r, type, bigint, name);
+  return values;
 }
 
 /** One cell of the result, converted. What Arrow throws for a value becomes a {@link SqlResultError}. */
@@ -290,18 +311,4 @@ function toObject(
       return [name, type ? convert(item, type, bigint, column) : item];
     }),
   );
-}
-
-/** Sets `row[key]` as its own property: `=` would set the prototype for a `__proto__` key. */
-function setOwn(row: SqlRow, key: string, value: unknown): void {
-  if (key === '__proto__') {
-    Object.defineProperty(row, key, {
-      value,
-      enumerable: true,
-      writable: true,
-      configurable: true,
-    });
-  } else {
-    row[key] = value;
-  }
 }
