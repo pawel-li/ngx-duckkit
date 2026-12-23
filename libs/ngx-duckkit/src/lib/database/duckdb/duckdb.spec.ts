@@ -108,41 +108,99 @@ describe('DuckDB', () => {
     expect(calls.closedStatements).toBe(calls.prepared.length);
   });
 
-  it('runs queries exclusively, and goes on after they fail or are aborted', async () => {
-    const { duckdb } = setup();
-    const order: string[] = [];
-    const task = duckdb.exclusively(async (query) => {
-      for (const i of [1, 2, 3]) {
-        await query(sql`SELECT ${i} AS i`);
-        order.push(`task ${i}`);
-      }
-      return 'done';
+  describe('separateConnection', () => {
+    it('also streams an ENUM', async () => {
+      const { duckdb, calls } = setup();
+      const separate = duckdb.separateConnection();
+      const query = sql`SELECT 'a'::ENUM('a', 'b') AS e`;
+      await expect(separate.query(query)).resolves.toEqual([{ e: 'a' }]);
+      expect(calls.queries.at(-1)).toContain('::VARCHAR');
     });
-    const other = duckdb
-      .query(sql`SELECT 1 AS i`)
-      .then(() => order.push('other'));
-    await expect(task).resolves.toBe('done');
-    await other;
-    expect(order).toEqual(['task 1', 'task 2', 'task 3', 'other']);
 
-    const wrong = duckdb.exclusively((query) => query(sql`SELECT nope`));
-    await expect(wrong).rejects.toBeInstanceOf(SqlQueryError);
+    it('gives the same rows and errors as query()', async () => {
+      const { duckdb } = setup();
+      const separate = duckdb.separateConnection();
+      const texts = [
+        `SELECT i, i::DECIMAL(10, 2) / 4 AS d, 'x' || i AS s, (CASE WHEN i % 2 = 0 THEN 'a' ELSE 'b' END)::ENUM('a', 'b') AS e, [i] AS l FROM range(5000) t(i)`,
+        `SELECT 1 AS a WHERE false`,
+        `SET threads = 1`,
+        `CREATE OR REPLACE TABLE enums (e ENUM('a', 'b'))`,
+        `INSERT INTO enums VALUES ('a') RETURNING e`,
+        `/* read */ FROM enums -- all`,
+        `SELECT e AS "it""s", [e] AS l FROM enums`,
+        `SELECT e, 1 AS n FROM enums ORDER BY e DESC`,
+        `EXPLAIN SELECT 1`,
+      ];
+      for (const text of texts) {
+        const rows = await separate.query(toSqlQuery(text));
+        expect(rows).toEqual(await duckdb.query(toSqlQuery(text)));
+      }
+      for (const text of [
+        'SELECT nope FROM range(1)',
+        `SELECT error('late')`,
+        `SELECT 1 +`,
+        `CREATE TABLE (`,
+        `SET nope = 1`,
+        'SELECT 1 AS a, 2 AS a WHERE false',
+      ]) {
+        const thrown = (run: Promise<unknown>) =>
+          run.then(
+            () => undefined,
+            ({ name, code, message, position }) => ({
+              name,
+              code,
+              message,
+              position,
+            }),
+          );
+        const error = await thrown(separate.query(toSqlQuery(text)));
+        expect(error).toBeDefined();
+        expect(error).toEqual(await thrown(duckdb.query(toSqlQuery(text))));
+      }
+    });
 
-    const abort = new AbortController();
-    const ran: number[] = [];
-    const stopped = duckdb.exclusively(
-      async (query) => {
-        for (const i of [1, 2]) {
-          await query(sql`SELECT ${i} AS i`);
-          ran.push(i);
-          abort.abort('stopped');
-        }
-      },
-      { signal: abort.signal },
-    );
-    await expect(stopped).rejects.toBe('stopped');
-    await duckdb.query(sql`SELECT 1 AS i`);
-    expect(ran).toEqual([1]);
+    it('starts with the settings of init, and opens only once', async () => {
+      const { duckdb, calls } = setup({
+        init: ({ connection }) =>
+          connection.query(`
+            CREATE SCHEMA IF NOT EXISTS "it's";
+            SET search_path = 'it''s';
+            SET default_collation = 'NOCASE'`),
+      });
+      const separate = duckdb.separateConnection();
+      expect(calls.connects).toBe(0);
+      const query = sql`SELECT current_schema() AS s, 'a' = 'A' AS same`;
+      await expect(separate.query(query)).resolves.toEqual([
+        { s: "it's", same: true },
+      ]);
+      await separate.query(query);
+      expect(calls.connects).toBe(2);
+    });
+
+    it('opens another after the worker failed, and closes with DuckDB', async () => {
+      const failure = new AbortController();
+      const first = nodeDuckDB(blocking);
+      const second = nodeDuckDB(blocking);
+      WORKER_FAILURES.set(first.db, failure.signal);
+      const starts = [first, second];
+      const { duckdb } = setup({
+        instantiate: async () => (starts.shift() ?? second).db,
+      });
+      const separate = duckdb.separateConnection();
+      await separate.query(sql`SELECT 1 AS a`);
+
+      failure.abort(new Error('crash'));
+      await expect(separate.query(sql`SELECT 2 AS a`)).resolves.toEqual([
+        { a: 2 },
+      ]);
+      expect(second.calls.connects).toBe(2);
+
+      TestBed.resetTestingModule();
+      await vi.waitUntil(() => second.calls.closedConnections === 2);
+      await expect(separate.query(sql`SELECT 3 AS a`)).rejects.toThrow(
+        'destroyed',
+      );
+    });
   });
 
   it('runs init once, before the first query, in an injection context', async () => {
@@ -347,6 +405,18 @@ describe('DuckDB', () => {
       'Binder Error: Referenced column "nam" not found in FROM clause!\nCandidate bindings: "nama", "name"' +
         '\n\nLINE 2:   nam FROM (SELECT 1 AS name, 2 AS nama) t\n          ^',
     );
+  });
+
+  it.each([
+    '\ufeffSELECT nam',
+    'SELECT\u00a01,\u2003nam',
+    `SELECT '\u00a0' AS "\u00a0", $$\u00a0$$, nam -- \u00a0`,
+    'SELECT -- \u00a0\n\u00a0nam',
+  ])('finds the place after spaces that are not plain: %j', async (text) => {
+    const { duckdb } = setup();
+    await expect(duckdb.query(toSqlQuery(text))).rejects.toMatchObject({
+      position: text.indexOf('nam'),
+    });
   });
 
   it('leaves out the place when DuckDB gives none', async () => {

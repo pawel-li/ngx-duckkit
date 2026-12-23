@@ -38,13 +38,13 @@ Creates a database for the application, or for one route and its children. It st
 
 Inject it for writes, one-off queries and the DuckDB-WASM API.
 
-| Member                        | What it gives                                                                                    |
-| ----------------------------- | ------------------------------------------------------------------------------------------------ |
-| `query<T>(query, { signal })` | A promise of the rows. Rejects with one of the [errors](/guide/errors), or the signal's reason   |
-| `status()`                    | `'idle'`, `'loading'`, `'ready'` or `'error'`                                                    |
-| `error()`                     | Why the status is `'error'`. The next query tries again                                          |
-| `database()`                  | DuckDB-WASM's `AsyncDuckDB`, to register files or insert Arrow tables                            |
-| `connection()`                | The connection every query runs on: see [Good to know](/guide/good-to-know#connection-is-shared) |
+| Member                        | What it gives                                                                                  |
+| ----------------------------- | ---------------------------------------------------------------------------------------------- |
+| `query<T>(query, { signal })` | A promise of the rows. Rejects with one of the [errors](/guide/errors), or the signal's reason |
+| `status()`                    | `'idle'`, `'loading'`, `'ready'` or `'error'`                                                  |
+| `error()`                     | Why the status is `'error'`. The next query tries again                                        |
+| `database()`                  | DuckDB-WASM's `AsyncDuckDB`, to register files or insert Arrow tables                          |
+| `connection()`                | The connection `query()` runs on: see [Good to know](/guide/good-to-know#connection-is-shared) |
 
 ## Other exports
 

@@ -77,6 +77,45 @@ test('drops a table only after a yes', async ({ page }) => {
   await expect(item(page, 'ducks')).toHaveCount(0);
 });
 
+test('queries a table from the tree after USE', async ({ page }) => {
+  await open(page);
+  await sqlEditor(page).type("ATTACH ':memory:' AS other; USE other");
+  await sqlEditor(page).runByButton();
+  await item(page, 'ducks').click();
+  await page.getByRole('button', { name: 'Query ducks' }).click();
+  await expect(page.getByRole('cell', { name: 'Mandarin' })).toBeVisible();
+});
+
+test('says why a table cannot be dropped', async ({ page }) => {
+  await open(page);
+  await sqlEditor(page).type(
+    'CREATE TABLE ponds (id INT PRIMARY KEY); CREATE TABLE nests (pond INT REFERENCES ponds (id))',
+  );
+  await sqlEditor(page).runByButton();
+  await item(page, 'ponds').click();
+  const messages: string[] = [];
+  page.on('dialog', (dialog) => {
+    messages.push(dialog.message());
+    return dialog.accept();
+  });
+  await page.getByRole('button', { name: 'Drop ponds' }).click();
+  await expect.poll(() => messages[1]).toContain('Could not drop the table');
+});
+
+test('shows an error only with the query it is about', async ({ page }) => {
+  await open(page);
+  await sqlEditor(page).type('SELECT nope');
+  await sqlEditor(page).runByButton();
+  const alert = page.getByRole('alert');
+  await expect(alert).toContainText('nope');
+  await page.getByRole('button', { name: 'New query' }).click();
+  await expect(alert).toBeHidden();
+  await queries(page)
+    .getByRole('button', { name: 'Query 1', exact: true })
+    .click();
+  await expect(alert).toContainText('nope');
+});
+
 test('puts a name in the query on a double click', async ({ page }) => {
   await open(page);
   await sqlEditor(page).type('SELECT * FROM ');

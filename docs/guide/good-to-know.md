@@ -10,7 +10,7 @@ DuckDB-WASM runs in a Web Worker. On the server (SSR), `sqlResource()` stays `id
 
 ## One connection
 
-All queries share one connection and run one at a time, so a slow query holds up the rest. One that is replaced while it waits never runs. One that already runs cannot be stopped: it finishes in the worker, and its result is dropped.
+The app's queries share one connection and run one at a time, so a slow query holds up the rest. Only the [SQL editor](/components/sql-editor#its-own-connection) has its own. One that is replaced while it waits never runs. One that already runs cannot be stopped: it finishes in the worker, and its result is dropped.
 
 ## If the worker fails
 

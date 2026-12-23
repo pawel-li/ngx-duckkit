@@ -18,6 +18,7 @@ interface BlockingStatement {
 }
 
 export interface BlockingConnection {
+  send(text: string): unknown;
   query(text: string): ArrowTable;
   prepare(text: string): BlockingStatement;
   close(): void;
@@ -122,6 +123,10 @@ export function nodeDuckDB(blocking: BlockingDuckDB): {
       query: async (text: string) => {
         calls.queries.push(text);
         return connection.query(text);
+      },
+      send: async (text: string) => {
+        calls.queries.push(text);
+        return connection.send(text);
       },
       prepare: async (text: string) => {
         const statement = connection.prepare(text);
