@@ -1,3 +1,5 @@
+import type { AsyncDuckDB } from '@duckdb/duckdb-wasm';
+
 /** The file formats a table loads from. `csv` and `tsv` are read alike, as are the JSON ones. */
 export type DuckDBTableFormat =
   | 'csv'
@@ -18,6 +20,11 @@ export interface DuckDBTableFile {
 export interface DuckDBTableContext {
   /** Aborts when the file is no longer needed: another table failed, or the injector was destroyed. */
   readonly signal: AbortSignal;
+  /**
+   * Whether `DuckDB.refresh()` asks for the file, and not the start of DuckDB: then get it past
+   * any cache, as `fromHttp()` does.
+   */
+  readonly refresh: boolean;
 }
 
 /**
@@ -27,6 +34,17 @@ export interface DuckDBTableContext {
 export type DuckDBTableLoader = (
   context: DuckDBTableContext,
 ) => Promise<DuckDBTableFile>;
+
+/** The names of a database and a schema in it. */
+export type TableSchema = readonly [database: string, schema: string];
+
+/** What creates a table: the database, and how to run SQL on it. */
+export interface TableTarget {
+  readonly db: AsyncDuckDB;
+  readonly query: (text: string) => Promise<unknown>;
+  /** The database and schema to create it in, when that need not be the current one. */
+  readonly schema?: TableSchema;
+}
 
 /**
  * Where a table comes from: the URL of a file that DuckDB downloads, whose extension gives the

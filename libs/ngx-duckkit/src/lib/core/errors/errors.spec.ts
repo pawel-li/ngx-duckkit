@@ -20,6 +20,8 @@ describe('DUCKKIT_ERROR_CODE', () => {
       | 'storage-unsupported'
       | 'storage-in-use'
       | 'worker-failed'
+      | 'unknown-table'
+      | 'refresh-failed'
       | 'query-failed'
       | 'duplicate-columns'
       | 'unsupported-type'

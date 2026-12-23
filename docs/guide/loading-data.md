@@ -46,6 +46,7 @@ Write a function that returns the bytes of a file and their format:
 
 - You can call `inject()` in it, before the first `await`.
 - `signal` stops the download when nobody needs it any more, for example when another table fails.
+- `refresh` is `true` when you ask for [newer data](#loading-newer-data). Then do not take it from a cache.
 
 ## With your own SQL
 
@@ -57,14 +58,24 @@ Write a function that returns the bytes of a file and their format:
 - A URL in your SQL must be a full one, with `https://`.
 
 ::: warning Use the `connection` that `init` gets
-`DuckDB.query()` waits for `init` to end. If you call it inside `init`, both wait forever.
+`DuckDB.query()` waits for `init` to end. If `init` waits for `DuckDB.query()`, both wait forever.
 :::
 
 ## Loading newer data
 
-What you load is a copy. To get newer data, replace the table. Then reload the resources that read it:
+What you load is a copy. `refresh()` gets one of your `tables` again, and replaces it. A resource that names the table with [`table()`](/guide/queries#table) then runs again by itself:
 
 <Example name="guide/newer-data" />
+
+- Queries use the old rows until the new file is there.
+- If it fails, the table keeps its rows, and you get a [`refresh-failed`](/guide/errors#other-errors) error.
+- The browser asks the server for the file, even when it still has a copy.
+- The whole table is new, so changes that people made in it are gone.
+- A table that `init` made from this one stays as it is.
+
+For a table that is not in `tables`, run `CREATE OR REPLACE TABLE` with `DuckDB.query()`. Then call `reload()` on the resources that read it. Does your SQL read a URL? Then change the URL each time, for example with `?v=2` at its end. DuckDB keeps the file of a URL, and does not ask the server again.
+
+TanStack Query needs [one more step](/guide/tanstack-query#loading-newer-data).
 
 ## Good to know
 

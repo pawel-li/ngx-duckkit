@@ -17,6 +17,15 @@ TanStack Query is made for requests to a server. DuckDB is in the page, so chang
 - `networkMode: 'always'`. If you leave it out, queries wait while the browser is offline.
 - `retry: false`. If you leave it out, a mistake in your SQL shows only after three more tries, about 7 seconds.
 
+## Loading newer data
+
+TanStack Query does not know when [`refresh()`](/guide/loading-data#loading-newer-data) has replaced a table. So say which queries to run again:
+
+<Example name="guide/tanstack-refresh" />
+
+- If the refresh fails, the table and the rows in the cache stay as they were. `refreshOrders.error()` says why.
+- While the browser is offline, a mutation waits, which is right for a download. Does your table not come from the network? Then set `networkMode: 'always'` here too.
+
 ## Good to know
 
 - Import `sql` from `ngx-duckkit`.

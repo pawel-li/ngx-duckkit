@@ -13,7 +13,7 @@ sqlResource(query, schema, options?)
 
 A resource with the rows of a query. See [Writing queries](/guide/queries).
 
-- **`query`** is a function that returns SQL. It runs again when a signal in it changes. It gets `sql`, the [tag](/guide/queries#the-sql-tag), and `chain()`, which [waits for another resource](/guide/queries#using-the-result-of-another-resource). Return `undefined` to run nothing. SQL that never changes needs no function: ``sqlResource(sql`FROM orders`)``.
+- **`query`** is a function that returns SQL. It runs again when a signal in it changes. It gets `sql`, the [tag](/guide/queries#the-sql-tag), `table()`, which [follows a table](/guide/queries#table), and `chain()`, which [waits for another resource](/guide/queries#using-the-result-of-another-resource). Return `undefined` to run nothing. SQL that never changes needs no function: ``sqlResource(sql`FROM orders`)``.
 - **`schema`** checks the rows and gives them their type. It is a schema from Zod or a similar library, an object with `parse(row)`, or a function. See [Validating rows](/guide/validation).
 
 | Option                  | What it does                                                                                                                              |
@@ -27,7 +27,9 @@ A plain string does not compile, because someone may have put values into it. Fo
 
 ## provideDuckDB() {#provide-duckdb}
 
-Adds a database to your app, or to one route and its children. It starts with the first query, and stops when the app or the route is gone. All options can be left out.
+Adds a database to your app, or to one route and its children. It starts with the first query, and stops when the app is destroyed. All options can be left out.
+
+On a route, it also goes on when people leave the route, because Angular keeps the providers of a route. To stop it then, add [`withAutoCleanupInjectors()`](https://angular.dev/api/router/withAutoCleanupInjectors) to your `provideRouter()`.
 
 | Option        | What it does                                                                                                                                                               |
 | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -47,6 +49,7 @@ Inject it to write, to run a query once, or to use the DuckDB-WASM API.
 | Member                     | What it gives                                                                                                                                                                    |
 | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `query<Row>(sql, options)` | A promise of the rows. It fails with one of the [errors](/guide/errors). With `{ signal }` you can stop waiting for it, but DuckDB [goes on](/guide/good-to-know#one-connection) |
+| `refresh(table)`           | Loads one of your `tables` again, and replaces it. See [Loading newer data](/guide/loading-data#loading-newer-data)                                                              |
 | `status()`                 | `'idle'`, `'loading'`, `'ready'` or `'error'`                                                                                                                                    |
 | `error()`                  | Why the status is `'error'`. The next query tries again                                                                                                                          |
 | `database()`               | A promise of DuckDB-WASM's `AsyncDuckDB`, to register files or insert Arrow tables                                                                                               |

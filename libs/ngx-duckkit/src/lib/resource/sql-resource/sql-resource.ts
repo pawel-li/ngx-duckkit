@@ -14,7 +14,7 @@ import {
   SqlRowSchema,
   StandardSchemaV1,
 } from '../../core/schema/types';
-import { sameQuery, sql, toSqlQuery } from '../../core/sql/sql';
+import { sameQuery, sql, sqlIdentifier, toSqlQuery } from '../../core/sql/sql';
 import { SqlQuery } from '../../core/sql/types';
 import { keepPreviousResource } from '../keep-previous/keep-previous';
 import { KeepPreviousOptions } from '../keep-previous/types';
@@ -38,7 +38,8 @@ import { SqlResourceOptions, SqlResourceQuery } from './types';
  * Must be called in an injection context, unless `options.injector` is given. The database
  * is the `DuckDB` from that injector; configure it with `provideDuckDB()`.
  *
- * The query runs again only when its SQL or one of its values changed. On the server, where
+ * The query runs again only when its SQL or one of its values changed, or `DuckDB.refresh()`
+ * replaced a table that it names with the `table()` it also receives. On the server, where
  * DuckDB-WASM cannot run, the resource stays `idle` and holds its default value.
  *
  * With `keepPrevious: true`, `value()` holds the last rows while a new query runs.
@@ -101,6 +102,8 @@ export function sqlResource<T>(
   const fixed = typeof query === 'function' ? undefined : toSqlQuery(query);
   // Returned again while the query stays the same, as Angular compares params by identity.
   let last: SqlQuery | undefined;
+  // The versions of the tables it named with table(), in order.
+  let lastVersions = '';
 
   const resourceOptions: KeepPreviousOptions<
     T[] | undefined,
@@ -108,11 +111,20 @@ export function sqlResource<T>(
   > = {
     params: (context) => {
       if (onServer) return undefined;
+      const versions: number[] = [];
+      const table = (name: string) => {
+        versions.push(duckdb.tableVersion(name));
+        return sqlIdentifier(name);
+      };
       const next =
         typeof query === 'function'
-          ? toSqlQuery(query({ ...context, sql }))
+          ? toSqlQuery(query({ ...context, sql, table }))
           : fixed;
-      if (next && last && sameQuery(next, last)) return last;
+      const refreshed = lastVersions !== (lastVersions = versions.join());
+      if (next && last && sameQuery(next, last)) {
+        // A copy, as the query function may return the same object each time.
+        return refreshed ? (last = Object.freeze({ ...last })) : last;
+      }
       return (last = next);
     },
     loader: async ({ params, abortSignal }) => {

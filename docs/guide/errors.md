@@ -12,15 +12,15 @@ Every error has a `code` and a class. Check one of these, not the message, as me
 
 DuckDB did not take the query: `query-failed`. It tells you a lot, for example to mark the place in an editor:
 
-| Field        | For `SELECT produc FROM orders`                 |
-| ------------ | ----------------------------------------------- |
-| `kind`       | `'Binder'`                                      |
-| `subtype`    | `'COLUMN_NOT_FOUND'`                            |
-| `position`   | `7`: where it is in `query.text`                |
-| `identifier` | `'produc'`: the name it did not find            |
-| `candidates` | `['product']`: names that are close             |
-| `query`      | the query that failed, as `{ text, params }`    |
-| `message`    | DuckDB's own message, with the line it is about |
+| Field        | For `SELECT produc FROM orders`                                          |
+| ------------ | ------------------------------------------------------------------------ |
+| `kind`       | `'Binder'`                                                               |
+| `subtype`    | `'COLUMN_NOT_FOUND'`                                                     |
+| `position`   | `7`: where it is in `query.text`                                         |
+| `identifier` | `'produc'`: the name it did not find                                     |
+| `candidates` | `['product', 'amount', …]`: names to use in its place, the closest first |
+| `query`      | the query that failed, as `{ text, params }`                             |
+| `message`    | DuckDB's own message, with the line it is about                          |
 
 A field is `undefined` when DuckDB does not say, and `candidates` is then an empty list.
 
@@ -53,11 +53,13 @@ A row does not match your schema: `row-invalid`. It has `issues` and `index`. Se
 
 These are plain `DuckkitError`s:
 
-| `code`          | Why                                                                                |
-| --------------- | ---------------------------------------------------------------------------------- |
-| `no-provider`   | There is no `provideDuckDB()` in your app                                          |
-| `destroyed`     | `DuckDB` was used after its app or route was gone                                  |
-| `worker-failed` | DuckDB crashed: see [If the worker fails](/guide/good-to-know#if-the-worker-fails) |
+| `code`           | Why                                                                                                                    |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `no-provider`    | There is no `provideDuckDB()` in your app                                                                              |
+| `destroyed`      | `DuckDB` was used after its app was destroyed, or the injector of its route                                            |
+| `worker-failed`  | DuckDB crashed: see [If the worker fails](/guide/good-to-know#if-the-worker-fails)                                     |
+| `refresh-failed` | `refresh()` could not [load the table again](/guide/loading-data#loading-newer-data). The original error is in `cause` |
+| `unknown-table`  | `refresh()` got a name that is not in your `tables`                                                                    |
 
 A query that you cancel, or that a newer one replaces, fails with an `AbortError`, as in `fetch()`.
 

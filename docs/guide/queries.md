@@ -75,6 +75,14 @@ Return `undefined`, and nothing runs. The resource is `idle` until there is a qu
 
 <Example name="guide/chain" />
 
+## Following a table {#table}
+
+`table()` gives the name of a table in quotes. It also runs the query again when [`refresh()`](/guide/loading-data#loading-newer-data) has replaced that table:
+
+<Example name="guide/newer-data" />
+
+It follows `refresh()` only. After you write to a table yourself, call `reload()`.
+
 ## Writing and one-off queries
 
 A resource is for reading. To write, or to run a query once, inject `DuckDB`. Call `reload()` after it, as a resource does not know that the table changed:

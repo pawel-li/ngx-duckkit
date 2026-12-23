@@ -70,6 +70,17 @@ const asFiles = (
     buffer: Buffer.from(text),
   }));
 
+/** Replaces a table with a newer copy, which gives the rows on the page a new time. */
+async function loadsAgain(live: Locator) {
+  const rows = live.getByText(/12 orders, read at/);
+  const before = (await rows.textContent()) ?? '';
+  // The time has seconds.
+  await expect(async () => {
+    await press(live, 'Load again');
+    await expect(rows).not.toHaveText(before, { timeout: 1000 });
+  }).toPass();
+}
+
 /** What to do with an example, and what it shows then. One without a check only has to run. */
 const CHECKS: Record<string, (live: Locator) => Promise<void>> = {
   'home/revenue': async (live) => {
@@ -93,15 +104,7 @@ const CHECKS: Record<string, (live: Locator) => Promise<void>> = {
   'guide/load-function': (live) => expect(items(live)).toHaveCount(5),
   'guide/load-sql': (live) =>
     expect(items(live).first()).toHaveText(/\w+ \w+ \$\d/),
-  'guide/newer-data': async (live) => {
-    const loaded = live.getByText(/12 orders, loaded at/);
-    const before = (await loaded.textContent()) ?? '';
-    // The time has seconds.
-    await expect(async () => {
-      await press(live, 'Load again');
-      await expect(loaded).not.toHaveText(before, { timeout: 1000 });
-    }).toPass();
-  },
+  'guide/newer-data': (live) => loadsAgain(live),
 
   'guide/kept-notes': async (live) => {
     const page = live.page();
@@ -183,6 +186,8 @@ const CHECKS: Record<string, (live: Locator) => Promise<void>> = {
 
   'guide/errors': async (live) => {
     await expect(live.getByText('Did you mean product?')).toBeVisible();
+    // As in the table on the page.
+    await expect(live).toContainText(/"product",\s+"amount",/);
     await choose(live, 'SELECT INTERVAL 1 DAY AS wait');
     await expect(live.getByText('Change these columns: wait')).toBeVisible();
   },
@@ -221,6 +226,8 @@ const CHECKS: Record<string, (live: Locator) => Promise<void>> = {
     await changes(live.getByRole('list'), () => press(live, 'EMEA'));
     await expect(time).toHaveText(first);
   },
+
+  'guide/tanstack-refresh': (live) => loadsAgain(live),
 
   'components/styles': async (live) => {
     await press(live, 'Run');

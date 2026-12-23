@@ -44,7 +44,7 @@ Each row becomes an object in the page. Hundreds of thousands of them can freeze
 
 ## Angular waits for DuckDB
 
-`ApplicationRef.whenStable()` waits for the first query, download included. Angular's service worker waits for the same moment. If it should not, register it with `registrationStrategy: 'registerImmediately'`.
+`ApplicationRef.whenStable()` waits for the first query, download included. Angular's service worker waits for the same moment, but 30 seconds at most. If it should not wait, register it with `registrationStrategy: 'registerImmediately'`.
 
 ## The data is in memory
 

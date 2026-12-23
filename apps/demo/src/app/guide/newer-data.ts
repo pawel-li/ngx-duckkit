@@ -4,28 +4,19 @@ import {
   Component,
   inject,
 } from '@angular/core';
-import {
-  DuckDB,
-  provideDuckDB,
-  sql,
-  sqlResource,
-} from 'ngx-duckkit';
+import { DuckDB, provideDuckDB, sqlResource } from 'ngx-duckkit';
 
 export const appConfig: ApplicationConfig = {
   providers: [
     provideDuckDB({
-      init: ({ connection }) =>
-        connection.query(`
-          CREATE TABLE orders AS
-          SELECT *, now() AS loaded_at
-          FROM '${location.origin}/ngx-duckkit/data/orders.csv'`),
+      tables: { orders: '/ngx-duckkit/data/orders.csv' },
     }),
   ],
 };
 
 interface Loaded {
   orders: number;
-  loaded_at: number;
+  read_at: number;
 }
 
 @Component({
@@ -36,8 +27,8 @@ interface Loaded {
       <button type="button" (click)="refresh()">Load again</button>
       @for (info of loaded.value(); track $index) {
         <p>
-          {{ info.orders }} orders, loaded at
-          <b>{{ info.loaded_at | date: 'mediumTime' }}</b>
+          {{ info.orders }} orders, read at
+          <b>{{ info.read_at | date: 'mediumTime' }}</b>
         </p>
       }
     </div>
@@ -47,17 +38,16 @@ export class NewerData {
   // #region docs
   readonly #duckdb = inject(DuckDB);
 
-  readonly loaded = sqlResource<Loaded>(sql`
-    SELECT count(*) AS orders, max(loaded_at) AS loaded_at
-    FROM orders`);
+  readonly loaded = sqlResource<Loaded>(
+    ({ sql, table }) => sql`
+      SELECT count(*) AS orders, now() AS read_at
+      FROM ${table('orders')}`,
+    // Shows the old rows until the new ones are here.
+    { keepPrevious: true },
+  );
 
-  async refresh() {
-    const url = `${location.origin}/ngx-duckkit/data/orders.csv`;
-    await this.#duckdb.query(sql`
-      CREATE OR REPLACE TABLE orders AS
-      SELECT *, now() AS loaded_at
-      FROM read_csv(${url})`);
-    this.loaded.reload();
+  refresh() {
+    return this.#duckdb.refresh('orders');
   }
   // #endregion docs
 }

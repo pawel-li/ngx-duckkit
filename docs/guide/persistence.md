@@ -25,7 +25,7 @@ npm install @duckdb/duckdb-wasm@1.33.1-dev136.0
 
 With `storage`, [`tables`](/guide/loading-data) downloads only the tables that are not there yet. The next visit starts faster, and changes that people made stay.
 
-So a new file at the same URL changes nothing for people who already have the table. To give them newer data, [replace the table](/guide/loading-data#loading-newer-data).
+So a new file at the same URL changes nothing for people who already have the table. To give them newer data, call [`refresh()`](/guide/loading-data#loading-newer-data). It also replaces what they changed in that table.
 
 ## `init` runs on every start {#init-runs-on-every-start}
 

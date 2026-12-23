@@ -62,6 +62,7 @@ const EXAMPLES: Record<string, () => Promise<object>> = {
   'guide/sort-by': () => import('./app/guide/sort-by'),
   'guide/sql-tag': () => import('./app/guide/sql-tag'),
   'guide/tanstack-query': () => import('./app/guide/tanstack-query'),
+  'guide/tanstack-refresh': () => import('./app/guide/tanstack-refresh'),
   'guide/transaction': () => import('./app/guide/transaction'),
   'guide/types': () => import('./app/guide/types'),
   'guide/validate-rows': () => import('./app/guide/validate-rows'),

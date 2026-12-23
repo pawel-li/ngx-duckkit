@@ -115,7 +115,7 @@ It has the inputs of `dk-sql-editor`, without `running` and `classes`. And it ha
 | Member         | What it does                                                                                                                                         |
 | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `submit()`     | Runs the text, as the keys do                                                                                                                        |
-| `insert(text)` | Puts a text at the cursor                                                                                                                            |
+| `insert(text)` | Puts a text at the cursor, or in place of what is selected                                                                                           |
 | `focus()`      | Moves the cursor into the editor                                                                                                                     |
 | `view()`       | CodeMirror's `EditorView`, for everything else                                                                                                       |
 | `[extensions]` | More [CodeMirror extensions](https://codemirror.net/docs/extensions/). They win over the ones it has. Keep the list in a field, so it stays the same |

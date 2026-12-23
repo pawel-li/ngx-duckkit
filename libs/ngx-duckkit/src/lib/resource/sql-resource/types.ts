@@ -30,10 +30,20 @@ export interface SqlResourceOptions<T> {
   debugName?: string;
 }
 
-/** What a {@link SqlResourceQuery} function receives: Angular's params context, plus the tag. */
+/** What a {@link SqlResourceQuery} function receives: Angular's params context, plus the tag and `table()`. */
 export interface SqlResourceContext extends ResourceParamsContext {
   /** The `sql` tag, so a query needs no import of its own. */
   readonly sql: SqlTag;
+  /**
+   * The quoted name of a table, for the `sql` tag, which also runs the query again each time
+   * `DuckDB.refresh()` has replaced that table.
+   *
+   * @example
+   * ```ts
+   * sqlResource(({ sql, table }) => sql`SELECT * FROM ${table('orders')}`)
+   * ```
+   */
+  readonly table: (name: string) => SqlQuery;
 }
 
 /**

@@ -11,8 +11,8 @@ Each row is a plain object. This is what the values in it are:
 | DuckDB                                | JavaScript                                                                      |
 | ------------------------------------- | ------------------------------------------------------------------------------- |
 | `INTEGER`, `DOUBLE` and other numbers | `number`                                                                        |
-| `BIGINT`, `UBIGINT`, `HUGEINT`        | `number`, or `bigint` with the option [`bigint: 'bigint'`](/api#provide-duckdb) |
-| `DECIMAL`                             | `number`; without decimals, the same as `BIGINT`                                |
+| `BIGINT`, `HUGEINT`, and unsigned     | `number`, or `bigint` with the option [`bigint: 'bigint'`](/api#provide-duckdb) |
+| `DECIMAL`                             | the nearest `number`; without decimals, the same as `BIGINT`                    |
 | `DATE`, `TIMESTAMP`                   | `number`: milliseconds since 1970, which Angular's `DatePipe` takes             |
 | `TIME`                                | `number`: milliseconds since midnight                                           |
 | `VARCHAR`, `ENUM`, `UUID`             | `string`                                                                        |
@@ -25,7 +25,7 @@ Each row is a plain object. This is what the values in it are:
 
 ## Values that do not fit {#values-that-do-not-fit}
 
-You never get a wrong value. When JavaScript cannot hold one, the query fails with a `SqlResultError` that names the column. Change the column in your SQL:
+When JavaScript cannot hold a value, you do not get a wrong one in its place. The query fails with a `SqlResultError` that names the column. Change the column in your SQL:
 
 | The problem                                                          | What to do                                                                       |
 | -------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
@@ -36,7 +36,10 @@ You never get a wrong value. When JavaScript cannot hold one, the query fails wi
 | two columns with one name, as in `SELECT *` with a `JOIN`            | rename one with `AS`, join with `USING (id)`, or use `SELECT * EXCLUDE (b.name)` |
 | a `UNION` with a `DECIMAL`, `TIME`, `INTERVAL`, list or struct in it | take one member out with `union_extract(…)`, or cast it to `VARCHAR`             |
 
-`BIT` and `BIGNUM` give no error, but you get DuckDB's own bytes. Cast them to `VARCHAR`. Do the same with a `DECIMAL` whose digits must all be exact.
+Three types give no error, so cast them to `VARCHAR` yourself when you need them exactly:
+
+- `BIT` and `BIGNUM` arrive as DuckDB's own bytes.
+- A `DECIMAL` with more than about 15 digits is rounded.
 
 ## Dates and time zones {#dates-and-time-zones}
 
@@ -54,7 +57,7 @@ Send it as text, `'2026-03-01'`. An `<input type="date">` already gives you that
 
 A date picker that gives a `Date` is different. The date starts at midnight where the user is, and east of UTC that is still the day before in UTC. Turn it into text first: `formatDate(picked, 'yyyy-MM-dd', 'en-US')`. For a `TIMESTAMP`, use `'yyyy-MM-dd HH:mm:ss'`.
 
-A `Date` that you made from a value in a row needs none of this. It matches that row.
+A `Date` that you made from a value in a row needs none of this. It matches that row, unless the `TIMESTAMP` has microseconds. A `Date` has only milliseconds.
 
 ## Names and types of the columns {#columns}
 

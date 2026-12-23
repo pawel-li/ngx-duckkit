@@ -12,7 +12,10 @@ import {
   DuckDBTableContext,
   DuckDBTableFile,
   DuckDBTableFormat,
+  DuckDBTableLoader,
   DuckDBTables,
+  TableSchema,
+  TableTarget,
 } from './types';
 
 /**
@@ -29,13 +32,19 @@ export async function loadTables(
   signals: AbortSignals,
 ): Promise<void> {
   const stop = new AbortController();
-  const context: DuckDBTableContext = { signal: stop.signal };
+  const context: DuckDBTableContext = {
+    signal: stop.signal,
+    refresh: false,
+  };
+  const target: TableTarget = {
+    db: database.db,
+    query: (text) => database.connection.query(text),
+  };
   const loading = Object.entries(tables).map(([name, source]) => {
-    // Async, so that a loader that throws at once fails like one that rejects.
-    const file = (async () =>
+    const file: Promise<string | DuckDBTableFile> =
       typeof source === 'string'
-        ? source
-        : runInInjectionContext(injector, () => source(context)))();
+        ? Promise.resolve(source)
+        : getFile(source, context, injector);
     // One that fails is reported in its turn, or not at all if another failed before it.
     file.catch(() => undefined);
     return { name, file };
@@ -45,7 +54,7 @@ export async function loadTables(
     for (const { name, file } of loading) {
       try {
         const source = await abortable(file, signals);
-        await abortable(createTable(name, source, database, signals), signals);
+        await abortable(createTable(name, source, target, signals), signals);
       } catch (cause) {
         throw new DuckDBStartError(
           DUCKKIT_ERROR_CODE.START_FAILED,
@@ -57,6 +66,43 @@ export async function loadTables(
   } finally {
     stop.abort();
   }
+}
+
+/** The file that a loader gives. Async, so that one that throws at once fails like one that rejects. */
+export async function getFile(
+  source: DuckDBTableLoader,
+  context: DuckDBTableContext,
+  injector: Injector,
+): Promise<DuckDBTableFile> {
+  return runInInjectionContext(injector, () => source(context));
+}
+
+/**
+ * Downloads the file at a URL for a refresh. DuckDB would not: it keeps its first download of a
+ * URL, and reads that again. `no-cache` has the browser ask the server whether its copy is still
+ * the newest.
+ */
+export async function download(
+  url: string,
+  signal: AbortSignal,
+): Promise<DuckDBTableFile> {
+  const format = formatOf(url);
+  const response = await fetch(absolute(url), { cache: 'no-cache', signal });
+  if (!response.ok)
+    throw new Error(`the server answered with status ${response.status}.`);
+  return { data: new Uint8Array(await response.arrayBuffer()), format };
+}
+
+/** Where a connection creates tables now, which a `USE` changes. */
+export async function currentSchema({
+  connection,
+}: DuckDBInitContext): Promise<TableSchema> {
+  const [row] = tableToRows(
+    await connection.query(
+      'SELECT current_database() AS database, current_schema() AS schema',
+    ),
+  );
+  return [String(row['database']), String(row['schema'])];
 }
 
 /** Those of `tables` that the database does not have yet, as one kept from an earlier visit may. */
@@ -92,15 +138,18 @@ export function formatOf(url: string): DuckDBTableFormat {
   );
 }
 
-async function createTable(
+/** Creates a table from its file, replacing one with its name only once the file has been read. */
+export async function createTable(
   name: string,
   source: string | DuckDBTableFile,
-  { db, connection }: DuckDBInitContext,
+  { db, query, schema }: TableTarget,
   signals: AbortSignals,
 ): Promise<void> {
+  const table = (schema ? sqlIdentifier(...schema, name) : sqlIdentifier(name))
+    .text;
   const create = (path: string, format: DuckDBTableFormat) =>
-    connection.query(
-      `CREATE OR REPLACE TABLE ${sqlIdentifier(name).text} AS FROM ${TABLE_READERS[format]}('${path.replaceAll("'", "''")}')`,
+    query(
+      `CREATE OR REPLACE TABLE ${table} AS FROM ${TABLE_READERS[format]}('${path.replaceAll("'", "''")}')`,
     );
 
   if (typeof source === 'string') {

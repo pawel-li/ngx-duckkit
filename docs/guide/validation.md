@@ -35,7 +35,7 @@ When it throws, the resource goes into the `error` state. An object with a `pars
 The schema sees each row [as JavaScript gets it](/guide/results):
 
 - A `DATE` is a number. Use `z.coerce.date()` to get a `Date`.
-- `count(*)` is a `number`.
+- `count(*)` is a `number`. With the option [`bigint: 'bigint'`](/api#provide-duckdb) it is a `bigint`.
 
 ## Columns that can be NULL
 

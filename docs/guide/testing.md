@@ -34,7 +34,7 @@ To test one query, call `TestBed.inject(DuckDB).query()` and compare the rows.
 
 Every `TestBed` gets an empty database. It loads `tables` and runs `init` for it. Nothing goes from one test to the next.
 
-The first test in a file waits about half a second for DuckDB, or longer on a busy CI machine. If it times out, raise Vitest's `testTimeout`. Each test after it needs about 10 ms.
+The first test in a file waits for DuckDB to start: one or two seconds, or longer on a busy CI machine. If it times out, raise Vitest's `testTimeout`. Each test after it needs about 10 ms more.
 
 `provideDuckDBTesting()` takes [`tables`, `init` and `bigint`](/api#provide-duckdb). The other options are for the browser.
 
