@@ -45,6 +45,8 @@ function isAccepted(file: File, accept: string): boolean {
   const mime = file.type.toLowerCase();
   return (
     types.length === 0 ||
+    types.includes('*/*') ||
+    types.includes('*') ||
     types.some((type) => {
       if (type.startsWith('.')) return name.endsWith(type);
       if (type.endsWith('/*')) return mime.startsWith(type.slice(0, -1));
