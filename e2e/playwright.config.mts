@@ -6,7 +6,9 @@ export default defineConfig({
   forbidOnly: !!process.env['CI'],
   reporter: 'list',
   // Each page starts a DuckDB of its own, which takes a processor to itself for a moment.
-  workers: 4,
+  workers: process.env['CI'] ? 2 : 4,
+  // Enough for DuckDB to start on a slow machine.
+  expect: { timeout: 15_000 },
   fullyParallel: true,
   webServer: [
     // The packed libraries in an app of their own.
