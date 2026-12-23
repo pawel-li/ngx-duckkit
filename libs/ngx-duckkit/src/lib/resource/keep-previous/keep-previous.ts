@@ -1,0 +1,125 @@
+import {
+  ResourceParamsContext,
+  ResourceParamsStatus,
+  ResourceRef,
+  ResourceSnapshot,
+  computed,
+  linkedSignal,
+  resource,
+  untracked,
+} from '@angular/core';
+import {
+  KeepPreviousOptions,
+  KeptValue,
+  Request,
+  RequestResult,
+} from './types';
+
+/**
+ * Angular's `resource()`, except that `value()` holds the last value while a new one loads,
+ * instead of the default value. Going `idle` forgets that value; an error does not.
+ *
+ * The value is noted when it loads or is set, not when `value()` is read, so it is there even
+ * if nothing read it before the next load.
+ */
+export function keepPreviousResource<T, R>(
+  options: KeepPreviousOptions<T | undefined, R>,
+): ResourceRef<T | undefined> {
+  // Not a signal: it changes only just before the resource leaves the loading state, or in set().
+  let kept: KeptValue<T | undefined> | undefined;
+  let context: ResourceParamsContext;
+
+  // A signal of its own, so that value() sees every new request. The status alone does not tell
+  // two loads apart when nothing read it between them.
+  const request = linkedSignal<RequestResult<R>, Request<R>>({
+    source: () => {
+      try {
+        return { params: options.params(context) };
+      } catch (thrown) {
+        return { thrown };
+      }
+    },
+    computation: (next, previous) => {
+      const idles = previous?.value.idles ?? 0;
+      // Angular keeps a value set while idle when params stay undefined, but not when chain()
+      // finds its resource idle once more.
+      const wentIdle =
+        next.thrown === ResourceParamsStatus.IDLE ||
+        (isIdle(next) && !(previous && isIdle(previous.value)));
+      return { ...next, idles: wentIdle ? idles + 1 : idles };
+    },
+  });
+  const keep = (value: T | undefined) => {
+    kept = { value, idles: untracked(request).idles };
+  };
+
+  const inner = resource<T | undefined, R>({
+    ...options,
+    params: (paramsContext) => {
+      context = paramsContext;
+      const result = request();
+      if ('thrown' in result) throw result.thrown;
+      return result.params as R;
+    },
+    loader: async (loaderParams) => {
+      const value = await options.loader(loaderParams);
+      // Angular drops the result of an older request, so it is not kept either.
+      const wanted = untracked(request).params === loaderParams.params;
+      if (wanted && !loaderParams.abortSignal.aborted) keep(value);
+      return value;
+    },
+  });
+
+  const value = linkedSignal<T | undefined>(
+    () => {
+      const status = inner.status();
+      // During a reload after an error, Angular gives the default value and still the old error.
+      const loading =
+        status === 'loading' || (status === 'reloading' && inner.error());
+      if (loading && kept?.idles === request().idles) {
+        return kept.value ?? inner.value();
+      }
+      return inner.value();
+    },
+    { equal: options.equal, debugName: options.debugName },
+  );
+  const set = (next: T | undefined) => {
+    inner.set(next);
+    keep(untracked(inner.value));
+  };
+  const update = (updater: (value: T | undefined) => T | undefined) =>
+    set(updater(untracked(value)));
+  value.set = set;
+  value.update = update;
+
+  const hasValue = computed(
+    () => inner.status() !== 'error' && value() !== undefined,
+  );
+  const snapshot = computed<ResourceSnapshot<T | undefined>>(() => {
+    const status = inner.status();
+    return status === 'error'
+      ? { status, error: inner.error() as Error }
+      : { status, value: value() };
+  });
+
+  const ref: ResourceRef<T | undefined> = {
+    value,
+    status: inner.status,
+    error: inner.error,
+    isLoading: inner.isLoading,
+    snapshot,
+    // Angular declares it as a type guard, which a signal's type cannot say.
+    hasValue: hasValue as unknown as ResourceRef<T | undefined>['hasValue'],
+    set,
+    update,
+    reload: () => inner.reload(),
+    destroy: () => inner.destroy(),
+    asReadonly: () => ref,
+  };
+  return ref;
+}
+
+/** Whether the params function asked for nothing. */
+function isIdle<R>(result: RequestResult<R>): boolean {
+  return !('thrown' in result) && result.params === undefined;
+}

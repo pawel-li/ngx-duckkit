@@ -16,6 +16,8 @@ import {
 } from '../../core/schema/types';
 import { sameQuery, sql, toSqlQuery } from '../../core/sql/sql';
 import { SqlQuery } from '../../core/sql/types';
+import { keepPreviousResource } from '../keep-previous/keep-previous';
+import { KeepPreviousOptions } from '../keep-previous/types';
 import { SqlResourceOptions, SqlResourceQuery } from './types';
 
 /**
@@ -38,6 +40,8 @@ import { SqlResourceOptions, SqlResourceQuery } from './types';
  *
  * The query runs again only when its SQL or one of its values changed. On the server, where
  * DuckDB-WASM cannot run, the resource stays `idle` and holds its default value.
+ *
+ * With `keepPrevious: true`, `value()` holds the last rows while a new query runs.
  *
  * @example
  * ```ts
@@ -98,7 +102,10 @@ export function sqlResource<T>(
   // Returned again while the query stays the same, as Angular compares params by identity.
   let last: SqlQuery | undefined;
 
-  return resource<T[] | undefined, SqlQuery | undefined>({
+  const resourceOptions: KeepPreviousOptions<
+    T[] | undefined,
+    SqlQuery | undefined
+  > = {
     params: (context) => {
       if (onServer) return undefined;
       const next =
@@ -122,7 +129,10 @@ export function sqlResource<T>(
     debugName:
       options.debugName ??
       (fixed ? `sqlResource: ${fixed.text.slice(0, 80)}` : 'sqlResource'),
-  });
+  };
+  return options.keepPrevious
+    ? keepPreviousResource(resourceOptions)
+    : resource(resourceOptions);
 }
 
 /**

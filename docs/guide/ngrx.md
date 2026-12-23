@@ -20,7 +20,7 @@ export const OrdersStore = signalStore(
 
 With `@ngrx/store`, feed `store.selectSignal(selector)` into the query, or call `inject(DuckDB).query()` from an effect. Rows can go into store state as they are.
 
-To keep the previous rows on screen while a new query loads, use a `linkedSignal` in `withLinkedState()`, as the store below does.
+To keep the previous rows on screen while a new query loads, pass [`keepPrevious: true`](/guide/queries#keep-previous), as the store below does.
 
 ## Checking rows with Zod
 
