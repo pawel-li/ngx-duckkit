@@ -1,6 +1,7 @@
 import { DUCKKIT_ERROR_CODE } from '../../core/errors/constants';
 import { DuckkitError, messageOf } from '../../core/errors/errors';
 import { SqlQuery } from '../../core/sql/types';
+import { HARD_SPACES } from './constants';
 import { DuckDBErrorReport } from './types';
 
 /**
@@ -88,10 +89,15 @@ function stringOrUndefined(value: unknown): string | undefined {
   return typeof value === 'string' ? value : undefined;
 }
 
-/** DuckDB counts the position in UTF-8 bytes; JavaScript strings count UTF-16 code units. */
+/**
+ * DuckDB counts the position in UTF-8 bytes, after it has put a plain space in place of others,
+ * such as the hard ones in text from a web page. JavaScript strings count UTF-16 code units.
+ */
 function toIndex(text: string, position: unknown): number | undefined {
   if (!/^\d+$/.test(String(position))) return undefined;
-  const utf8 = new TextEncoder().encode(text);
+  const utf8 = new TextEncoder().encode(
+    text.replace(HARD_SPACES, (part) => (part.length === 1 ? ' ' : part)),
+  );
   return new TextDecoder().decode(utf8.subarray(0, Number(position))).length;
 }
 

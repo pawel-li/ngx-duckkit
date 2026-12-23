@@ -1,4 +1,5 @@
 import {
+  DestroyRef,
   Injector,
   ResourceRef,
   Signal,
@@ -73,8 +74,10 @@ interface Plan {
  *
  * Several statements run one after the other, up to the first that fails, and the rows are those
  * of the last one. A newer `run()` replaces one that only reads; one that writes finishes first.
- * A transaction must end in the text that begins it, or it is rolled back, as the whole page
- * shares the connection.
+ * A transaction must end in the text that begins it, or it is rolled back.
+ *
+ * It has a connection of its own: a `USE`, a `SET` or a temporary table stays for the next run, and
+ * the queries of the app do not notice. They also run while a long one does.
  *
  * The text runs as it is, with everything the page's database allows, so only
  * run text from the person using the page.
@@ -90,7 +93,8 @@ interface Plan {
 export function sqlRunner(options: SqlRunnerOptions = {}): SqlRunner {
   if (!options.injector) assertInInjectionContext(sqlRunner);
   const injector = options.injector ?? inject(Injector);
-  const duckdb = injector.get(DuckDB);
+  // Its own, so that what people write does not change or hold up the queries of the app.
+  const connection = injector.get(DuckDB).separateConnection();
   const limit = () => options.limit?.();
 
   /** A new object for each `run()`, so the same text runs again. */
@@ -112,19 +116,38 @@ export function sqlRunner(options: SqlRunnerOptions = {}): SqlRunner {
       limit: max,
       steps: statements.map((statement, i) => {
         const limited = i === last && statement.reads && max !== undefined;
-        const text = limited ? limitRows(statement, max) : statement.text;
+        const text = limited
+          ? // One more, to know whether there are more.
+            limitRows(statement, max + 1)
+          : statement.text;
         return { statement, limited, query: toSqlQuery(text) };
       }),
     };
   });
 
+  /** The rows that had more after them. */
+  const cut = new WeakSet<readonly SqlRow[]>();
+
   /** The run before, which a new one waits for. */
   let last: Promise<unknown> = Promise.resolve();
 
-  const start = ({ steps }: Plan, signal?: AbortSignal): Promise<SqlRow[]> => {
-    const result = last.then(() => {
+  // What still writes finishes first.
+  injector
+    .get(DestroyRef)
+    .onDestroy(() => void last.then(() => connection.close()));
+
+  const start = (
+    { steps, limit: max }: Plan,
+    signal?: AbortSignal,
+  ): Promise<SqlRow[]> => {
+    const result = last.then(async () => {
       signal?.throwIfAborted();
-      return execute(duckdb, steps, signal);
+      const all = await execute(connection, steps, signal);
+      if (!steps.at(-1)?.limited || max === undefined || all.length <= max)
+        return all;
+      const first = all.slice(0, max);
+      cut.add(first);
+      return first;
     });
     last = result.catch(() => undefined);
     return result;
@@ -173,16 +196,7 @@ export function sqlRunner(options: SqlRunnerOptions = {}): SqlRunner {
     };
   });
 
-  const limited = computed(() => {
-    // First, as a limit that is not valid makes plan() throw what rows.error() holds.
-    if (!rows.hasValue()) return false;
-    const current = plan();
-    return (
-      current?.limit !== undefined &&
-      !!current.steps.at(-1)?.limited &&
-      rows.value().length >= current.limit
-    );
-  });
+  const limited = computed(() => rows.hasValue() && cut.has(rows.value()));
 
   return {
     rows,
@@ -205,21 +219,13 @@ export function sqlRunner(options: SqlRunnerOptions = {}): SqlRunner {
   };
 }
 
-/**
- * Runs the statements up to the first that fails, and gives the rows of the last one. Queries of
- * the app wait until it is done, or they would be part of a transaction in the text.
- */
-function execute(
-  duckdb: DuckDB,
+type SeparateConnection = ReturnType<DuckDB['separateConnection']>;
+
+/** Runs the statements up to the first that fails, and gives the rows of the last one. */
+async function execute(
+  connection: SeparateConnection,
   steps: readonly Step[],
   signal: AbortSignal | undefined,
-): Promise<SqlRow[]> {
-  return duckdb.exclusively((query) => runSteps(query, steps), { signal });
-}
-
-async function runSteps(
-  run: (query: SqlQuery) => Promise<SqlRow[]>,
-  steps: readonly Step[],
 ): Promise<SqlRow[]> {
   let result: SqlRow[] = [];
   let began = false;
@@ -227,14 +233,13 @@ async function runSteps(
   try {
     // One by one: DuckDB-WASM returns the rows of the first of several statements.
     for (const { query, statement } of steps) {
-      result = await run(query);
+      result = await connection.query(query, { signal });
       began ||= statement.begins;
     }
   } finally {
-    // Only after a BEGIN of our own: another transaction is the app's. When the text has ended
-    // it already, there is nothing to roll back, and DuckDB rejects.
+    // When the text has ended it already, there is nothing to roll back, and DuckDB rejects.
     if (began) {
-      open = await run(toSqlQuery('ROLLBACK')).then(
+      open = await connection.query(toSqlQuery('ROLLBACK')).then(
         () => true,
         () => false,
       );

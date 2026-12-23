@@ -1,4 +1,9 @@
-import { ApplicationRef, signal } from '@angular/core';
+import {
+  ApplicationRef,
+  EnvironmentInjector,
+  createEnvironmentInjector,
+  signal,
+} from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { nodeDuckDB, startBlockingDuckDB } from '@ngx-duckkit/testing';
 import { DuckDB, provideDuckDB, sql } from 'ngx-duckkit';
@@ -234,11 +239,72 @@ describe('sqlRunner', () => {
     const runner = create();
     const duckdb = TestBed.inject(DuckDB);
     await duckdb.query(sql`BEGIN`);
+    await duckdb.query(sql`INSERT INTO ducks VALUES ('app')`);
     runner.run('BEGIN');
     await settled();
-    expect(runner.error()?.message).toContain('within a transaction');
-    expect(calls.queries).not.toContain('ROLLBACK');
-    await duckdb.query(sql`ROLLBACK`);
+    expect(runner.error()?.message).toContain('COMMIT');
+    await duckdb.query(sql`COMMIT`);
+    expect(await duckdb.query(sql`FROM ducks`)).toHaveLength(1);
+  });
+
+  it('is limited only when there are more rows', async () => {
+    const runner = create(() => 3);
+    runner.run('FROM range(3)');
+    await settled();
+    expect(runner.rows.value()).toHaveLength(3);
+    expect(runner.limited()).toBe(false);
+
+    runner.run('FROM range(4)');
+    await settled();
+    expect(runner.rows.value()).toHaveLength(3);
+    expect(runner.limited()).toBe(true);
+  });
+
+  it('keeps USE, SET and temporary tables to itself, for its next runs too', async () => {
+    const runner = create();
+    const duckdb = TestBed.inject(DuckDB);
+    const last = async (text: string) => {
+      runner.run(text);
+      await settled();
+      expect(runner.error()).toBeUndefined();
+      return runner.rows.value();
+    };
+    await last(`
+      ATTACH IF NOT EXISTS ':memory:' AS other;
+      USE other;
+      -- One that a plain SET changes for every connection.
+      SET default_collation = 'NOCASE';
+      CREATE TEMP TABLE mine AS SELECT 1 AS n`);
+
+    expect(
+      await last("SELECT current_database() AS d, 'a' = 'A' AS same"),
+    ).toEqual([{ d: 'other', same: true }]);
+    expect(await last('FROM mine')).toEqual([{ n: 1 }]);
+    // The app's table without its database, and its own settings.
+    expect(
+      await duckdb.query(
+        sql`SELECT count(*) AS n, current_database() AS d, 'a' = 'A' AS same FROM ducks`,
+      ),
+    ).toEqual([{ n: 0, d: 'memory', same: false }]);
+  });
+
+  it('shares tables with the app, and gives back its connection', async () => {
+    const injector = createEnvironmentInjector(
+      [],
+      TestBed.inject(EnvironmentInjector),
+    );
+    const runner = sqlRunner({ injector });
+    const duckdb = TestBed.inject(DuckDB);
+    await duckdb.query(sql`INSERT INTO ducks VALUES ('app')`);
+    runner.run("INSERT INTO ducks VALUES ('text'); FROM ducks");
+    await settled();
+    expect(runner.rows.value()).toHaveLength(2);
+    expect(await duckdb.query(sql`FROM ducks`)).toHaveLength(2);
+
+    expect(calls.closedConnections).toBe(0);
+    injector.destroy();
+    await vi.waitUntil(() => calls.closedConnections === 1);
+    await duckdb.query(sql`FROM ducks`);
   });
 
   it('finishes statements that write when a newer run starts, then runs that', async () => {

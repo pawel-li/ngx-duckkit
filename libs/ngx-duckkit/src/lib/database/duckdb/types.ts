@@ -1,6 +1,7 @@
 import type { AsyncDuckDB, AsyncDuckDBConnection } from '@duckdb/duckdb-wasm';
 import { InstantiateDuckDBOptions } from '../instantiate/types';
-import { BigIntMode } from '../../core/rows/types';
+import { BigIntMode, SqlRow } from '../../core/rows/types';
+import { SqlQueryInit } from '../../core/sql/types';
 import { TaskQueue } from '../../core/tasks/tasks';
 
 /** The started database and the connection every query runs on, as {@link DuckDBOptions.init} receives them. */
@@ -47,6 +48,14 @@ export type DuckDBStatus = 'idle' | 'loading' | 'ready' | 'error';
 export interface QueryOptions {
   /** Rejects the returned promise with the signal's reason once it aborts. */
   readonly signal?: AbortSignal;
+}
+
+/** @internal What `DuckDB.separateConnection()` gives. */
+export interface SeparateConnection {
+  /** Runs text without parameters, one at a time. */
+  query(input: SqlQueryInit, options?: QueryOptions): Promise<SqlRow[]>;
+  /** Closes the connection, which rolls back what is open. */
+  close(): void;
 }
 
 /** What `SqlQueryError` reads from DuckDB's error message. */
