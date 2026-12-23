@@ -24,4 +24,4 @@ Allow `'wasm-unsafe-eval'` in `script-src`, so that DuckDB can compile. Self-hos
 
 ## Parquet and JSON
 
-DuckDB downloads its Parquet and JSON readers from `https://extensions.duckdb.org` the first time a query needs them, also when you serve the other files yourself. If you use those formats, allow that origin in `connect-src`. CSV needs no download.
+DuckDB downloads its Parquet and JSON readers from `https://extensions.duckdb.org` the first time a query needs them, also when you serve the other files yourself. If you use those formats, allow that origin in `connect-src`. CSV needs no download. Offline, a query that needs a reader DuckDB has not downloaded yet fails, in some browsers with an unclear message such as `function signature mismatch`; other queries go on working.

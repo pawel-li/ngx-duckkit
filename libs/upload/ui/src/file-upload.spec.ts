@@ -38,6 +38,8 @@ describe('FileUpload', () => {
       .dispatchEvent(event);
     await vi.waitUntil(
       () => !/Waiting|Loading/.test((fixture.detectChanges(), text())),
+      // The first file waits for DuckDB, which takes a while on a busy machine.
+      { timeout: 4000 },
     );
   };
 

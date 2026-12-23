@@ -1,8 +1,10 @@
 import {
   EnvironmentInjector,
   InjectionToken,
+  computed,
   createEnvironmentInjector,
   inject,
+  signal,
 } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import type { AsyncDuckDB } from '@duckdb/duckdb-wasm';
@@ -57,6 +59,53 @@ describe('DuckDB', () => {
     await expect(pending).resolves.toEqual([[{ a: 1 }], [{ a: 2 }]]);
     expect(instantiate).toHaveBeenCalledTimes(1);
     expect(duckdb.status()).toBe('ready');
+  });
+
+  it('can start from a computed(), and does not make it depend on starting', async () => {
+    const source = signal(1);
+    const engine = nodeDuckDB(blocking);
+    const { duckdb } = setup({
+      instantiate: async () => (source(), engine.db),
+    });
+    // As a template reads it, with the async pipe.
+    const rows = computed(() => duckdb.query(sql`SELECT 1 AS a`));
+    const first = rows();
+    await expect(first).resolves.toEqual([{ a: 1 }]);
+
+    source.set(2);
+    expect(rows()).toBe(first);
+  });
+
+  it('gives each of many queries its own answer, also when others fail or are aborted', async () => {
+    const { duckdb, calls } = setup();
+    const wrong: unknown[] = [];
+    const queries = Array.from({ length: 300 }, async (_, i) => {
+      const abort = new AbortController();
+      const { signal } = abort;
+      const fails = i % 7 === 0;
+      const answer = fails
+        ? duckdb.query(sql`SELECT ${i} AS i FROM missing`, { signal })
+        : duckdb.query(sql`SELECT ${i} AS i`, { signal });
+      // Some before their turn, some while they run, and some when they are done.
+      const aborts = i % 3 === 0;
+      if (aborts) setTimeout(() => abort.abort('stopped'), i % 40);
+
+      const result = await answer.catch((error: unknown) => error);
+      const right =
+        (aborts && result === 'stopped') ||
+        (fails
+          ? result instanceof SqlQueryError && result.query.params[0] === i
+          : Array.isArray(result) && result[0].i === i);
+      if (!right) wrong.push([i, result]);
+    });
+    await Promise.all(queries);
+
+    expect(wrong).toEqual([]);
+    // Nothing is left behind that holds up the next query.
+    await expect(duckdb.query(sql`SELECT ${1} AS i`)).resolves.toEqual([
+      { i: 1 },
+    ]);
+    expect(calls.closedStatements).toBe(calls.prepared.length);
   });
 
   it('runs init once, before the first query, in an injection context', async () => {

@@ -7,6 +7,7 @@ import {
   makeEnvironmentProviders,
   runInInjectionContext,
   signal,
+  untracked,
 } from '@angular/core';
 import type { AsyncDuckDB, AsyncDuckDBConnection } from '@duckdb/duckdb-wasm';
 import { toStartError } from '../instantiate/errors';
@@ -173,7 +174,9 @@ export class DuckDB {
     const destroyed = this.#destroyed.signal;
     if (destroyed.aborted) return Promise.reject(destroyed.reason);
     if (!this.#started) {
-      const started = this.#boot();
+      // The first query may come from a computed(), which must not write signals, nor depend on
+      // those that starting reads.
+      const started = untracked(() => this.#boot());
       this.#started = started;
       // Forget a failed start, so that the next query tries again. This runs after #boot() has
       // returned its promise, even when the start failed before its first `await`.

@@ -33,6 +33,19 @@ describe('databaseSchema', () => {
     expect(schema.error()).toBeUndefined();
   });
 
+  it('counts rows as numbers, also where 64-bit integers are bigint', async () => {
+    const { db } = nodeDuckDB(await startBlockingDuckDB());
+    TestBed.resetTestingModule().configureTestingModule({
+      providers: [
+        provideDuckDB({ instantiate: async () => db, bigint: 'bigint' }),
+      ],
+    });
+    await run('CREATE TABLE ducks AS SELECT 1 AS id');
+    const schema = create();
+    await settled();
+    expect(schema.nodes()[0].children[0].children[0].rowCount).toBe(1);
+  });
+
   it('lists tables, views and columns, with types', async () => {
     await run(`
       CREATE TABLE orders (id INTEGER NOT NULL, amount DECIMAL(10, 2));

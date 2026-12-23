@@ -63,11 +63,11 @@ export class DkDropzone {
 
   protected onDragOver(event: DragEvent): void {
     // Text or a link being dragged is not for us.
-    if (this.disabled() || !event.dataTransfer?.types.includes('Files')) return;
-    // Without this the browser opens the file in place of the page.
+    if (!event.dataTransfer?.types.includes('Files')) return;
+    // Without this the browser opens the file in place of the page, also while disabled.
     event.preventDefault();
-    event.dataTransfer.dropEffect = 'copy';
-    this.#dragging.set(true);
+    event.dataTransfer.dropEffect = this.disabled() ? 'none' : 'copy';
+    this.#dragging.set(!this.disabled());
   }
 
   protected onDragLeave(event: DragEvent): void {
@@ -80,8 +80,9 @@ export class DkDropzone {
 
   protected onDrop(event: DragEvent): void {
     this.#dragging.set(false);
-    if (this.disabled() || !event.dataTransfer?.types.includes('Files')) return;
+    if (!event.dataTransfer?.types.includes('Files')) return;
     event.preventDefault();
+    if (this.disabled()) return;
     this.#take(event.dataTransfer.files);
   }
 

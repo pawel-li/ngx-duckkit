@@ -14,6 +14,9 @@ readonly orders = injectQuery(() => ({
   queryKey: ['orders', this.region()] as const,
   queryFn: ({ queryKey: [, region], signal }) =>
     this.#duckdb.query<Order>(sql`SELECT * FROM orders WHERE region = ${region}`, { signal }),
+  // DuckDB runs in the page, not on a server.
+  networkMode: 'always',
+  retry: false,
   // The table changes only when you change it.
   staleTime: Infinity,
 }));
@@ -21,6 +24,13 @@ readonly orders = injectQuery(() => ({
 // After a write, run every orders query again:
 queryClient.invalidateQueries({ queryKey: ['orders'] });
 ```
+
+TanStack Query is made for requests to a server, so set these for DuckDB, per query or in the `QueryClient`'s `defaultOptions`:
+
+- `networkMode: 'always'`: otherwise queries wait for a connection while the browser is offline.
+- `retry: false`: otherwise a mistake in the SQL shows only after three more tries, about 7 seconds.
+
+A query key cannot hold a `bigint`: use `String(id)` in the key.
 
 Import `sql` from `ngx-duckkit` for this, and check rows with `parseRows()` if you use a schema.
 

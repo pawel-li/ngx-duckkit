@@ -94,11 +94,29 @@ export class Workbench {
   }
 }
 
+/** The words that DuckDB takes as a name only in quotes, from its `duckdb_keywords()`. */
+const RESERVED = new Set(
+  `all analyse analyze and anti any array as asc asof asymmetric at authorization binary both by
+  case cast check collate collation column columns concurrently constraint create cross default
+  deferrable desc describe distinct do else end except false fetch for foreign freeze from full
+  generated glob group having ilike in initially inner intersect into is isnull join lambda lateral
+  leading left like limit map natural not notnull null offset on only or order outer overlaps pivot
+  pivot_longer pivot_wider placing positional primary qualify references returning right select semi
+  show similar some struct summarize symmetric table tablesample then to trailing true try_cast
+  union unique unpack unpivot using variadic verbose when where window with`.split(
+    /\s+/,
+  ),
+);
+
 /** The name as a person would write it: without the default database and schema, or quotes. */
 function name(path: readonly string[]): string {
   const [database, schema, ...rest] = path;
   const short = database === 'memory' && schema === 'main' ? rest : path;
   return short
-    .map((part) => (/^[a-z_]\w*$/.test(part) ? part : sqlIdentifier(part).text))
+    .map((part) =>
+      /^[a-z_]\w*$/.test(part) && !RESERVED.has(part)
+        ? part
+        : sqlIdentifier(part).text,
+    )
     .join('.');
 }

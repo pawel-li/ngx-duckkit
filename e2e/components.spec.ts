@@ -167,3 +167,35 @@ test('has its styles: Tailwind finds the classes in the packages', async ({
     'dashed',
   );
 });
+
+for (const [moment, sent] of [
+  ['takes the file', 'REGISTER_FILE_BUFFER'],
+  ['makes the table', 'CREATE TABLE'],
+]) {
+  test(`fails an import, and takes the next, when the worker crashes as it ${moment}`, async ({
+    page,
+  }) => {
+    await page.workers()[0].evaluate((sent) => {
+      const handle = globalThis.onmessage as (event: MessageEvent) => void;
+      globalThis.onmessage = (event: MessageEvent) => {
+        const { type, data } = event.data;
+        if (
+          [type, ...[data].flat()].some((part) => String(part).includes(sent))
+        )
+          throw new Error('crash');
+        handle(event);
+      };
+    }, sent);
+
+    const file = (name: string) => ({
+      name,
+      mimeType: 'text/csv',
+      buffer: Buffer.from('id\n1\n'),
+    });
+    await pick(page, [file('first.csv'), file('second.csv')]);
+    const entry = (name: string) =>
+      page.getByRole('listitem').filter({ hasText: name });
+    await expect(entry('first')).toContainText('Failed');
+    await expect(entry('second')).toContainText('1 row', { timeout: 20_000 });
+  });
+}
