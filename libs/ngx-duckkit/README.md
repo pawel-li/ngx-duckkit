@@ -20,6 +20,7 @@ Configure the database, and load the data once:
 
 ```ts
 // app.config.ts
+import { ApplicationConfig } from '@angular/core';
 import { provideDuckDB } from 'ngx-duckkit';
 
 export const appConfig: ApplicationConfig = {
@@ -35,9 +36,13 @@ export const appConfig: ApplicationConfig = {
 Then query it from a component, a service or a store:
 
 ```ts
+import { CurrencyPipe } from '@angular/common';
+import { Component, signal } from '@angular/core';
 import { sqlResource } from 'ngx-duckkit';
 
 @Component({
+  selector: 'app-orders',
+  imports: [CurrencyPipe],
   template: `
     @if (orders.hasValue()) {
       @for (order of orders.value(); track order.id) {
@@ -50,22 +55,15 @@ export class Orders {
   readonly minAmount = signal(100);
 
   // Runs again, in the browser, whenever minAmount changes. The value is a bound parameter.
-  readonly orders = sqlResource<Order>(({ sql }) => sql`SELECT * FROM orders WHERE amount >= ${this.minAmount()} ORDER BY amount DESC LIMIT 20`);
+  readonly orders = sqlResource<{ id: number; product: string; amount: number }>(({ sql }) => sql`SELECT * FROM orders WHERE amount >= ${this.minAmount()} ORDER BY amount DESC LIMIT 20`);
 }
 ```
 
-`sqlResource()` returns a regular Angular `ResourceRef`, so `value()`, `status()`, `error()`, `isLoading()`, `hasValue()`, `reload()`, `set()` and `destroy()` work as they do for `resource()` and `httpResource()`. When a newer query starts, the older one's result is dropped.
+`sqlResource()` returns a regular Angular `ResourceRef`, as `httpResource()` does.
 
 ## When to use it
 
-ngx-duckkit pays off when people look at the same data in many ways: dashboards, explorers, reports with filters. Each change then runs in the page, with no request to a server. In exchange, it has costs that a server query does not:
-
-- **Start-up.** The first query waits for DuckDB: about 8 MB of WebAssembly to download, then DuckDB starting in a Web Worker and `init` loading your data. The browser caches the download; starting and `init` happen again on every page load. The [demo](https://pawel-li.github.io/ngx-duckkit/demo/) shows how long it takes.
-- **Size.** Everything you load is downloaded to the browser and held in the tab's memory, which is limited, above all on phones.
-- **Everything you load is visible.** Anyone can read every row you load, in DevTools or with a query of their own. Load only data the user may see in full: a `WHERE` clause in the browser is not access control.
-- **Freshness.** What `init` loads is a snapshot. To show newer data, load it again and call `reload()` on the resources that read it.
-
-If a page shows a single view of the data, or the data is large, filtered per user for permissions, or changes often, query the server instead.
+It pays off when people look at the same data in many ways: dashboards, explorers, reports with filters. In exchange, the first query waits for the download, the data takes memory in the tab, and people can read every row you load. [More on when to use it](https://pawel-li.github.io/ngx-duckkit/guide/when-to-use).
 
 ## Components
 
@@ -73,19 +71,7 @@ For apps where people bring their own files and write their own SQL, there is an
 
 ## Documentation
 
-| Page                                                                                                                                        | What it covers                                    |
-| ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
-| [Getting started](https://pawel-li.github.io/ngx-duckkit/guide/getting-started)                                                             | Install, load data, first query                   |
-| [Loading data](https://pawel-li.github.io/ngx-duckkit/guide/loading-data)                                                                   | Parquet, CSV, JSON, your own API                  |
-| [Writing queries](https://pawel-li.github.io/ngx-duckkit/guide/queries)                                                                     | The `sql` tag, optional filters, lists, fragments |
-| [Validating rows](https://pawel-li.github.io/ngx-duckkit/guide/validation)                                                                  | Zod, Valibot, ArkType or a function               |
-| [Results and types](https://pawel-li.github.io/ngx-duckkit/guide/results)                                                                   | How DuckDB types arrive, dates and time zones     |
-| [Errors](https://pawel-li.github.io/ngx-duckkit/guide/errors)                                                                               | Every error and its code                          |
-| [NgRx](https://pawel-li.github.io/ngx-duckkit/guide/ngrx) and [TanStack Query](https://pawel-li.github.io/ngx-duckkit/guide/tanstack-query) | Stores and caching                                |
-| [Serving DuckDB yourself](https://pawel-li.github.io/ngx-duckkit/guide/self-hosting)                                                        | Your own origin, Content Security Policy          |
-| [Good to know](https://pawel-li.github.io/ngx-duckkit/guide/good-to-know)                                                                   | Limits to know before production                  |
-| [Examples](https://pawel-li.github.io/ngx-duckkit/examples/revenue-by-region)                                                               | Complete components, running in the page          |
-| [API](https://pawel-li.github.io/ngx-duckkit/api)                                                                                           | Everything the package exports                    |
+[Getting started](https://pawel-li.github.io/ngx-duckkit/guide/getting-started) · [Writing queries](https://pawel-li.github.io/ngx-duckkit/guide/queries) · [Results and types](https://pawel-li.github.io/ngx-duckkit/guide/results) · [Errors](https://pawel-li.github.io/ngx-duckkit/guide/errors) · [Examples](https://pawel-li.github.io/ngx-duckkit/examples/revenue-by-region) · [API](https://pawel-li.github.io/ngx-duckkit/api) · [Good to know before production](https://pawel-li.github.io/ngx-duckkit/guide/good-to-know)
 
 ## License
 

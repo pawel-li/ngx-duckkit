@@ -68,6 +68,7 @@ export default defineConfig({
           { text: 'Open a CSV file', link: '/examples/csv-viewer' },
           { text: 'Write, then read again', link: '/examples/notes' },
           { text: 'SQL editor', link: '/examples/sql-editor' },
+          { text: 'NgRx store with Zod', link: '/examples/ngrx-zod' },
         ],
       },
       { text: 'API', link: '/api' },

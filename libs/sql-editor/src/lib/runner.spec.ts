@@ -157,6 +157,75 @@ describe('sqlRunner', () => {
     expect(runner.error()?.position).toBeUndefined();
   });
 
+  it('rolls back a transaction the text leaves open, and says so', async () => {
+    const runner = create();
+    const duckdb = TestBed.inject(DuckDB);
+    runner.run("BEGIN; INSERT INTO ducks VALUES ('Teal')");
+    await settled();
+    expect(runner.error()?.message).toContain('COMMIT');
+
+    // What the app writes after it is not part of that transaction.
+    await duckdb.query(sql`INSERT INTO ducks VALUES ('Eider')`);
+    await expect(duckdb.query(sql`ROLLBACK`)).rejects.toThrow(
+      'no transaction is active',
+    );
+    expect(await duckdb.query(sql`FROM ducks`)).toEqual([{ name: 'Eider' }]);
+  });
+
+  it('rolls back when a statement in a transaction fails, and gives its error', async () => {
+    const runner = create();
+    runner.run('START TRANSACTION; SELECT nope');
+    await settled();
+    expect(runner.error()?.message).toContain('nope');
+    await expect(TestBed.inject(DuckDB).query(sql`ROLLBACK`)).rejects.toThrow(
+      'no transaction is active',
+    );
+  });
+
+  it('keeps what a transaction commits', async () => {
+    const runner = create();
+    runner.run("BEGIN; INSERT INTO ducks VALUES ('Teal'); COMMIT; FROM ducks");
+    await settled();
+    expect(runner.error()).toBeUndefined();
+    expect(runner.rows.value()).toEqual([{ name: 'Teal' }]);
+  });
+
+  it('does not end a transaction that the app began', async () => {
+    const runner = create();
+    const duckdb = TestBed.inject(DuckDB);
+    await duckdb.query(sql`BEGIN`);
+    runner.run('BEGIN');
+    await settled();
+    expect(runner.error()?.message).toContain('within a transaction');
+    expect(calls.queries).not.toContain('ROLLBACK');
+    await duckdb.query(sql`ROLLBACK`);
+  });
+
+  it('finishes statements that write when a newer run starts, then runs that', async () => {
+    const runner = create();
+    runner.run(
+      "INSERT INTO ducks VALUES ('a'); INSERT INTO ducks VALUES ('b'); INSERT INTO ducks VALUES ('c')",
+    );
+    TestBed.tick();
+    // Right after the first INSERT is sent.
+    for (let i = 0; i < 1000 && !calls.queries.at(-1)?.includes("'a'"); i++) {
+      await Promise.resolve();
+    }
+    expect(calls.queries.at(-1)).toContain("'a'");
+    runner.run('SELECT count(*) AS n FROM ducks');
+    TestBed.tick();
+    await settled();
+    expect(runner.rows.value()).toEqual([{ n: 3 }]);
+  });
+
+  it('gives an error for a limit that is not a whole number', async () => {
+    const runner = create(() => 1.5);
+    runner.run('SELECT 1');
+    await settled();
+    expect(runner.error()?.message).toContain('whole number');
+    expect(runner.limited()).toBe(false);
+  });
+
   it('needs an injection context, or an injector', () => {
     expect(() => sqlRunner()).toThrow(/injection context/);
   });

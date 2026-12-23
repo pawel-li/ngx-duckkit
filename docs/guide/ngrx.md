@@ -20,7 +20,24 @@ export const OrdersStore = signalStore(
 
 With `@ngrx/store`, feed `store.selectSignal(selector)` into the query, or call `inject(DuckDB).query()` from an effect. Rows can go into store state as they are.
 
-To keep the previous rows on screen while a new query loads, the demo uses a `linkedSignal` in `withLinkedState()`. `extendResource(…, withPreviousValueOnLoading())` from `@ngrx/signals/resource` works too, but read its `value()` directly: in `@ngrx/signals` 22.0.1, a `computed()` over it stops updating once a reload has happened, whichever resource it wraps.
+To keep the previous rows on screen while a new query loads, use a `linkedSignal` in `withLinkedState()`, as the store below does.
+
+## Checking rows with Zod
+
+Pass a schema as the second argument, as in any `sqlResource()`. It checks each row and gives the store its row type:
+
+```ts
+const OrderRow = z.object({ id: z.number(), region: z.string(), amount: z.number() });
+
+export const CheckedOrdersStore = signalStore(
+  withState({ region: 'EMEA' }),
+  withProps(({ region }) => ({
+    orders: sqlResource(({ sql }) => sql`SELECT id, region, amount FROM orders WHERE region = ${region()}`, OrderRow),
+  })),
+);
+```
+
+[NgRx store with Zod](/examples/ngrx-zod) runs one, and shows what a row that does not match gives.
 
 ## A complete store
 

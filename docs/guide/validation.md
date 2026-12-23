@@ -31,6 +31,8 @@ readonly logs = sqlResource(({ sql }) => sql`SELECT * FROM audit_logs ORDER BY c
 
 When a row does not match, the resource goes into the `error` state with a `SqlRowValidationError`. Its `issues` are the schema's, its `index` is the position of the first failing row, and its message names them: `rows[1] does not match the schema: region: Invalid option: expected one of "EMEA"|"APAC"|"Americas"`. Helpers that take a failure result accept it, such as Zod's `z.prettifyError(orders.error())`. Schemas with async checks work too; the rows are ready once every check has finished.
 
+For a schema in an NgRx SignalStore, see [NgRx store with Zod](/examples/ngrx-zod).
+
 The schema sees each row after the conversions in [Results](/guide/results): a `DATE` is a number of epoch milliseconds, so use `z.coerce.date()` to get a `Date`, and `count(*)` is a number.
 
 A schema without Standard Schema support works when it has a `parse` method that returns the row or throws; it is called as a method, so schemas built from classes keep working, and what it throws becomes `error()`. So does a function.

@@ -4,7 +4,7 @@ description: Drop in your files and query them with SQL, or filter 100,000 order
 
 # Live demo
 
-Everything on this page runs in your browser. No request goes to a server after DuckDB has loaded.
+Everything on this page runs in your browser, and your files stay in it.
 
 ## SQL workbench
 

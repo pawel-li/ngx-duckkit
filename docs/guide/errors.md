@@ -4,7 +4,7 @@ description: Every error the library throws, and how to handle it.
 
 # Errors
 
-Every error ngx-duckkit throws is a `DuckkitError` with a `code`, and its subclass carries what you need to handle it. Messages are written for people and may change, so check the class or the `code`. The one exception is a query that is superseded or cancelled: it rejects with its signal's `AbortError`, as `fetch()` does.
+Every error is a `DuckkitError` with a `code`. Check the class or the `code`, as messages may change. Only a query that is cancelled, or replaced by a newer one, rejects with something else: its signal's `AbortError`, as in `fetch()`.
 
 | Class                   | `code`                                         | When                                                                                                                                                           | Also has                                                           |
 | ----------------------- | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
@@ -24,12 +24,17 @@ if (error instanceof SqlQueryError) {
 }
 ```
 
-A `SqlQueryError` holds what DuckDB reports. For `SELECT nam FROM orders`, where `orders` has the columns `name` and `amount`, among others:
+For `SELECT nam FROM orders`, a `SqlQueryError` has:
 
-- `kind` is DuckDB's kind of error, here `'Binder'` (others are `'Parser'`, `'Catalog'`, `'Conversion'`, `'Constraint'`, `'IO'`), and `subtype` a narrower one where DuckDB gives it, here `'COLUMN_NOT_FOUND'`.
-- `position` is where in `query.text` the error is, as a string index: `7`. `identifier` is what DuckDB did not find, `'nam'`, and `candidates` what it suggests instead, `['name', 'amount']`.
-- The message is DuckDB's, with the line it points at: `Binder Error: Referenced column "nam" not found in FROM clause!`, its suggestions, then `LINE 1: SELECT nam FROM orders` with a caret under `nam`.
+| Field        | Value                                        |
+| ------------ | -------------------------------------------- |
+| `kind`       | `'Binder'`                                   |
+| `subtype`    | `'COLUMN_NOT_FOUND'`                         |
+| `position`   | `7`, an index in `query.text`                |
+| `identifier` | `'nam'`                                      |
+| `candidates` | `['name', 'amount']`, what DuckDB suggests   |
+| `message`    | DuckDB's message, with the line it points at |
 
-To give these, DuckDB reports errors on the shared connection as JSON (`SET errors_as_json = true`, made after `init`), so anything you run directly on `connection()` gets JSON messages too. `SET errors_as_json = false` brings text back; `SqlQueryError` then has only `kind` and DuckDB's message.
+Fields that DuckDB does not report are `undefined`, and `candidates` is then empty.
 
-`isDuckkitError(error)` tells an ngx-duckkit error from any other, including one from another copy of the library, which a package of its own may bring and where `instanceof` fails. `DUCKKIT_ERROR_CODE` names every code and says what it means: `error.code === DUCKKIT_ERROR_CODE.START_FAILED` is the same check as `error.code === 'start-failed'`, as the values are plain strings. New codes may come in minor versions, so give a `switch (error.code)` a `default` branch.
+`isDuckkitError(error)` also recognises errors from another copy of the library, where `instanceof` fails. `DUCKKIT_ERROR_CODE` lists every code. New ones may come in minor versions, so give a `switch` over them a `default`.

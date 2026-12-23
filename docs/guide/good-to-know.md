@@ -10,23 +10,25 @@ DuckDB-WASM runs in a Web Worker. On the server (SSR), `sqlResource()` stays `id
 
 ## One connection
 
-All queries share one connection and run one at a time in the worker. A superseded query that is still waiting for its turn never runs. One that is already running is abandoned, not cancelled: it finishes in the worker and its result is dropped.
+All queries share one connection and run one at a time, so a slow query holds up the rest. One that is replaced while it waits never runs. One that already runs cannot be stopped: it finishes in the worker, and its result is dropped.
 
 ## If the worker fails
 
-When the worker fails with an uncaught error, the queries waiting for it reject with `worker-failed`, `DuckDB.status()` becomes `'error'`, and the next query starts a new worker and runs `init` again. Tables made after `init` are gone.
+When the worker fails with an uncaught error, the queries waiting for it reject with `worker-failed`, `DuckDB.status()` becomes `'error'`, and the next query starts a new worker and runs `init` again. Tables made after `init`, uploaded files included, are gone.
 
 ## connection() is shared
 
-`DuckDB.connection()` is the connection every query runs on. What you run on it applies to every query: a `SET`, a `USE`, and above all a transaction, since queries from resources run inside it until you commit. It also reports errors as JSON, which `SqlQueryError` reads (see [Errors](/guide/errors)). Make settings in `init`, and write inside a transaction on a connection of your own: `await (await duckdb.database()).connect()`, closed when you are done.
+A `SET`, a `USE` or a transaction on `DuckDB.connection()` applies to every query in the app. Make settings in `init`, and run a transaction on a connection of your own: `await (await duckdb.database()).connect()`, closed when you are done.
+
+Errors on it arrive as JSON (`errors_as_json`), which `SqlQueryError` reads.
 
 ## Large results
 
-Every row of a result becomes an object on the main thread, so a query that returns hundreds of thousands of rows can freeze the page. Aggregate in SQL, and add a `LIMIT` to queries whose size you don't control.
+Every row becomes an object on the main thread, so hundreds of thousands of rows can freeze the page. Aggregate in SQL, or add a `LIMIT`.
 
 ## The app is not stable until DuckDB has started
 
-Angular counts a loading resource as pending work, so `ApplicationRef.whenStable()` waits for the first query, DuckDB's download and `init` included, and so does anything that waits for it. The service worker's default registration strategy, `registerWhenStable:30000`, is one: pass `registrationStrategy: 'registerImmediately'` to `provideServiceWorker()` if it should not wait.
+`ApplicationRef.whenStable()` waits for the first query, download included. So does the service worker's default registration: pass `registrationStrategy: 'registerImmediately'` if it should not.
 
 ## In memory
 

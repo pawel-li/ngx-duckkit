@@ -18,6 +18,21 @@ describe('splitStatements', () => {
     ],
     ['in a line comment', '-- a; b\nSELECT 1 -- c;', ['SELECT 1']],
     ['in a block comment', '/* a; */ SELECT /* ; */ 1', ['SELECT /* ; */ 1']],
+    [
+      'after a backslash in an escape string',
+      "SELECT E'it\\'s; ok'; SELECT 2",
+      ["SELECT E'it\\'s; ok'", 'SELECT 2'],
+    ],
+    [
+      'after a backslash in a plain string',
+      "SELECT 'a\\'; SELECT 2",
+      ["SELECT 'a\\'", 'SELECT 2'],
+    ],
+    [
+      'in a comment inside a comment',
+      '/* a /* b */ ; c */ SELECT 1; SELECT 2',
+      ['SELECT 1', 'SELECT 2'],
+    ],
     ['in an unclosed string', "SELECT 'a; SELECT 2", ["SELECT 'a; SELECT 2"]],
     ['with nothing in it', ' ;\n-- x\n; /* y', []],
     ['empty', '', []],

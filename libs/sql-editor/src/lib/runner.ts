@@ -69,7 +69,11 @@ interface Plan {
  * rows and errors come out. Call it where you can call `inject()`.
  *
  * Several statements run one after the other, up to the first that fails, and the rows are those
- * of the last one. The text runs as it is, with everything the page's database allows, so only
+ * of the last one. A newer `run()` replaces one that only reads; one that writes finishes first.
+ * A transaction must end in the text that begins it, or it is rolled back, as the whole page
+ * shares the connection.
+ *
+ * The text runs as it is, with everything the page's database allows, so only
  * run text from the person using the page.
  *
  * @example
@@ -111,14 +115,20 @@ export function sqlRunner(options: SqlRunnerOptions = {}): SqlRunner {
     };
   });
 
+  /** The run before, which a new one waits for. */
+  let last: Promise<unknown> = Promise.resolve();
+
   const rows = resource({
     params: () => plan(),
-    loader: async ({ params, abortSignal }) => {
-      let result: SqlRow[] = [];
-      // One by one: DuckDB-WASM returns the rows of the first of several statements.
-      for (const { query } of params.steps) {
-        result = await duckdb.query(query, { signal: abortSignal });
-      }
+    loader: ({ params: { steps }, abortSignal }) => {
+      const run = async () => {
+        abortSignal.throwIfAborted();
+        // Stopping between two writes would leave the work half done, with nothing to say so.
+        const reads = steps.every(({ statement }) => statement.reads);
+        return execute(duckdb, steps, reads ? abortSignal : undefined);
+      };
+      const result = last.then(run);
+      last = result.catch(() => undefined);
       return result;
     },
     injector,
@@ -144,11 +154,12 @@ export function sqlRunner(options: SqlRunnerOptions = {}): SqlRunner {
   });
 
   const limited = computed(() => {
+    // First, as a limit that is not valid makes plan() throw what rows.error() holds.
+    if (!rows.hasValue()) return false;
     const current = plan();
     return (
       current?.limit !== undefined &&
       !!current.steps.at(-1)?.limited &&
-      rows.hasValue() &&
       rows.value().length >= current.limit
     );
   });
@@ -164,4 +175,37 @@ export function sqlRunner(options: SqlRunnerOptions = {}): SqlRunner {
       if (statements.length > 0) request.set({ from, statements });
     },
   };
+}
+
+/** Runs the statements up to the first that fails, and gives the rows of the last one. */
+async function execute(
+  duckdb: DuckDB,
+  steps: readonly Step[],
+  signal: AbortSignal | undefined,
+): Promise<SqlRow[]> {
+  let result: SqlRow[] = [];
+  let began = false;
+  let open = false;
+  try {
+    // One by one: DuckDB-WASM returns the rows of the first of several statements.
+    for (const { query, statement } of steps) {
+      result = await duckdb.query(query, { signal });
+      began ||= statement.begins;
+    }
+  } finally {
+    // Only after a BEGIN of our own: another transaction is the app's. When the text has ended
+    // it already, there is nothing to roll back, and DuckDB rejects.
+    if (began) {
+      open = await duckdb.query(toSqlQuery('ROLLBACK')).then(
+        () => true,
+        () => false,
+      );
+    }
+  }
+  if (open) {
+    throw new Error(
+      'The transaction was rolled back, as it had no COMMIT. Run BEGIN and COMMIT together.',
+    );
+  }
+  return result;
 }

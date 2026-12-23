@@ -25,6 +25,8 @@ export interface SchemaNode {
 /** One column of a table or view, as `databaseSchema()` reads it from DuckDB. */
 export interface SchemaRow {
   readonly database: string;
+  /** The database that names without one refer to. */
+  readonly current_database?: string;
   readonly schema: string;
   readonly table: string;
   readonly kind: 'table' | 'view';

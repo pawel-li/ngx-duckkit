@@ -3,9 +3,10 @@ import {
   Signal,
   assertInInjectionContext,
   computed,
+  effect,
   inject,
 } from '@angular/core';
-import { sql, sqlResource } from 'ngx-duckkit';
+import { DuckDB, sql, sqlResource } from 'ngx-duckkit';
 import { toCompletion, toSchemaTree } from './schema-nodes';
 import { SchemaCompletion, SchemaNode, SchemaRow } from './types';
 
@@ -31,6 +32,7 @@ export interface DatabaseSchema {
 const SCHEMA_QUERY = sql`
   SELECT
     t.database_name AS database,
+    current_database() AS current_database,
     t.schema_name AS schema,
     t.name AS "table",
     t.kind,
@@ -54,7 +56,8 @@ const SCHEMA_QUERY = sql`
 /**
  * Reads which tables, views and columns the database has. Call it where you can call `inject()`.
  *
- * DuckDB does not tell when that changes, so call `reload()` after a query that may change it.
+ * DuckDB does not tell when that changes, so call `reload()` after a query that may change it. It
+ * reloads by itself when DuckDB has started again after its worker failed.
  *
  * @example
  * ```ts
@@ -68,16 +71,32 @@ export function databaseSchema(
   options: DatabaseSchemaOptions = {},
 ): DatabaseSchema {
   if (!options.injector) assertInInjectionContext(databaseSchema);
+  const injector = options.injector ?? inject(Injector);
   const rows = sqlResource<SchemaRow>(SCHEMA_QUERY, {
-    injector: options.injector ?? inject(Injector),
+    injector,
     debugName: 'databaseSchema',
   });
-  const nodes = computed(() =>
-    toSchemaTree(rows.hasValue() ? rows.value() : []),
+  const known = computed(() => (rows.hasValue() ? rows.value() : []));
+  const nodes = computed(() => toSchemaTree(known()));
+
+  const { status } = injector.get(DuckDB);
+  let failed = false;
+  effect(
+    () => {
+      if (status() === 'error') failed = true;
+      if (status() !== 'ready' || !failed) return;
+      failed = false;
+      // The new database has what `init` makes, not what came after it.
+      rows.reload();
+    },
+    { injector },
   );
+
   return {
     nodes,
-    completion: computed(() => toCompletion(nodes())),
+    completion: computed(() =>
+      toCompletion(nodes(), known()[0]?.current_database),
+    ),
     isLoading: rows.isLoading,
     error: rows.error,
     reload: () => void rows.reload(),

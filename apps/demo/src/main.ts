@@ -12,6 +12,7 @@ import { LiveExample } from './app/live-example';
 const EXAMPLES: Record<string, () => Promise<Type<unknown>>> = {
   'csv-viewer': () =>
     import('./app/examples/csv-viewer').then((m) => m.CsvViewer),
+  'ngrx-zod': () => import('./app/examples/ngrx-zod').then((m) => m.NgrxZod),
   notes: () => import('./app/examples/notes').then((m) => m.Notes),
   'order-search': () =>
     import('./app/examples/order-search').then((m) => m.OrderSearch),

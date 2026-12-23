@@ -11,5 +11,5 @@ A write goes through `DuckDB.query()`; then `reload()` reads the table again.
 ## What to notice
 
 - `INSERT` values are bound like any others.
-- The database lives in memory, so the notes are gone after a page reload. See `config.path` in [the API](/api#provide-duckdb) to keep them.
+- The database lives in memory, so the notes are gone after a page reload.
 - To write several statements in one transaction, use a connection of your own: see [Good to know](/guide/good-to-know).
