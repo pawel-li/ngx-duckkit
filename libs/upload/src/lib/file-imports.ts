@@ -122,8 +122,11 @@ export function fileImports(options: FileImportsOptions = {}): FileImports {
 
     // Our own name, never the file's: it goes into the SQL text.
     const path = `ngx-duckkit-upload-${id}${extension}`;
+    const bytes = new Uint8Array(await file.arrayBuffer());
     const db = await duckdb.database();
-    await db.registerFileBuffer(path, new Uint8Array(await file.arrayBuffer()));
+    // Neither this nor dropFile() is waited for: a worker that crashes never answers them, while
+    // the queries reject. It takes what it is sent in order, so the queries find the file.
+    db.registerFileBuffer(path, bytes).catch(() => undefined);
     try {
       const table = await nameFor(file);
       const target = sqlIdentifier(schema, table);
@@ -135,7 +138,7 @@ export function fileImports(options: FileImportsOptions = {}): FileImports {
       );
       return { table, rowCount };
     } finally {
-      await db.dropFile(path).catch(() => undefined);
+      db.dropFile(path).catch(() => undefined);
     }
   }
 
