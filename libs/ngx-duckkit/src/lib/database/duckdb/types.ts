@@ -1,6 +1,6 @@
 import type { AsyncDuckDB, AsyncDuckDBConnection } from '@duckdb/duckdb-wasm';
 import { InstantiateDuckDBOptions } from '../instantiate/types';
-import { BigIntMode, SqlRow } from '../../core/rows/types';
+import { BigIntMode, SqlColumn, SqlRow } from '../../core/rows/types';
 import { SqlQueryInit } from '../../core/sql/types';
 import { TaskQueue } from '../../core/tasks/tasks';
 import { DuckDBTables } from '../tables/types';
@@ -67,10 +67,16 @@ export interface QueryOptions {
   readonly signal?: AbortSignal;
 }
 
+/** @internal The rows of a query with their columns, which are there also without rows. */
+export interface SeparateResult {
+  readonly rows: SqlRow[];
+  readonly columns: readonly SqlColumn[];
+}
+
 /** @internal What `DuckDB.separateConnection()` gives. */
 export interface SeparateConnection {
   /** Runs text without parameters, one at a time. */
-  query(input: SqlQueryInit, options?: QueryOptions): Promise<SqlRow[]>;
+  query(input: SqlQueryInit, options?: QueryOptions): Promise<SeparateResult>;
   /** Closes the connection, which rolls back what is open. */
   close(): void;
 }

@@ -1,10 +1,6 @@
-import {
-  ChangeDetectionStrategy,
-  Component,
-  computed,
-  input,
-} from '@angular/core';
-import { SqlRow } from 'ngx-duckkit';
+import { ChangeDetectionStrategy, Component, input } from '@angular/core';
+import { SqlColumn, SqlRow } from 'ngx-duckkit';
+import { formatValue } from './format';
 
 /** Rows of any shape, as a table. */
 @Component({
@@ -16,12 +12,12 @@ import { SqlRow } from 'ngx-duckkit';
           <th scope="col" class="border-e border-b border-border px-3 py-1.5">
             <span class="sr-only">Row</span>
           </th>
-          @for (column of columns(); track column) {
+          @for (column of columns(); track column.name) {
             <th
               scope="col"
               class="border-e border-b border-border px-3 py-1.5 text-start font-medium"
             >
-              {{ column }}
+              {{ column.name }}
             </th>
           }
         </tr>
@@ -34,34 +30,30 @@ import { SqlRow } from 'ngx-duckkit';
             >
               {{ $index + 1 }}
             </td>
-            @for (column of columns(); track column) {
+            @for (column of columns(); track column.name) {
               <td
                 class="max-w-80 truncate border-e border-b border-border px-3 py-1"
-                [class.text-end]="isNumber(row[column])"
+                [class.text-end]="
+                  column.type === 'number' || column.type === 'bigint'
+                "
               >
-                {{ show(row[column]) }}
+                {{ formatValue(row[column.name], column.type) }}
               </td>
             }
           </tr>
         }
       </tbody>
     </table>
+    @if (rows().length === 0) {
+      <p class="p-4 text-sm text-muted-foreground">No rows.</p>
+    }
   `,
   host: { class: 'block overflow-auto' },
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ResultsTable {
   readonly rows = input.required<readonly SqlRow[]>();
-  protected readonly columns = computed(() =>
-    Object.keys(this.rows()[0] ?? {}),
-  );
-
-  protected isNumber(value: unknown): boolean {
-    return typeof value === 'number';
-  }
-
-  protected show(value: unknown): string {
-    if (value === null || value === undefined) return 'NULL';
-    return typeof value === 'object' ? JSON.stringify(value) : String(value);
-  }
+  /** Those of the rows, which an empty result has too. */
+  readonly columns = input.required<readonly SqlColumn[]>();
+  protected readonly formatValue = formatValue;
 }

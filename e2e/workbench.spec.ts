@@ -116,6 +116,40 @@ test('shows an error only with the query it is about', async ({ page }) => {
   await expect(alert).toContainText('nope');
 });
 
+test('shows dates and times as such, in UTC', async ({ page }) => {
+  await open(page);
+  const editor = sqlEditor(page);
+  await editor.type(
+    `SELECT DATE '1969-07-20' AS d, DATE '12026-01-31' AS far, DATE '0044-03-15 (BC)' AS old, TIMESTAMP '1969-07-20 20:17:40.123' AS ts, TIMESTAMP '2026-01-31 00:00:00' AS midnight, TIMESTAMPTZ '2026-01-31 01:00:00+01' AS tz, TIME '03:04:05.000006' AS t, NULL::DATE AS nothing`,
+  );
+  await editor.runByButton();
+  await expect(status(page)).toHaveText('1 row');
+  await expect(page.getByRole('cell')).toHaveText([
+    '1',
+    '1969-07-20',
+    '12026-01-31',
+    '0044-03-15 (BC)',
+    '1969-07-20 20:17:40.123',
+    '2026-01-31 00:00:00',
+    '2026-01-31 00:00:00+00',
+    '03:04:05.000006',
+    'NULL',
+  ]);
+});
+
+test('shows the columns of an empty result', async ({ page }) => {
+  await open(page);
+  await sqlEditor(page).type('SELECT id, sold_on FROM sales WHERE id < 0');
+  await sqlEditor(page).runByButton();
+  await expect(status(page)).toHaveText('0 rows');
+  await expect(page.getByRole('columnheader')).toHaveText([
+    'Row',
+    'id',
+    'sold_on',
+  ]);
+  await expect(page.getByText('No rows.')).toBeVisible();
+});
+
 test('puts a name in the query on a double click', async ({ page }) => {
   await open(page);
   await sqlEditor(page).type('SELECT * FROM ');

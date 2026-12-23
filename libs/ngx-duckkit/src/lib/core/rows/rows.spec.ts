@@ -3,10 +3,14 @@ import {
   startBlockingDuckDB,
 } from '../../../testing/node-duckdb';
 import { TimeUnit, Type } from 'apache-arrow';
-import { ARROW_TIME_UNIT, ARROW_TYPE_ID } from './constants';
+import {
+  ARROW_PLAIN_TYPE_ID,
+  ARROW_TIME_UNIT,
+  ARROW_TYPE_ID,
+} from './constants';
 import { SqlResultError } from './errors';
-import { tableToRows } from './rows';
-import { SqlRow } from './types';
+import { tableToColumns, tableToRows } from './rows';
+import { SqlColumnType, SqlRow } from './types';
 
 // Runs real DuckDB, so the conversions are checked against the Arrow tables it really returns.
 describe('tableToRows', () => {
@@ -312,6 +316,94 @@ describe('tableToRows', () => {
   });
 });
 
+describe('tableToColumns', () => {
+  let connection: BlockingConnection;
+  beforeAll(async () => {
+    connection = (await startBlockingDuckDB()).connect();
+  });
+
+  /** The type in `'number'` and in `'bigint'` mode, where they differ, and what values are. */
+  const types: [value: string, type: SqlColumnType, bigint?: SqlColumnType][] =
+    [
+      ['1::TINYINT', 'number'],
+      ['1::UINTEGER', 'number'],
+      ['1::BIGINT', 'number', 'bigint'],
+      ['1::UBIGINT', 'number', 'bigint'],
+      ['1::HUGEINT', 'number', 'bigint'],
+      ['1::UHUGEINT', 'number', 'bigint'],
+      ['1.5::FLOAT', 'number'],
+      ['1.5::DOUBLE', 'number'],
+      ['1.5::DECIMAL(9, 2)', 'number'],
+      ['1::DECIMAL(9, 0)', 'number', 'bigint'],
+      [`'x'`, 'string'],
+      ['uuid()', 'string'],
+      [`'a'::ENUM('a', 'b')`, 'string'],
+      ['true', 'boolean'],
+      [`DATE '2024-01-02'`, 'date'],
+      [`TIMESTAMP '2024-01-02 03:04:05'`, 'timestamp'],
+      [`TIMESTAMP_S '2024-01-02 03:04:05'`, 'timestamp'],
+      [`TIMESTAMP_NS '2024-01-02 03:04:05'`, 'timestamp'],
+      [`TIMESTAMPTZ '2024-01-02 03:04:05+00'`, 'timestamptz'],
+      [`TIME '03:04:05'`, 'time'],
+      [`TIME_NS '03:04:05'`, 'time'],
+      [`TIMETZ '03:04:05+00'`, 'time'],
+      ['[1]', 'list'],
+      ['[1, 2]::INTEGER[2]', 'list'],
+      [`{'a': 1}`, 'struct'],
+      [`MAP {'a': 1}`, 'map'],
+      [`'ab'::BLOB`, 'blob'],
+      [`'101'::BIT`, 'blob'],
+      ['1::UNION(n INTEGER, s VARCHAR)', 'other'],
+      ['NULL::INTERVAL', 'other'],
+    ];
+
+  /** What `typeof` gives, or the class. */
+  const KINDS: Partial<Record<SqlColumnType, string>> = {
+    date: 'number',
+    timestamp: 'number',
+    timestamptz: 'number',
+    time: 'number',
+    list: 'Array',
+    struct: 'Object',
+    map: 'Object',
+    blob: 'Uint8Array',
+  };
+
+  it.each(types)('names %s as %s', (value, type, big = type) => {
+    for (const [mode, expected] of [
+      ['number', type],
+      ['bigint', big],
+    ] as const) {
+      const table = connection.query(`SELECT ${value} AS v`);
+      const columns = [{ name: 'v', type: expected }];
+      expect(tableToColumns(table, mode)).toEqual(columns);
+      const empty = connection.query(`SELECT ${value} AS v WHERE false`);
+      expect(tableToColumns(empty, mode)).toEqual(columns);
+
+      // It is what tableToRows() returns.
+      if (expected === 'other') continue;
+      const { v } = tableToRows(table, mode)[0];
+      const kind = typeof v === 'object' ? v?.constructor.name : typeof v;
+      expect(kind).toBe(KINDS[expected] ?? expected);
+    }
+  });
+
+  it('gives numbers for 64-bit integers by default, as tableToRows() does', () => {
+    expect(tableToColumns(connection.query('SELECT 1::BIGINT AS n'))).toEqual([
+      { name: 'n', type: 'number' },
+    ]);
+  });
+
+  it('keeps the order of the columns, also of names like numbers', () => {
+    const table = connection.query(`SELECT 1 AS b, 'x' AS "1", true AS a`);
+    expect(tableToColumns(table).map(({ name }) => name)).toEqual([
+      'b',
+      '1',
+      'a',
+    ]);
+  });
+});
+
 // apache-arrow comes with DuckDB-WASM, so the test can import it while the library does not.
 describe('ARROW_TYPE_ID', () => {
   it('matches the Type enum of apache-arrow', () => {
@@ -326,6 +418,19 @@ describe('ARROW_TYPE_ID', () => {
       UNION: Type.Union,
       FIXED_SIZE_LIST: Type.FixedSizeList,
       MAP: Type.Map,
+    });
+  });
+});
+
+describe('ARROW_PLAIN_TYPE_ID', () => {
+  it('matches the Type enum of apache-arrow', () => {
+    expect(ARROW_PLAIN_TYPE_ID).toEqual({
+      DICTIONARY: Type.Dictionary,
+      INT: Type.Int,
+      FLOAT: Type.Float,
+      BINARY: Type.Binary,
+      UTF8: Type.Utf8,
+      BOOL: Type.Bool,
     });
   });
 });

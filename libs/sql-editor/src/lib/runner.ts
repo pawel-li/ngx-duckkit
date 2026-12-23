@@ -12,6 +12,7 @@ import {
 } from '@angular/core';
 import {
   DuckDB,
+  SqlColumn,
   SqlQuery,
   SqlQueryError,
   SqlRow,
@@ -44,6 +45,11 @@ export interface SqlRunner {
    * members as a `sqlResource()`.
    */
   readonly rows: ResourceRef<SqlRow[] | undefined>;
+  /**
+   * The columns of `rows`, also when the result is empty. None while there is no result, and for
+   * rows of your own that you `set()`.
+   */
+  readonly columns: Signal<readonly SqlColumn[]>;
   /** Why it failed, with the place in the editor's text where DuckDB gives one. */
   readonly error: Signal<SqlEditorError | undefined>;
   /** Whether the result was cut at the limit, or happens to be exactly that long. */
@@ -56,6 +62,13 @@ export interface SqlRunner {
 interface Step {
   readonly statement: SqlStatement;
   readonly query: SqlQuery;
+  readonly limited: boolean;
+}
+
+/** What belongs to the rows of a result. */
+interface Details {
+  readonly columns: readonly SqlColumn[];
+  /** Whether there were more rows after them. */
   readonly limited: boolean;
 }
 
@@ -125,8 +138,8 @@ export function sqlRunner(options: SqlRunnerOptions = {}): SqlRunner {
     };
   });
 
-  /** The rows that had more after them. */
-  const cut = new WeakSet<readonly SqlRow[]>();
+  /** Kept by the rows, so that they always belong to those that `rows` holds. */
+  const details = new WeakMap<readonly SqlRow[], Details>();
 
   /** The run before, which a new one waits for. */
   let last: Promise<unknown> = Promise.resolve();
@@ -142,12 +155,12 @@ export function sqlRunner(options: SqlRunnerOptions = {}): SqlRunner {
   ): Promise<SqlRow[]> => {
     const result = last.then(async () => {
       signal?.throwIfAborted();
-      const all = await execute(connection, steps, signal);
-      if (!steps.at(-1)?.limited || max === undefined || all.length <= max)
-        return all;
-      const first = all.slice(0, max);
-      cut.add(first);
-      return first;
+      const { rows: all, columns } = await execute(connection, steps, signal);
+      const limited =
+        !!steps.at(-1)?.limited && max !== undefined && all.length > max;
+      const rows = limited ? all.slice(0, max) : all;
+      details.set(rows, { columns, limited });
+      return rows;
     });
     last = result.catch(() => undefined);
     return result;
@@ -196,10 +209,15 @@ export function sqlRunner(options: SqlRunnerOptions = {}): SqlRunner {
     };
   });
 
-  const limited = computed(() => rows.hasValue() && cut.has(rows.value()));
+  const shown = computed(() =>
+    rows.hasValue() ? details.get(rows.value()) : undefined,
+  );
+  const columns = computed(() => shown()?.columns ?? NO_COLUMNS);
+  const limited = computed(() => shown()?.limited ?? false);
 
   return {
     rows,
+    columns,
     error,
     limited,
     run(input) {
@@ -219,15 +237,18 @@ export function sqlRunner(options: SqlRunnerOptions = {}): SqlRunner {
   };
 }
 
-type SeparateConnection = ReturnType<DuckDB['separateConnection']>;
+const NO_COLUMNS: readonly SqlColumn[] = [];
 
-/** Runs the statements up to the first that fails, and gives the rows of the last one. */
+type SeparateConnection = ReturnType<DuckDB['separateConnection']>;
+type Result = Awaited<ReturnType<SeparateConnection['query']>>;
+
+/** Runs the statements up to the first that fails, and gives the result of the last one. */
 async function execute(
   connection: SeparateConnection,
   steps: readonly Step[],
   signal: AbortSignal | undefined,
-): Promise<SqlRow[]> {
-  let result: SqlRow[] = [];
+): Promise<Result> {
+  let result: Result = { rows: [], columns: NO_COLUMNS };
   let began = false;
   let open = false;
   try {

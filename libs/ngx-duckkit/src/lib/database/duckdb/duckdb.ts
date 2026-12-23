@@ -16,7 +16,7 @@ import { instantiateDuckDB } from '../instantiate/instantiate';
 import { DUCKKIT_ERROR_CODE } from '../../core/errors/constants';
 import { DuckkitError, messageOf } from '../../core/errors/errors';
 import { SqlResultError } from '../../core/rows/errors';
-import { tableToRows } from '../../core/rows/rows';
+import { tableToColumns, tableToRows } from '../../core/rows/rows';
 import { ArrowTable, SqlRow } from '../../core/rows/types';
 import { sqlIdentifier, toSqlQuery } from '../../core/sql/sql';
 import { SqlParam, SqlQuery, SqlQueryInit } from '../../core/sql/types';
@@ -197,7 +197,11 @@ export class DuckDB {
             throw new SqlQueryError(query, cause);
           });
         }, signals);
-        return this.#toRows(batches, query);
+        return {
+          rows: this.#toRows(batches, query),
+          // Each batch has the same ones.
+          columns: tableToColumns(batches[0], this.#options.bigint),
+        };
       },
       close: () => {
         destroyed.removeEventListener('abort', close);
@@ -413,7 +417,7 @@ async function stream(
   const reader = await connection.send(text);
   const batches: ArrowTable[] = [];
   for await (const batch of reader) batches.push(batch);
-  // The column names are checked also when there are no rows.
+  // The columns are known, and their names checked, also when there are no rows.
   return batches.length > 0
     ? batches
     : [{ numRows: 0, schema: reader.schema, getChildAt: () => null }];
