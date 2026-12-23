@@ -195,6 +195,27 @@ describe('SchemaTree', () => {
     expect(names()).toEqual(['memory', 'main', 'orders', 'users']);
   });
 
+  it('keeps the way to a match open, and leaves what someone opened as it was', async () => {
+    const filter = fixture.nativeElement.querySelector('input');
+    const type = async (value: string) => {
+      filter.value = value;
+      filter.dispatchEvent(new Event('input'));
+      await fixture.whenStable();
+    };
+    await type('amount');
+    item('main').click();
+    await fixture.whenStable();
+    expect(names()).toEqual(['memory', 'main', 'orders', 'amount']);
+
+    // It cannot close, so the key goes on to the parent.
+    item('orders').focus();
+    await press('ArrowLeft');
+    expect(nameOf(document.activeElement)).toBe('main');
+
+    await type('');
+    expect(names()).toEqual(['memory', 'main', 'orders', 'users']);
+  });
+
   it('shows its content when there are no tables', async () => {
     expect(fixture.nativeElement.textContent).not.toContain('Drop a file');
     host.nodes.set([]);
