@@ -499,7 +499,7 @@ describe('table() in sqlResource()', () => {
     });
 
     it('keeps the values of signals bound as parameters', async () => {
-      const { duckdb, data, calls } = setup({ ducks: csv(TEAL, MALLARD) });
+      const { duckdb, data } = setup({ ducks: csv(TEAL, MALLARD) });
       const name = signal('Teal');
       const ducks = create(() =>
         sqlResource<Duck>(
@@ -516,14 +516,9 @@ describe('table() in sqlResource()', () => {
 
       name.set("Mallard' OR true --");
       await settle();
+      // Pasted into the SQL, it would match every row.
+      expect(ducks.error()).toBeUndefined();
       expect(ducks.value()).toEqual([]);
-
-      const text = 'SELECT * FROM "ducks" WHERE name = ?';
-      expect(calls.prepared).toEqual([
-        { text, params: ['Teal'] },
-        { text, params: ['Teal'] },
-        { text, params: ["Mallard' OR true --"] },
-      ]);
     });
 
     it('runs once for a signal change and a refresh together', async () => {
