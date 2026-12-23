@@ -76,6 +76,38 @@ describe('DuckDB', () => {
     expect(rows()).toBe(first);
   });
 
+  it('gives each of many queries its own answer, also when others fail or are aborted', async () => {
+    const { duckdb, calls } = setup();
+    const wrong: unknown[] = [];
+    const queries = Array.from({ length: 300 }, async (_, i) => {
+      const abort = new AbortController();
+      const { signal } = abort;
+      const fails = i % 7 === 0;
+      const answer = fails
+        ? duckdb.query(sql`SELECT ${i} AS i FROM missing`, { signal })
+        : duckdb.query(sql`SELECT ${i} AS i`, { signal });
+      // Some before their turn, some while they run, and some when they are done.
+      const aborts = i % 3 === 0;
+      if (aborts) setTimeout(() => abort.abort('stopped'), i % 40);
+
+      const result = await answer.catch((error: unknown) => error);
+      const right =
+        (aborts && result === 'stopped') ||
+        (fails
+          ? result instanceof SqlQueryError && result.query.params[0] === i
+          : Array.isArray(result) && result[0].i === i);
+      if (!right) wrong.push([i, result]);
+    });
+    await Promise.all(queries);
+
+    expect(wrong).toEqual([]);
+    // Nothing is left behind that holds up the next query.
+    await expect(duckdb.query(sql`SELECT ${1} AS i`)).resolves.toEqual([
+      { i: 1 },
+    ]);
+    expect(calls.closedStatements).toBe(calls.prepared.length);
+  });
+
   it('runs init once, before the first query, in an injection context', async () => {
     const TABLE = new InjectionToken<string>('TABLE', {
       factory: () => 'ducks_init',
