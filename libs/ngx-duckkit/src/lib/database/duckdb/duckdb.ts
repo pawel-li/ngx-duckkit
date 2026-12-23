@@ -22,6 +22,7 @@ import { sqlIdentifier, toSqlQuery } from '../../core/sql/sql';
 import { SqlParam, SqlQuery, SqlQueryInit } from '../../core/sql/types';
 import { TaskQueue, abortable, throwIfAborted } from '../../core/tasks/tasks';
 import { AbortSignals } from '../../core/tasks/types';
+import { loadTables } from '../tables/tables';
 import { DUCKDB_OPTIONS, ENUM, PLAIN_SET, READ, WRITE } from './constants';
 import { SqlQueryError } from './errors';
 import {
@@ -45,8 +46,7 @@ import {
  * bootstrapApplication(App, {
  *   providers: [
  *     provideDuckDB({
- *       init: ({ connection }) =>
- *         connection.query(`CREATE TABLE trips AS FROM 'https://example.com/trips.parquet'`),
+ *       tables: { trips: 'https://example.com/trips.parquet' },
  *     }),
  *   ],
  * });
@@ -66,7 +66,7 @@ export function provideDuckDB(
  *
  * DuckDB starts lazily, on the first query. All queries share one connection and run one at a
  * time. When the worker fails, the queries waiting for it reject and the next one starts DuckDB
- * again, `init` included.
+ * again, `tables` and `init` included.
  */
 @Injectable({
   providedIn: 'root',
@@ -83,7 +83,7 @@ export class DuckDB {
   readonly #destroyed = new AbortController();
   #started: Promise<DuckDBSession> | undefined;
 
-  /** `idle` until the first query, `loading` while DuckDB downloads and `init` runs, then `ready` or `error`. A worker that fails later gives `error` too. */
+  /** `idle` until the first query, `loading` while DuckDB downloads, `tables` load and `init` runs, then `ready` or `error`. A worker that fails later gives `error` too. */
   readonly status = this.#status.asReadonly();
   /**
    * While `status` is `error`, why: a `DuckDBStartError` when starting failed, or a
@@ -271,7 +271,8 @@ export class DuckDB {
       connecting = db.connect();
       const connection = await abortable(connecting, signals);
       const context: DuckDBInitContext = { db, connection };
-      const init = this.#options.init;
+      const { tables, init } = this.#options;
+      if (tables) await loadTables(tables, context, this.#injector, signals);
       if (init) {
         const done = runInInjectionContext(this.#injector, () => init(context));
         await abortable(Promise.resolve(done), signals);

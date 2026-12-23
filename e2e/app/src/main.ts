@@ -1,10 +1,14 @@
 import { bootstrapApplication } from '@angular/platform-browser';
 import { Components, componentsConfig } from './components';
 import { Core, coreConfig } from './core';
+import { Tables, tablesConfig } from './tables';
 
-// Two pages: `/` for ngx-duckkit itself, `/?components` for the component packages.
+// Three pages: `/` for ngx-duckkit itself, `/?tables` for the tables that provideDuckDB() loads,
+// and `/?components` for the component packages.
 const started = location.search.includes('components')
   ? bootstrapApplication(Components, componentsConfig)
-  : bootstrapApplication(Core, coreConfig);
+  : location.search.includes('tables')
+    ? bootstrapApplication(Tables, tablesConfig)
+    : bootstrapApplication(Core, coreConfig);
 
 started.catch((error: unknown) => console.error(error));

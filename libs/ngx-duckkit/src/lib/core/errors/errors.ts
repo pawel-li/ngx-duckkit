@@ -48,7 +48,8 @@ export function isDuckkitError(value: unknown): value is DuckkitError {
   );
 }
 
-/** The message of a thrown value, which need not be an `Error`. */
+/** The message of a thrown value, which need not be an `Error`: Angular's `HttpErrorResponse` is not. */
 export function messageOf(thrown: unknown): string {
-  return thrown instanceof Error ? thrown.message : String(thrown);
+  const message = (thrown as { message?: unknown } | null | undefined)?.message;
+  return typeof message === 'string' ? message : String(thrown);
 }

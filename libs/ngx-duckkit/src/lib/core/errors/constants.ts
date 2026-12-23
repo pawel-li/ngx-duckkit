@@ -15,7 +15,7 @@ export const DUCKKIT_ERROR_CODE = {
   NOT_IN_BROWSER: 'not-in-browser',
   /** `DuckDBStartError`: the selected DuckDB bundle has no worker script. */
   BAD_BUNDLE: 'bad-bundle',
-  /** `DuckDBStartError`: the worker, the `.wasm` download, opening the database or `init` failed; `cause` is the original error. */
+  /** `DuckDBStartError`: the worker, the `.wasm` download, opening the database, one of `tables` or `init` failed; `cause` is the original error. */
   START_FAILED: 'start-failed',
   /** `DuckkitError`: the worker DuckDB runs in failed after it had started. The next query starts a new one. */
   WORKER_FAILED: 'worker-failed',

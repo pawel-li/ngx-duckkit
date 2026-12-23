@@ -26,8 +26,8 @@ import { provideDuckDB } from 'ngx-duckkit';
 export const appConfig: ApplicationConfig = {
   providers: [
     provideDuckDB({
-      // Runs once, before the first query.
-      init: ({ connection }) => connection.query(`CREATE TABLE orders AS FROM 'https://example.com/orders.parquet'`),
+      // Loaded once, before the first query.
+      tables: { orders: 'https://example.com/orders.parquet' },
     }),
   ],
 };
