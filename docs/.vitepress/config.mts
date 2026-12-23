@@ -40,6 +40,7 @@ export default defineConfig({
           { text: 'Validating rows', link: '/guide/validation' },
           { text: 'Results and types', link: '/guide/results' },
           { text: 'Errors', link: '/guide/errors' },
+          { text: 'Testing', link: '/guide/testing' },
           { text: 'Good to know', link: '/guide/good-to-know' },
         ],
       },

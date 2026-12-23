@@ -1,7 +1,7 @@
 {
   "name": "ngx-duckkit",
   "$schema": "../../node_modules/nx/schemas/project-schema.json",
-  "sourceRoot": "libs/ngx-duckkit/src",
+  "sourceRoot": "libs/ngx-duckkit",
   "prefix": "lib",
   "projectType": "library",
   "release": {

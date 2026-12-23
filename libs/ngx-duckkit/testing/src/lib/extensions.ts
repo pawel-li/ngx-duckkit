@@ -1,0 +1,107 @@
+import { nodeBuiltin, nodeProcess } from './node';
+
+/** Fetches the URL it is given and writes the body to its output. */
+const DOWNLOAD = `fetch(process.argv[1]).then(async (response) => {
+  if (!response.ok) throw new Error('HTTP ' + response.status);
+  process.stdout.write(new Uint8Array(await response.arrayBuffer()));
+}).catch((error) => {
+  process.stderr.write(String(error.cause?.message || error.message));
+  process.exitCode = 1;
+});`;
+
+const DOWNLOAD_TIMEOUT = 30_000;
+
+/** Why the last task could not load an extension. */
+let failure: string | undefined;
+
+/**
+ * Runs `task` with an `XMLHttpRequest` that DuckDB can load its extensions with, such as the
+ * Parquet and JSON readers. DuckDB asks for them in the middle of a query, so it needs an answer
+ * at once: jsdom's `XMLHttpRequest` refuses that, and without one DuckDB's own download never
+ * returns when there is no network. Only `task` sees it, as nothing else runs until it ends.
+ */
+export function withExtensions<T>(task: () => T): T {
+  failure = undefined;
+  const original = Object.getOwnPropertyDescriptor(
+    globalThis,
+    'XMLHttpRequest',
+  );
+  Object.defineProperty(globalThis, 'XMLHttpRequest', {
+    value: ExtensionRequest,
+    configurable: true,
+    writable: true,
+  });
+  try {
+    return task();
+  } catch (error) {
+    // DuckDB's own error only says that the extension is not available.
+    throw failure ? new Error(failure, { cause: error }) : error;
+  } finally {
+    if (original) Object.defineProperty(globalThis, 'XMLHttpRequest', original);
+    else Reflect.deleteProperty(globalThis, 'XMLHttpRequest');
+  }
+}
+
+/** The part of `XMLHttpRequest` that DuckDB-WASM calls to load an extension. */
+class ExtensionRequest {
+  /** Stays 0 when loading fails. Throwing instead would leave DuckDB in the middle of its call. */
+  status = 0;
+  response: ArrayBuffer | undefined;
+  #url = '';
+
+  open(_method: string, url: string): void {
+    this.#url = url;
+  }
+
+  send(): void {
+    try {
+      const { buffer, byteOffset, byteLength } = readExtension(this.#url);
+      this.response = buffer.slice(byteOffset, byteOffset + byteLength);
+      this.status = 200;
+    } catch (error) {
+      failure = `[ngx-duckkit] DuckDB could not load ${this.#url}: ${(error as Error).message}`;
+    }
+  }
+}
+
+/** Reads an extension from the folder where DuckDB-WASM keeps them in Node, and downloads it first if it is not there. */
+function readExtension(url: string): Uint8Array<ArrayBuffer> {
+  const fs = nodeBuiltin('fs');
+  const { join } = nodeBuiltin('path');
+  // https://extensions.duckdb.org/<version>/<platform>/<name>.duckdb_extension.wasm
+  const [host, version, platform, name] = url.split('/').slice(-4);
+  if (!name?.endsWith('.duckdb_extension.wasm'))
+    throw new Error('Node cannot read a URL');
+
+  const folder = join(
+    nodeBuiltin('os').homedir(),
+    '.duckdb/extensions',
+    host,
+    version,
+    platform,
+  );
+  const file = join(folder, name);
+  if (fs.existsSync(file)) return fs.readFileSync(file);
+
+  const content = download(url);
+  fs.mkdirSync(folder, { recursive: true });
+  // Renamed once complete, as spec files that run at the same time read it too.
+  const partial = `${file}.${nodeProcess().pid}.${Math.random()}`;
+  fs.writeFileSync(partial, content);
+  fs.renameSync(partial, file);
+  return content;
+}
+
+function download(url: string): Uint8Array<ArrayBuffer> {
+  const { env, execPath } = nodeProcess();
+  const { status, stdout, stderr, error } = nodeBuiltin(
+    'child_process',
+  ).spawnSync(execPath, ['-e', DOWNLOAD, url], {
+    // The test runner's own Node options are not meant for this process.
+    env: { ...env, ['NODE_OPTIONS']: '' },
+    maxBuffer: 256 * 1024 * 1024,
+    timeout: DOWNLOAD_TIMEOUT,
+  });
+  if (status === 0) return stdout;
+  throw error ?? new Error(new TextDecoder().decode(stderr));
+}
