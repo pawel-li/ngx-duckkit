@@ -20,6 +20,7 @@ import { SqlEditor } from './app/ui/sql-editor';
       [running]="runner.rows.isLoading()"
       (run)="runner.run($event)"
     />
+    <button type="button" (click)="runner.cancel()">Cancel</button>
     <pre data-testid="rows">{{ rows() }}</pre>
     <p data-testid="limited">{{ runner.limited() }}</p>
   `,

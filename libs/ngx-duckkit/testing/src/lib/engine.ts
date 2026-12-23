@@ -5,7 +5,7 @@ import type { BlockingDuckDB, DuckDBNodeModule, NodeRequire } from './types';
 const NODE_BUILD = '@duckdb/duckdb-wasm/dist/duckdb-node-blocking.cjs';
 
 /** `require` from where `@duckdb/duckdb-wasm` is installed, and the folder of its `.wasm` files. */
-function locateDuckDB(): { require: NodeRequire; dist: string } {
+export function locateDuckDB(): { require: NodeRequire; dist: string } {
   // Next to this package, which also finds a peer dependency that pnpm keeps out of the app's
   // node_modules. A bundler may have moved this code, so then from where the tests run.
   const { createRequire } = nodeBuiltin('module');
