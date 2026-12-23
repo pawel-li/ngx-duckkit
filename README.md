@@ -108,7 +108,8 @@ src/
       tasks/             aborts and queues promises
       errors/            the base error class and every error code
       schema/            checks rows with a Standard Schema, a parse method or a function
-  testing/               test helpers: DuckDB in Node, stand-in schemas (not published)
+  testing/               helpers for this repository's specs: spies, stand-in schemas (not published)
+testing/src/             `ngx-duckkit/testing`: DuckDB in Node, for the tests of apps
 ```
 
 A layer imports only from the layers below it: `resource` → `database` → `core`. A query runs through them in that order: `sqlResource()` hands its query function the `sql` tag to build it with, `DuckDB` runs it in the worker, `rows` turns the result into plain objects, and `schema` checks them when a parser is given.
@@ -176,10 +177,11 @@ What is in `apps/demo/src/app`:
 | `demo/load-time.ts`      | Times the queries and DuckDB's start, for the figures on the page            |
 | `live-example.ts`        | Shows one component, with a notice while DuckDB starts                       |
 | `examples/*`             | The components on the docs' example pages                                    |
+| `testing/*`              | The code and the tests on the docs' Testing page                             |
 
 #### Tests
 
-The unit tests run real SQL. `libs/ngx-duckkit/src/testing/node-duckdb.ts` starts DuckDB-WASM's Node build, which needs no Web Worker, and wraps it in the async API the library uses, so the specs need no browser.
+The unit tests run real SQL. `libs/ngx-duckkit/testing` starts DuckDB-WASM's Node build, which needs no Web Worker, and wraps it in the async API the library uses, so the specs need no browser. It is published as `ngx-duckkit/testing`; this repository's specs add spies to it, in `libs/ngx-duckkit/src/testing/node-duckdb.ts`.
 
 ```bash
 # Every project's unit tests (Vitest)

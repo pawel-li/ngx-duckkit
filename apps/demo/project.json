@@ -36,6 +36,13 @@
           "sourceMap": true
         }
       }
+    },
+    "test": {
+      "executor": "@nx/angular:unit-test",
+      "options": {
+        "watch": false,
+        "runnerConfig": "apps/demo/vitest.config.mts"
+      }
     }
   }
 }

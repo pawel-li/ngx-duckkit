@@ -99,6 +99,7 @@ const eslintConfig = [
             '{projectRoot}/eslint.config.{js,cjs,mjs,ts,cts,mts}',
             '{projectRoot}/src/**/*.spec.ts',
             '{projectRoot}/src/testing/**',
+            '{projectRoot}/testing/**/*.spec.ts',
           ],
         },
       ],
