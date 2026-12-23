@@ -1,5 +1,5 @@
 ---
-description: Everything ngx-duckkit exports.
+description: Everything that ngx-duckkit exports.
 ---
 
 # API
@@ -7,66 +7,100 @@ description: Everything ngx-duckkit exports.
 ## sqlResource() {#sql-resource}
 
 ```ts
-sqlResource<T>(query, options?)
-sqlResource(query, parser, options?)
+sqlResource<Row>(query, options?)
+sqlResource(query, schema, options?)
 ```
 
-A resource holding the rows of a query, as plain objects.
+A resource with the rows of a query. See [Writing queries](/guide/queries).
 
-- `query`: a function that returns a query. It runs again when a signal it reads changes, and gets `sql`, the [tag](/guide/queries#the-sql-tag), and `chain()`, which [waits for another resource](/guide/queries#using-the-result-of-another-resource). Return `undefined` to stay `idle`. A query that never changes can be passed as it is.
-- `parser`: a Standard Schema such as Zod's, an object with `parse(row)`, or a function. It gives the rows their type: see [Validating rows](/guide/validation).
-- `options.defaultValue`: the value while idle or loading. `undefined` by default.
-- `options.keepPrevious`: `true` holds the last rows in `value()` while a new query runs, instead of `defaultValue`. `false` by default. See [Keeping the last rows](/guide/queries#keep-previous).
-- `options.equal`, `options.injector`, `options.debugName`: as for Angular's `resource()`.
+- **`query`** is a function that returns SQL. It runs again when a signal in it changes. It gets `sql`, the [tag](/guide/queries#the-sql-tag), and `chain()`, which [waits for another resource](/guide/queries#using-the-result-of-another-resource). Return `undefined` to run nothing. SQL that never changes needs no function: ``sqlResource(sql`FROM orders`)``.
+- **`schema`** checks the rows and gives them their type. It is a schema from Zod or a similar library, an object with `parse(row)`, or a function. See [Validating rows](/guide/validation).
 
-A plain string does not compile, as values may be pasted into it. For SQL that you trust as a whole, such as text from an SQL editor, use `toSqlQuery(text)`.
+| Option                  | What it does                                                                                                                              |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `defaultValue`          | What `value()` is while the resource is idle or loading. `undefined` if you leave it out                                                  |
+| `keepPrevious`          | `true` keeps the last rows while a new query runs. `false` if you leave it out. See [Keeping the last rows](/guide/queries#keep-previous) |
+| `equal`                 | Compares two results. When they are equal, nothing on the page changes                                                                    |
+| `injector`, `debugName` | The same as for Angular's `resource()`                                                                                                    |
+
+A plain string does not compile, because someone may have put values into it. For a text that you trust as a whole, use [`toSqlQuery()`](#sql).
 
 ## provideDuckDB() {#provide-duckdb}
 
-Creates a database for the application, or for one route and its children. It starts on the first query, and shuts down with its injector. Without it, `DuckDB` and `sqlResource()` throw.
+Adds a database to your app, or to one route and its children. It starts with the first query, and stops when the app or the route is gone. All options can be left out.
 
-| Option        | Purpose                                                                                                                                                                                         |
-| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tables`      | `{ name: source }`: tables to load before the first query. A source is the URL of a file, `fromHttp()`, or a function that returns `{ data, format }`. See [Loading data](/guide/loading-data). |
-| `init`        | `({ db, connection }) => …`: runs once, after `tables` have loaded and before the first query. See [With your own SQL](/guide/loading-data#with-your-own-sql).                                  |
-| `bundles`     | Where DuckDB's files come from. Defaults to jsDelivr: see [Serving DuckDB yourself](/guide/self-hosting).                                                                                       |
-| `storage`     | `opfs('app.db')` keeps the database after a reload: see [Keeping data](/guide/persistence).                                                                                                     |
-| `config`      | Passed to DuckDB-WASM's `open()`.                                                                                                                                                               |
-| `logger`      | A DuckDB-WASM logger. Defaults to none.                                                                                                                                                         |
-| `bigint`      | How 64-bit integers arrive: `'number'` (default) or `'bigint'`. See [Results](/guide/results).                                                                                                  |
-| `instantiate` | Starts the database your way, or gives one you have. It stays yours to shut down.                                                                                                               |
+| Option        | What it does                                                                                                                                                               |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tables`      | The tables to load, as `{ name: source }`. A source is a URL, `fromHttp()`, or a function that returns `{ data, format }`. See [Loading data](/guide/loading-data)         |
+| `init`        | `({ db, connection }) => …` runs once, after the `tables` and before the first query. See [With your own SQL](/guide/loading-data#with-your-own-sql)                       |
+| `storage`     | `opfs('app.db')` keeps the database after a reload. See [Keeping data](/guide/persistence)                                                                                 |
+| `bigint`      | How large integers arrive: `'number'`, or `'bigint'` for exact ones. `'number'` if you leave it out. See [Results](/guide/results)                                         |
+| `bundles`     | Where the files of DuckDB are. jsDelivr if you leave it out. See [Serving DuckDB yourself](/guide/self-hosting)                                                            |
+| `config`      | Goes to `open()` of DuckDB-WASM                                                                                                                                            |
+| `logger`      | A logger of DuckDB-WASM. If you leave it out, nothing is logged                                                                                                            |
+| `instantiate` | A function that returns a DuckDB-WASM database, for example one that you already have. It stays yours to stop. `bundles`, `config`, `storage` and `logger` then do nothing |
 
 ## DuckDB {#duckdb}
 
-Inject it for writes, one-off queries and the DuckDB-WASM API.
+Inject it to write, to run a query once, or to use the DuckDB-WASM API.
 
-| Member                        | What it gives                                                                                                                                                                |
-| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `query<T>(query, { signal })` | A promise of the rows. Rejects with one of the [errors](/guide/errors), or the signal's reason. DuckDB [still ends](/guide/good-to-know#one-connection) a query that it runs |
-| `status()`                    | `'idle'`, `'loading'`, `'ready'` or `'error'`                                                                                                                                |
-| `error()`                     | Why the status is `'error'`. The next query tries again                                                                                                                      |
-| `database()`                  | DuckDB-WASM's `AsyncDuckDB`, to register files or insert Arrow tables                                                                                                        |
-| `connection()`                | The connection `query()` runs on: see [Good to know](/guide/good-to-know#connection-is-shared)                                                                               |
+| Member                     | What it gives                                                                                                                                                                    |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `query<Row>(sql, options)` | A promise of the rows. It fails with one of the [errors](/guide/errors). With `{ signal }` you can stop waiting for it, but DuckDB [goes on](/guide/good-to-know#one-connection) |
+| `status()`                 | `'idle'`, `'loading'`, `'ready'` or `'error'`                                                                                                                                    |
+| `error()`                  | Why the status is `'error'`. The next query tries again                                                                                                                          |
+| `database()`               | A promise of DuckDB-WASM's `AsyncDuckDB`, to register files or insert Arrow tables                                                                                               |
+| `connection()`             | A promise of the connection that all queries share. See [Good to know](/guide/good-to-know#connection-is-shared)                                                                 |
 
-## Other exports
+`database()` also starts DuckDB, so call it early to have it ready for the first query.
 
-| Export                                                         | Purpose                                                                                                            |
-| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `fromHttp(url, { format })`                                    | Loads a table through `HttpClient`, for [`tables`](/guide/loading-data#from-your-own-api)                          |
-| `sql`                                                          | Builds a query with bound values: see [Writing queries](/guide/queries#the-sql-tag)                                |
-| `toSqlQuery()`                                                 | Turns SQL text you trust, or a `{ text, params }` object, into a query. `undefined` passes through                 |
-| `sqlIdentifier()`                                              | Quotes a table or column name known only at run time: ``sql`SELECT * FROM ${sqlIdentifier(table)}` ``              |
-| `isSqlQuery()`                                                 | Whether a value is a query built by `sql` or `toSqlQuery()`                                                        |
-| `parseRows()`                                                  | Checks rows from `DuckDB.query()` the way `sqlResource()` does. Returns a promise when the schema has async checks |
-| `tableToRows()`                                                | Turns any Arrow table from DuckDB-WASM into plain rows                                                             |
-| `tableToColumns()`                                             | The columns of such a table, as `{ name, type }`, also without rows: see [Results](/guide/results#columns)         |
-| `opfs()`                                                       | Keeps the database in the browser's private storage: see [Keeping data](/guide/persistence)                        |
-| `selfHostedBundles()`                                          | Points DuckDB at files on your own origin: see [Serving DuckDB yourself](/guide/self-hosting)                      |
-| `instantiateDuckDB()`                                          | Starts DuckDB-WASM without the `DuckDB` service                                                                    |
-| `isDuckkitError()`, `DUCKKIT_ERROR_CODE` and the error classes | See [Errors](/guide/errors)                                                                                        |
+## SQL {#sql}
+
+| Export                 | What it does                                                                                                 |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `` sql`…` ``           | Makes a query whose values are safe. See [Writing queries](/guide/queries#the-sql-tag)                       |
+| `sqlIdentifier(…name)` | Puts a table or column name in quotes. See [Names](/guide/queries#names-of-tables-and-columns)               |
+| `toSqlQuery(text)`     | Makes a query from text that you trust as a whole, or from `{ text, params }`. `undefined` stays `undefined` |
+| `isSqlQuery(value)`    | Whether a value is a query from `sql` or `toSqlQuery()`                                                      |
+
+## Loading and starting
+
+| Export                       | What it does                                                                                              |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `fromHttp(url, { format })`  | Loads a table with Angular's `HttpClient`. See [From your own API](/guide/loading-data#from-your-own-api) |
+| `opfs(name)`                 | Keeps the database in the browser. See [Keeping data](/guide/persistence)                                 |
+| `selfHostedBundles(folder)`  | Takes the files of DuckDB from your own site. See [Serving DuckDB yourself](/guide/self-hosting)          |
+| `instantiateDuckDB(options)` | Starts DuckDB-WASM without Angular. Takes `bundles`, `config`, `storage` and `logger`                     |
+
+## Rows {#other-exports}
+
+| Export                           | What it does                                                                                                 |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `parseRows(rows, schema)`        | Checks rows from `DuckDB.query()`, as `sqlResource()` does. Gives a promise when the schema has async checks |
+| `tableToRows(table, bigint?)`    | Makes plain rows from an Arrow table of DuckDB-WASM                                                          |
+| `tableToColumns(table, bigint?)` | The names and types of its columns. See [Results](/guide/results#columns)                                    |
+
+## Errors
+
+`DuckkitError`, `DuckDBStartError`, `SqlQueryError`, `SqlResultError`, `SqlRowValidationError`, `isDuckkitError()` and `DUCKKIT_ERROR_CODE`. See [Errors](/guide/errors).
 
 ## ngx-duckkit/testing {#testing}
 
-| Export                           | Purpose                                                                                                                                                |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `provideDuckDBTesting(options?)` | Runs a real DuckDB in Node, with a new database for each test. Takes `tables`, `init` and `bigint` of `provideDuckDB()`. See [Testing](/guide/testing) |
+`provideDuckDBTesting(options?)` runs a real DuckDB in Node, with a new database for each test. It takes `tables`, `init` and `bigint`. See [Testing](/guide/testing).
+
+## Types
+
+::: details Every type, for code that needs to name one
+
+| For             | Types                                                                                                                                     |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `sqlResource()` | `SqlResourceQuery`, `SqlResourceContext`, `SqlResourceOptions`                                                                            |
+| SQL             | `SqlTag`, `SqlQuery`, `SqlQueryInit`, `SqlInput`, `SqlParam`, `SqlValue`                                                                  |
+| Rows            | `SqlRow`, `SqlColumn`, `SqlColumnType`, `BigIntMode`, `ArrowTable`                                                                        |
+| Schemas         | `SqlRowParser`, `SqlRowSchema`, `StandardSchemaV1`, `StandardSchemaV1Issue`                                                               |
+| Database        | `DuckDBOptions`, `DuckDBInitContext`, `DuckDBStatus`, `QueryOptions`, `InstantiateDuckDBOptions`, `DuckDBStorage`                         |
+| Tables          | `DuckDBTables`, `DuckDBTableSource`, `DuckDBTableLoader`, `DuckDBTableContext`, `DuckDBTableFile`, `DuckDBTableFormat`, `FromHttpOptions` |
+| Errors          | `DuckkitErrorCode`, `DuckDBStartErrorCode`, `SqlResultErrorCode`                                                                          |
+| Testing         | `DuckDBTestingOptions`                                                                                                                    |
+
+:::

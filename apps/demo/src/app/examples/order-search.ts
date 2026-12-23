@@ -1,12 +1,11 @@
 import { CurrencyPipe, DatePipe } from '@angular/common';
 import {
-  ChangeDetectionStrategy,
   Component,
-  computed,
   debounced,
   linkedSignal,
   signal,
 } from '@angular/core';
+import { FormsModule } from '@angular/forms';
 import { sqlResource } from 'ngx-duckkit';
 
 interface Order {
@@ -16,73 +15,74 @@ interface Order {
   amount: number;
 }
 
-const PAGE_SIZE = 5;
-
 @Component({
   selector: 'app-order-search',
-  imports: [CurrencyPipe, DatePipe],
+  imports: [CurrencyPipe, DatePipe, FormsModule],
   template: `
     <input
       type="search"
-      placeholder="Search products"
+      placeholder="Search products, for example boots"
       aria-label="Search products"
-      #box
-      (input)="search.set(box.value)"
+      [(ngModel)]="search"
     />
 
-    <ol [start]="page() * pageSize + 1">
-      @for (order of rows(); track order.id) {
+    <ul>
+      @for (order of orders.value(); track order.id) {
         <li>
-          {{ order.product }}, {{ order.amount | currency }},
+          {{ order.product }},
           {{ order.ordered_on | date: 'mediumDate' : 'UTC' }}
+          <b>{{ order.amount | currency }}</b>
         </li>
       } @empty {
         <li>No orders</li>
       }
-    </ol>
+    </ul>
 
-    <button type="button" [disabled]="page() === 0" (click)="turn(-1)">
-      Previous
-    </button>
-    <button
-      type="button"
-      [disabled]="rows().length < pageSize"
-      (click)="turn(1)"
-    >
-      Next
-    </button>
+    <div>
+      <button
+        type="button"
+        [disabled]="page() === 0"
+        (click)="turn(-1)"
+      >
+        Previous
+      </button>
+      Page {{ page() + 1 }}
+      <button
+        type="button"
+        [disabled]="orders.value().length < pageSize"
+        (click)="turn(1)"
+      >
+        Next
+      </button>
+    </div>
   `,
-  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class OrderSearch {
-  protected readonly pageSize = PAGE_SIZE;
-  protected readonly search = signal('');
+  // #region docs
+  readonly pageSize = 5;
+  readonly search = signal('');
 
-  // Waits for a pause in typing, so there is one query per search and not one per key.
+  // Waits until you stop typing, so not every key sends a query.
   readonly #settled = debounced(this.search, 250);
 
-  // Back to the first page whenever the search changes.
-  protected readonly page = linkedSignal({
+  // Goes back to the first page when the search changes.
+  readonly page = linkedSignal({
     source: () => this.#settled.value(),
     computation: () => 0,
   });
 
-  readonly #orders = sqlResource<Order>(
+  readonly orders = sqlResource<Order>(
     ({ sql }) => sql`
       SELECT id, ordered_on, product, amount
       FROM orders
-      WHERE product ILIKE ${`%${this.#settled.value()}%`}
+      WHERE product ILIKE '%' || ${this.#settled.value()} || '%'
       ORDER BY ordered_on DESC, id
-      LIMIT ${PAGE_SIZE} OFFSET ${this.page() * PAGE_SIZE}`,
-    // Keeps the last rows on screen while the next ones load.
-    { keepPrevious: true },
+      LIMIT ${this.pageSize} OFFSET ${this.page() * this.pageSize}`,
+    { defaultValue: [], keepPrevious: true },
   );
 
-  protected readonly rows = computed(() =>
-    this.#orders.hasValue() ? this.#orders.value() : [],
-  );
-
-  protected turn(by: number): void {
+  turn(by: number) {
     this.page.update((page) => page + by);
   }
+  // #endregion docs
 }

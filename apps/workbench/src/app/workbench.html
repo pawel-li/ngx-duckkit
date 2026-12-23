@@ -19,27 +19,31 @@
     >
       <ng-container *dkSchemaTreeActions="let node">
         @if (node.kind === 'table' || node.kind === 'view') {
-        <button
-          type="button"
-          class="cursor-pointer rounded px-1.5 text-xs hover:bg-primary hover:text-primary-foreground"
-          [attr.aria-label]="'Query ' + node.name"
-          (click)="query(node)"
-        >
-          Query
-        </button>
-        <button
-          type="button"
-          class="cursor-pointer rounded px-1.5 text-xs text-destructive hover:bg-destructive hover:text-background"
-          [attr.aria-label]="'Drop ' + node.name"
-          (click)="drop(node)"
-        >
-          Drop
-        </button>
+          <button
+            type="button"
+            class="cursor-pointer rounded px-1.5 text-xs hover:bg-primary hover:text-primary-foreground"
+            [attr.aria-label]="'Query ' + node.name"
+            (click)="query(node)"
+          >
+            Query
+          </button>
+          <button
+            type="button"
+            class="cursor-pointer rounded px-1.5 text-xs text-destructive hover:bg-destructive hover:text-background"
+            [attr.aria-label]="'Drop ' + node.name"
+            (click)="drop(node)"
+          >
+            Drop
+          </button>
         }
       </ng-container>
-      @if (duckdb.error(); as error) { DuckDB did not start: {{ error.message }}
-      } @else if (schema.isLoading()) { Starting DuckDB… } @else { No tables.
-      Drop a file above. }
+      @if (duckdb.error(); as error) {
+        DuckDB did not start: {{ error.message }}
+      } @else if (schema.isLoading()) {
+        Starting DuckDB…
+      } @else {
+        No tables. Drop a file above.
+      }
     </dk-schema-tree>
 
     <label class="flex items-center gap-2 text-xs text-muted-foreground">
@@ -50,9 +54,9 @@
         (change)="lookId.set(style.value)"
       >
         @for (option of LOOKS; track option.id) {
-        <option [value]="option.id" [selected]="option === look()">
-          {{ option.name }}
-        </option>
+          <option [value]="option.id" [selected]="option === look()">
+            {{ option.name }}
+          </option>
         }
       </select>
     </label>
@@ -72,28 +76,28 @@
     >
       <div class="flex gap-1 overflow-x-auto" role="group" aria-label="Queries">
         @for (tab of tabs.all(); track tab.id) {
-        <span
-          class="inline-flex shrink-0 items-center rounded-md text-sm has-aria-pressed:bg-accent"
-        >
-          <button
-            type="button"
-            class="cursor-pointer px-2.5 py-1"
-            [attr.aria-pressed]="tab.id === tabs.current().id || null"
-            (click)="tabs.select(tab.id)"
+          <span
+            class="inline-flex shrink-0 items-center rounded-md text-sm has-aria-pressed:bg-accent"
           >
-            {{ tab.name }}
-          </button>
-          @if (tabs.all().length > 1) {
-          <button
-            type="button"
-            class="cursor-pointer pe-2 text-muted-foreground hover:text-foreground"
-            [attr.aria-label]="'Close ' + tab.name"
-            (click)="tabs.close(tab.id)"
-          >
-            ×
-          </button>
-          }
-        </span>
+            <button
+              type="button"
+              class="cursor-pointer px-2.5 py-1"
+              [attr.aria-pressed]="tab.id === tabs.current().id || null"
+              (click)="tabs.select(tab.id)"
+            >
+              {{ tab.name }}
+            </button>
+            @if (tabs.all().length > 1) {
+              <button
+                type="button"
+                class="cursor-pointer pe-2 text-muted-foreground hover:text-foreground"
+                [attr.aria-label]="'Close ' + tab.name"
+                (click)="tabs.close(tab.id)"
+              >
+                ×
+              </button>
+            }
+          </span>
         }
       </div>
       <button
@@ -117,27 +121,27 @@
     </dk-sql-editor>
 
     @if (result(); as result) {
-    <app-results-table
-      class="min-h-0 flex-1 transition-opacity"
-      [class.opacity-50]="runner.rows.isLoading()"
-      [rows]="result.rows"
-      [columns]="result.columns"
-    />
+      <app-results-table
+        class="min-h-0 flex-1 transition-opacity"
+        [class.opacity-50]="runner.rows.isLoading()"
+        [rows]="result.rows"
+        [columns]="result.columns"
+      />
     } @else {
-    <p class="flex-1 p-4 text-sm text-muted-foreground">
-      Run a query to see its rows here.
-    </p>
+      <p class="flex-1 p-4 text-sm text-muted-foreground">
+        Run a query to see its rows here.
+      </p>
     }
 
     <footer
       class="flex items-center gap-3 border-t border-border px-3 py-1.5 text-xs text-muted-foreground"
     >
       @if (result(); as result) {
-      <span role="status">
-        {{ runner.limited() ? 'First ' : '' }}{{
-        result.rows.length.toLocaleString() }} {{ result.rows.length === 1 ?
-        'row' : 'rows' }}
-      </span>
+        <span role="status">
+          {{ runner.limited() ? 'First ' : ''
+          }}{{ result.rows.length.toLocaleString() }}
+          {{ result.rows.length === 1 ? 'row' : 'rows' }}
+        </span>
       }
       <label class="ms-auto flex items-center gap-2">
         Show at most
@@ -147,7 +151,7 @@
           (change)="limit.set(+max.value)"
         >
           @for (option of LIMITS; track option) {
-          <option [value]="option">{{ option.toLocaleString() }} rows</option>
+            <option [value]="option">{{ option.toLocaleString() }} rows</option>
           }
         </select>
       </label>

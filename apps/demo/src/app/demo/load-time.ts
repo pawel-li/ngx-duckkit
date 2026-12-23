@@ -1,19 +1,27 @@
-import { Signal, effect, inject, signal, untracked } from '@angular/core';
+import {
+  Signal,
+  effect,
+  inject,
+  signal,
+  untracked,
+} from '@angular/core';
 import { DuckDB } from 'ngx-duckkit';
 
 /**
- * Milliseconds from the moment `isLoading` turns true until it turns false again: how long the
- * page took to show new results. Loads that include starting DuckDB are not timed here; see
- * {@link startTime} for those.
+ * How many milliseconds `isLoading` was true the last time. Loads
+ * that also start DuckDB do not count: see {@link startTime}.
  */
-export function loadTime(isLoading: () => boolean): Signal<number | undefined> {
+export function loadTime(
+  isLoading: () => boolean,
+): Signal<number | undefined> {
   const duckdb = inject(DuckDB);
   const elapsed = signal<number | undefined>(undefined);
   let startedAt: number | undefined;
 
   effect(() => {
     if (isLoading()) {
-      if (untracked(duckdb.status) === 'ready') startedAt ??= performance.now();
+      if (untracked(duckdb.status) === 'ready')
+        startedAt ??= performance.now();
     } else if (startedAt !== undefined) {
       elapsed.set(Math.round(performance.now() - startedAt));
       startedAt = undefined;
@@ -24,9 +32,8 @@ export function loadTime(isLoading: () => boolean): Signal<number | undefined> {
 }
 
 /**
- * Milliseconds DuckDB took to start, from the first query until it was ready: the WebAssembly
- * download (cached after the first visit), starting the worker, and `init`. Every page load
- * waits for this before its first result.
+ * How many milliseconds DuckDB took to start: the download, which
+ * the browser keeps for the next visit, the worker, and `init`.
  */
 export function startTime(): Signal<number | undefined> {
   const duckdb = inject(DuckDB);

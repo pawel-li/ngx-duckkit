@@ -25,7 +25,9 @@ describe('RegionTotals', () => {
       { region: 'EMEA', total: 140 },
       { region: 'APAC', total: 90 },
     ]);
-    expect(fixture.nativeElement.textContent).toContain('EMEA: 140');
+    expect(fixture.nativeElement.textContent).toContain(
+      'EMEA: 140',
+    );
   });
 
   it('leaves out small orders', async () => {
@@ -33,7 +35,9 @@ describe('RegionTotals', () => {
     fixture.componentInstance.minAmount.set(95);
     await fixture.whenStable();
 
-    expect(fixture.nativeElement.textContent).toContain('EMEA: 100');
+    expect(fixture.nativeElement.textContent).toContain(
+      'EMEA: 100',
+    );
     expect(fixture.nativeElement.textContent).not.toContain('APAC');
   });
 });

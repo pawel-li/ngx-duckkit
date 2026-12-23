@@ -1,123 +1,88 @@
 ---
-description: Write queries that react to signals and bind their values.
+description: Filter, sort and write with SQL that follows your signals.
 ---
 
 # Writing queries
 
-`sqlResource()` takes a function that builds a query with the `sql` tag. When a signal it reads changes, the query runs again, if its SQL or one of its values is different.
+`sqlResource()` takes a function that returns SQL. When a signal in it changes, the query runs again.
 
-```ts
-readonly orders = sqlResource<Order>(
-  ({ sql }) => sql`SELECT * FROM orders WHERE region = ${this.region()}`,
-);
-```
+<Example name="guide/by-region" />
 
-You get a regular Angular `ResourceRef`: `value()`, `status()`, `error()`, `isLoading()`, `hasValue()`, `reload()`, `set()` and `destroy()` work as for `httpResource()`. When a newer query starts, the older one's result is dropped.
+You get Angular's own `ResourceRef`, with the members that you know from `httpResource()`: `value()`, `status()`, `error()`, `isLoading()`, `hasValue()`, `reload()`, `set()` and `destroy()`.
 
-Call it in an injection context, such as a field initializer or a constructor, or pass `injector` in the options.
+- Call it in a field of your class, in a constructor, or anywhere with an `injector` option.
+- It runs only when the SQL or one of its values is different from last time.
+- When a newer query starts, the result of the older one is thrown away.
 
-## Waiting for a value
+## Values are safe {#the-sql-tag}
 
-Return `undefined` to run nothing. The resource is then `idle`:
+Put a value in with `${…}`. The `sql` tag sends it to DuckDB apart from the text, as a parameter. So nobody can change your query with what they type:
 
-```ts
-readonly customer = sqlResource<Customer>(({ sql }) => {
-  const id = this.selectedId();
-  return id === undefined ? undefined : sql`SELECT * FROM customers WHERE id = ${id}`;
-});
-```
+<Example name="guide/sql-tag" />
+
+| You write                       | DuckDB gets                                                                        |
+| ------------------------------- | ---------------------------------------------------------------------------------- |
+| a string, number or boolean     | the same value                                                                     |
+| a `bigint`                      | a number, or text when it is too large for one                                     |
+| `null`, `undefined` or `NaN`    | `NULL`                                                                             |
+| a list, as in `id IN ${[1, 2]}` | one parameter for each item; for an empty list, `IN` finds nothing                 |
+| a `Date`                        | its moment in UTC: see [Dates and time zones](/guide/results#dates-and-time-zones) |
+| another `` sql`…` ``            | its text and its values, as a part of the query                                    |
+| `sqlIdentifier('orders')`       | a name in quotes: see [below](#names-of-tables-and-columns)                        |
+
+`Infinity` works for `FLOAT` and `DOUBLE` columns only. Backslashes stay as you write them, so `'\d+'` works in a regular expression.
 
 ## Optional filters
 
-Build the parts that may be missing as fragments. An empty fragment adds nothing:
+Use `` sql`…` `` for the part that can be missing, and an empty one when it is:
 
-```ts
-readonly orders = sqlResource<Order>(({ sql }) => {
-  const region = this.region();
-  return sql`
-    SELECT * FROM orders
-    WHERE amount >= ${this.minAmount()}
-    ${region ? sql`AND region = ${region}` : sql``}`;
-});
-```
+<Example name="guide/optional-filters" />
+
+## Names of tables and columns {#names-of-tables-and-columns}
+
+`${…}` is for values. A column or table name is not a value, so put it in with `sqlIdentifier()`. It adds the quotes:
+
+<Example name="guide/sort-by" />
+
+For a table in another schema, give each part: `sqlIdentifier('main', 'orders')`.
 
 ## Keeping the last rows while loading {#keep-previous}
 
-While a new query runs, `value()` goes back to `defaultValue`, so a table flashes empty. With `keepPrevious` it holds the last rows until the new ones arrive:
+While a new query runs, `value()` goes back to `defaultValue`, so a list is empty for a moment. With `keepPrevious: true` it keeps the last rows until the new ones arrive. Here both run the same slow query:
 
-```ts
-readonly orders = sqlResource<Order>(
-  ({ sql }) => sql`SELECT * FROM orders WHERE region = ${this.region()}`,
-  { defaultValue: [], keepPrevious: true },
-);
-```
+<Example name="guide/keep-previous" />
 
-`status()` is still `loading`, so `isLoading()` can dim the table meanwhile.
+`status()` is still `loading`, so you can make the old rows lighter with `isLoading()`, as above.
+
+::: details When exactly does it keep them?
 
 - The first load has no rows to keep, so it gives `defaultValue`.
-- When the query function returns `undefined`, the rows are forgotten.
-- After an error `value()` throws, as without the option. The next load shows the last good rows again.
-- Rows from `set()` or `update()` count as the last ones.
+- When the function returns `undefined`, the rows are forgotten.
+- After an error, `value()` throws, as without the option. The next load shows the last good rows again.
+- Rows that you put in with `set()` or `update()` count too.
+
+:::
+
+## Waiting for a value
+
+Return `undefined`, and nothing runs. The resource is `idle` until there is a query:
+
+<Example name="guide/wait-for-value" />
 
 ## Using the result of another resource
 
-`chain()` waits for another resource and gives its value:
+`chain()` waits for another resource and gives its value. Here the region comes from a user that Angular loads first:
 
-```ts
-readonly orders = sqlResource<Order>(({ sql, chain }) => {
-  const user = chain(this.user);
-  return sql`SELECT * FROM orders WHERE region = ${user.region}`;
-});
-```
+<Example name="guide/chain" />
 
-## Queries outside a resource
+## Writing and one-off queries
 
-For one-off queries and writes, inject `DuckDB` and import the tag:
+A resource is for reading. To write, or to run a query once, inject `DuckDB`. Call `reload()` after it, as a resource does not know that the table changed:
 
-```ts
-import { DuckDB, sql } from 'ngx-duckkit';
+<Example name="guide/remove" />
 
-readonly #duckdb = inject(DuckDB);
+`query()` gives a promise of the rows, or fails with one of the [errors](/guide/errors). Here you import `sql` from `ngx-duckkit`.
 
-async remove(id: number) {
-  await this.#duckdb.query(sql`DELETE FROM orders WHERE id = ${id}`);
-  this.orders.reload();
-}
-```
+## One filter for several queries
 
-## The sql tag {#the-sql-tag}
-
-Values become bound parameters, never part of the SQL text, so user input cannot change the query:
-
-```ts
-sql`SELECT * FROM orders WHERE region = ${region}`;
-// text: 'SELECT * FROM orders WHERE region = ?', params: [region]
-
-sql`SELECT * FROM orders WHERE id IN ${[1, 2, 3]}`;
-// 'SELECT * FROM orders WHERE id IN (?, ?, ?)'
-// an empty array gives an empty list: IN matches no row, NOT IN every row
-
-const where = sql`WHERE amount >= ${min}`;
-sql`SELECT count(*) AS n FROM orders ${where}`;
-// fragments are inlined with their parameters
-```
-
-| Value                                | Sent as                                                                             |
-| ------------------------------------ | ----------------------------------------------------------------------------------- |
-| string, number, boolean, `bigint`    | itself                                                                              |
-| `Date`                               | its instant in UTC: see [Dates and time zones](/guide/results#dates-and-time-zones) |
-| `null`, `undefined`, `NaN`           | `NULL`                                                                              |
-| `Infinity`                           | itself, for `FLOAT` and `DOUBLE`; an error for other types                          |
-| an array                             | a list, for `IN`                                                                    |
-| a query from `sql` or `toSqlQuery()` | part of the SQL, with its own values                                                |
-
-Table and column names cannot be values. Write them in the template, or quote one known only at run time: ``sql`SELECT * FROM ${sqlIdentifier(table)}` ``.
-
-Backslashes reach DuckDB as written, so `'\d+'` works in a regular expression.
-
-A helper that builds a fragment for several queries takes the tag as a parameter:
-
-```ts
-const where = (sql: SqlTag) => sql`WHERE amount >= ${minAmount()}`;
-readonly summary = sqlResource(({ sql }) => sql`SELECT region, sum(amount) AS revenue FROM orders ${where(sql)} GROUP BY region`);
-```
+Write a function that takes the `sql` tag and returns the part they share. See [Shared filters](/examples/revenue-by-region).

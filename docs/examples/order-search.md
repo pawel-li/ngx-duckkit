@@ -1,16 +1,15 @@
+---
+description: A search box and pages, with the filter and the LIMIT in SQL.
+---
+
 # Search with pages
 
-A search box that waits for a pause in typing, and pages of five rows. The old rows stay on screen while new ones load.
+A search box, and pages of five rows. The old rows stay until the new ones are here.
 
-<LiveExample name="order-search" />
+<Example name="examples/order-search" live />
 
-## The code
+## How it works
 
-<<< ../../apps/demo/src/app/examples/order-search.ts
-
-## What to notice
-
-- `debounced()` comes from Angular. Without it every key would send a query.
-- `ORDER BY` ends with `id`, so rows with the same date keep their order between pages.
-- `keepPrevious: true` holds the last rows while a query runs; without it the list would flash empty.
-- `hasValue()` is false until the first rows arrive and after an error, when `value()` would throw.
+- `debounced()` comes from Angular. It waits until the user stops typing. Without it, every key sends a query.
+- `linkedSignal()` goes back to page 1 when the search changes.
+- `ORDER BY` ends with `id`. So rows with the same date keep their order from page to page.

@@ -2,16 +2,19 @@ import {
   ApplicationConfig,
   provideBrowserGlobalErrorListeners,
 } from '@angular/core';
-import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query';
+import {
+  QueryClient,
+  provideTanStackQuery,
+} from '@tanstack/angular-query';
 import { provideDuckDB } from 'ngx-duckkit';
 import { seedOrders } from './demo/seed';
 
 export const appConfig: ApplicationConfig = {
   providers: [
     provideBrowserGlobalErrorListeners(),
-    // DuckDB-WASM loads from jsDelivr on the first query; seedOrders runs once before it.
+    // seedOrders() runs once, before the first query.
     provideDuckDB({ init: seedOrders }),
-    // Only for the TanStack Query example; sqlResource() needs no provider of its own.
+    // Only for the example with TanStack Query.
     provideTanStackQuery(() => new QueryClient()),
   ],
 };

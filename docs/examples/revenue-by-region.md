@@ -1,15 +1,15 @@
-# Filters shared by several queries
+---
+description: Two queries that share one WHERE.
+---
 
-Two queries share one `WHERE` clause. A helper takes the `sql` tag, so each query passes in its own, and moving the slider runs both again.
+# Shared filters
 
-<LiveExample name="revenue-by-region" />
+Two queries share one filter. Move the slider, and both run again.
 
-## The code
+<Example name="examples/revenue-by-region" live />
 
-<<< ../../apps/demo/src/app/examples/revenue-by-region.ts
+## How it works
 
-## What to notice
-
-- The fragment is inlined with its parameters: the value is bound, never pasted into the text.
+- A function takes the `sql` tag and returns the part that both queries share. Its value stays apart from the text, as always.
 - `count(*)` and `sum()` arrive as plain numbers.
-- `defaultValue: []` gives `value()` a list from the start, so the template needs no check.
+- With `defaultValue: []`, `value()` is a list from the start. The template needs no check.

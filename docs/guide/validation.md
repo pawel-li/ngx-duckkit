@@ -4,42 +4,48 @@ description: Check and type rows with Zod, Valibot, ArkType or a function.
 
 # Validating rows
 
-Pass a schema from any library that implements [Standard Schema](https://standardschema.dev) (Zod 3.24 and later, Valibot, ArkType, Effect Schema and others) as the second argument. ngx-duckkit depends on none of them: install the one you use in your app.
+`sqlResource<Order>()` trusts you: nothing checks that the rows really are orders. To be sure, pass a schema as the second argument. It checks every row, and gives the rows their type.
 
-```ts
-import { z } from 'zod';
+<Example name="guide/validate-rows" />
 
-const OrderRow = z.object({
-  id: z.number(),
-  region: z.enum(['EMEA', 'APAC', 'Americas']),
-  total_amount: z.number(),
-  ordered_on: z.coerce.date(), // DATE columns arrive as epoch milliseconds
-});
+You need no `interface` any more. Options such as `defaultValue` come after the schema.
 
-// Rows are checked by the schema and typed by its output: z.infer<typeof OrderRow>[]
-readonly orders = sqlResource(({ sql }) => sql`SELECT * FROM orders WHERE region = ${this.region()}`, OrderRow);
+It works with every library that follows [Standard Schema](https://standardschema.dev): Zod 3.24 or later, Valibot, ArkType, Effect Schema and others. Install the one you like. ngx-duckkit needs none of them.
 
-// Options follow the schema
-readonly paid = sqlResource(({ sql }) => sql`SELECT * FROM orders WHERE status = ${'paid'}`, OrderRow, { defaultValue: [] });
+## When a row is wrong
 
-// A function works too
-readonly names = sqlResource(({ sql }) => sql`SELECT name FROM customers`, (row) => String(row['name']));
+The resource goes into the `error` state with a `SqlRowValidationError`. So wrong data never gets into your page. The error has:
 
-// No parser: plain rows, typed SqlRow unless you pass a type argument
-readonly logs = sqlResource(({ sql }) => sql`SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT ${this.limit()}`);
-```
+- `index`: the first row that is wrong
+- `issues`: what the schema found
+- `message`: both, in one line
 
-When a row does not match, the resource goes into the `error` state with a `SqlRowValidationError`. Its `issues` are the schema's, its `index` is the position of the first failing row, and its message names them: `rows[1] does not match the schema: region: Invalid option: expected one of "EMEA"|"APAC"|"Americas"`. Helpers that take a failure result accept it, such as Zod's `z.prettifyError(orders.error())`. Schemas with async checks work too; the rows are ready once every check has finished.
+To see one, press **Live** and tick the box.
 
-For a schema in an NgRx SignalStore, see [NgRx store with Zod](/examples/ngrx-zod).
+## With a function
 
-The schema sees each row after the conversions in [Results](/guide/results): a `DATE` is a number of epoch milliseconds, so use `z.coerce.date()` to get a `Date`, and `count(*)` is a number.
+A function gets the row and returns what you want in its place:
 
-A schema without Standard Schema support works when it has a `parse` method that returns the row or throws; it is called as a method, so schemas built from classes keep working, and what it throws becomes `error()`. So does a function.
+<Example name="guide/parse-function" />
+
+When it throws, the resource goes into the `error` state. An object with a `parse(row)` method works in the same way.
+
+## Dates and counts
+
+The schema sees each row [as JavaScript gets it](/guide/results):
+
+- A `DATE` is a number. Use `z.coerce.date()` to get a `Date`.
+- `count(*)` is a `number`.
 
 ## Columns that can be NULL
 
-SQL's `NULL` arrives as `null`, not as a missing key:
+An empty value in SQL arrives as `null`. The key is always there.
 
-- Use `.nullable()`. `.optional()` rejects `null`.
-- Coercing turns `null` into a value without an error: `z.coerce.date()` gives 1 January 1970 and `z.coerce.number()` gives 0. Write `z.coerce.date().nullable()`, which keeps `null`.
+- Write `.nullable()`. `.optional()` does not take `null`.
+- Be careful with `z.coerce`. It turns `null` into a value, with no error: a date becomes 1 January 1970, and a number becomes 0. `z.coerce.date().nullable()` keeps the `null`.
+
+## In a store
+
+It is the same in an NgRx SignalStore: see [NgRx store with Zod](/examples/ngrx-zod).
+
+For rows from `DuckDB.query()`, use [`parseRows()`](/api#other-exports).

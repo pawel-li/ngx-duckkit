@@ -1,42 +1,35 @@
 ---
-description: An SQL editor, a schema tree and a file upload for Angular and DuckDB. Headless, or styled with Tailwind.
+description: An SQL editor, a tree of tables and a file upload, for Angular and DuckDB.
 ---
 
 # Components
 
-Three small packages for apps where people bring their own data and write their own SQL. Each works without the others.
+Three small packages, for apps where people bring their own data and write their own SQL.
 
-| Package                                              | What it does                                                          |
-| ---------------------------------------------------- | --------------------------------------------------------------------- |
-| [`ngx-duckkit-sql-editor`](/components/sql-editor)   | Edits SQL, runs it, and shows where it went wrong                     |
-| [`ngx-duckkit-schema-tree`](/components/schema-tree) | Shows the databases, tables and columns, and helps the editor suggest |
-| [`ngx-duckkit-upload`](/components/upload)           | Turns dropped CSV, Parquet and JSON files into tables                 |
+| Package                                              | What it does                                     |
+| ---------------------------------------------------- | ------------------------------------------------ |
+| [`ngx-duckkit-sql-editor`](/components/sql-editor)   | Edits SQL, runs it, and shows where a mistake is |
+| [`ngx-duckkit-schema-tree`](/components/schema-tree) | Shows the databases, tables and columns          |
+| [`ngx-duckkit-upload`](/components/upload)           | Turns CSV, Parquet and JSON files into tables    |
 
-Together they make an [SQL workbench](/demo/).
+Take one, two or all three. Together they make an [SQL workbench](/demo/).
 
-## Three ways to use one
+## Choose how to use them
 
-Each package has two entry points, in the way of [Spartan](https://www.spartan.ng) and its brain and helm.
+1. **Styled.** Import the component from `/ui`. It looks good right away, and takes the colors of your Tailwind theme.
+2. **Copied.** Put the code of the component into your app, and change what you like:
 
-**1. Styled.** Import the component from `/ui`. It takes its colors from your Tailwind theme, `class` for itself and `classes` for its parts:
+   ```bash
+   ng generate ngx-duckkit:copy sql-editor --path=src/app/ui
+   ```
 
-```html
-<dk-sql-editor class="rounded-none" [classes]="{ run: 'bg-emerald-600' }" />
-```
+   You get one file. The names are `sql-editor`, `schema-tree` and `upload`. The behavior still comes from the package, so you still get fixes.
 
-**2. Copied.** Put the component's source in your app and change anything:
-
-```bash
-ng generate ngx-duckkit:copy sql-editor --path=src/app/ui
-```
-
-This gives you one file. It imports only the headless part from the package, so you still get fixes to the behavior.
-
-**3. Headless.** Import from the package itself. You get the behavior, keyboard and accessibility as directives, and write all of the HTML and CSS.
+3. **Headless.** Import from the package itself. You get the behavior, the keys and the accessibility. All HTML and CSS is yours.
 
 ## Set up the styles {#styles}
 
-The styled components need [Tailwind CSS 4](https://tailwindcss.com/docs/installation/framework-guides/angular). Add the theme after it:
+The styled and the copied components need [Tailwind CSS 4](https://tailwindcss.com/docs/installation/framework-guides/angular). Add the theme after it:
 
 ```css
 /* styles.css */
@@ -44,24 +37,28 @@ The styled components need [Tailwind CSS 4](https://tailwindcss.com/docs/install
 @import 'ngx-duckkit/theme.css';
 ```
 
-The theme has two parts: the colors, and a `@source` line that tells Tailwind to look for classes in the packages. pnpm keeps packages elsewhere, so there add the line yourself, for each package you use:
+::: details Do you use pnpm?
+pnpm keeps packages in another place, so Tailwind does not find their classes. Add a line for each package that you use:
 
 ```css
 @source '../node_modules/ngx-duckkit-sql-editor';
 ```
 
-### Change the colors
+:::
 
-The colors are CSS variables with the names that Spartan and shadcn use. Set yours after the import, for the page or for any element:
+## Change the look {#change-the-colors}
 
-```css
-:root {
-  --primary: #9a4a26;
-  --radius: 0.75rem;
-}
-```
+Move the controls. All they change is `--primary` and `--radius`:
 
-If your app has such a theme already, leave `theme.css` out. Add only the `@source` lines and the colors of the SQL:
+<Example name="components/styles" live />
+
+- **Colors and corners** are CSS variables, with the names that Spartan and shadcn use. Set them in `:root` for the whole page, or on any element. A color has another one for the text on it, such as `--primary-foreground`.
+- **`class`** changes the component itself, and **`classes`** its parts. They win over the classes that it has.
+- **Dark colors** come on inside an element with the class `dark`.
+- **For plain CSS**, each part has a `data-slot`: `[data-slot='run'] { … }`.
+
+::: details Does your app have a theme already?
+Then leave `theme.css` out. Add the `@source` line for each package, and the colors of the SQL:
 
 ```css
 @theme inline {
@@ -72,6 +69,4 @@ If your app has such a theme already, leave `theme.css` out. Add only the `@sour
 }
 ```
 
-A parent with the class `dark` turns on the dark colors.
-
-Each part also has a `data-slot` attribute, for plain CSS: `[data-slot='run'] { … }`.
+:::
