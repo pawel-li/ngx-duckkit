@@ -309,8 +309,15 @@ describe('provideDuckDB({ tables })', () => {
 });
 
 describe('missingTables', () => {
+  let blocking: Blocking;
+
+  // One for each test, as they make tables of their own. Starting takes seconds on a busy machine.
+  beforeEach(async () => {
+    blocking = await startBlockingDuckDB();
+  }, 30_000);
+
   it('leaves out the tables and views that exist, in any case, but not those elsewhere', async () => {
-    const { db } = nodeDuckDB(await startBlockingDuckDB());
+    const { db } = nodeDuckDB(blocking);
     const connection = await db.connect();
     await connection.query(`
       CREATE TABLE "Orders" (i INTEGER); CREATE VIEW seen AS SELECT 1 AS i;
@@ -325,6 +332,19 @@ describe('missingTables', () => {
     await expect(missingTables(tables, { db, connection })).resolves.toEqual({
       trips: 'c.csv',
       ponds: 'd.csv',
+    });
+  });
+
+  it('compares names as DuckDB does, where only A to Z have two cases', async () => {
+    const { db } = nodeDuckDB(blocking);
+    const connection = await db.connect();
+    await connection.query(
+      `CREATE TABLE "ΟΔΟΣ" (i INTEGER); CREATE TABLE "Żuraw" (i INTEGER)`,
+    );
+    const tables = { ΟΔΟΣ: 'a.csv', Żuraw: 'b.csv', żuraw: 'c.csv' };
+    // DuckDB takes the last one for a table of its own.
+    await expect(missingTables(tables, { db, connection })).resolves.toEqual({
+      żuraw: 'c.csv',
     });
   });
 });

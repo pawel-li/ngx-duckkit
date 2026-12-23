@@ -273,6 +273,15 @@ describe('sqlResource with keepPrevious', () => {
     expect(ducks.reload()).toBe(false);
   });
 
+  it('does not show the rows again when the query changes after destroy()', async () => {
+    const { id, ducks } = setup();
+    await settle();
+
+    ducks.destroy();
+    id.set(2);
+    expect(ducks.value()).toEqual([]);
+  });
+
   it('gives read-only views that keep the rows too', async () => {
     const { id, ducks } = setup();
     const view = ducks.asReadonly();
