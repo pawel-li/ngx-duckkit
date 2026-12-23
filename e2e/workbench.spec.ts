@@ -36,6 +36,16 @@ test('queries a table from the tree in a new tab, within the limit', async ({
   await expect(status(page)).toHaveText(/^\s*5\D?000 rows/);
 });
 
+test('queries a table whose name is a word of SQL', async ({ page }) => {
+  await open(page);
+  await sqlEditor(page).type('CREATE TABLE "order" AS SELECT 1 AS id');
+  await sqlEditor(page).runByButton();
+  await item(page, 'order').click();
+  await page.getByRole('button', { name: 'Query order' }).click();
+  await expect(sqlEditor(page).content).toContainText('SELECT * FROM "order";');
+  await expect(status(page)).toHaveText('1 row');
+});
+
 test('keeps the text of each tab, and closes them', async ({ page }) => {
   await open(page);
   const editor = sqlEditor(page);
