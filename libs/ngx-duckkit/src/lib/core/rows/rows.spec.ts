@@ -401,7 +401,7 @@ describe('tableToRows', () => {
       const table = connection.query(
         `SELECT 1 AS a, 2::BIGINT AS b, 3::HUGEINT AS c, 1.5::DOUBLE AS d, 1.25::DECIMAL(10,2) AS e, 'x' AS f,
            true AS g, DATE '2026-01-01' AS h, TIMESTAMP '2026-01-01' AS i, 'y'::ENUM ('x', 'y') AS j,
-           [1, NULL] AS k, {'a': [{'b': 1}]} AS l, NULL AS m`,
+           [1, NULL] AS k, {'a': [{'b': 1}]} AS l, NULL::INTEGER AS m`,
       );
       const get = vi.fn(() => null);
 
