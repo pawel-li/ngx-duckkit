@@ -62,3 +62,9 @@ Inject it for writes, one-off queries and the DuckDB-WASM API.
 | `selfHostedBundles()`                                          | Points DuckDB at files on your own origin: see [Serving DuckDB yourself](/guide/self-hosting)                      |
 | `instantiateDuckDB()`                                          | Starts DuckDB-WASM without the `DuckDB` service                                                                    |
 | `isDuckkitError()`, `DUCKKIT_ERROR_CODE` and the error classes | See [Errors](/guide/errors)                                                                                        |
+
+## ngx-duckkit/testing {#testing}
+
+| Export                           | Purpose                                                                                                                                                |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `provideDuckDBTesting(options?)` | Runs a real DuckDB in Node, with a new database for each test. Takes `tables`, `init` and `bigint` of `provideDuckDB()`. See [Testing](/guide/testing) |
