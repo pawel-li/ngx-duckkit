@@ -44,6 +44,8 @@ import {
   WRITE,
 } from './constants';
 import { TableTarget } from '../tables/types';
+import { COPY_PREFIX } from '../to-file/constants';
+import { writableFormat, writeFile } from '../to-file/to-file';
 import { SqlQueryError, reasonOf } from './errors';
 import {
   DuckDBInitContext,
@@ -185,6 +187,43 @@ export class DuckDB {
       signals,
     );
     return this.#toRows<T>([table], query);
+  }
+
+  /**
+   * Runs a query and gives its rows as a file, for people to save or to send to a server. The
+   * extension of `name` gives the format: `csv`, `tsv`, `parquet`, `json`, `jsonl` or `ndjson`.
+   *
+   * DuckDB writes the file itself, in the worker. So the rows never become objects on the main
+   * thread, and any column type will do. The whole file is in memory. It rejects as `query()` does.
+   *
+   * @example
+   * ```ts
+   * const file = await duckdb.toFile(sql`SELECT * FROM orders WHERE region = ${region}`, 'orders.csv');
+   * ```
+   */
+  async toFile(
+    input: SqlQueryInit,
+    name: string,
+    { signal }: Pick<QueryOptions, 'signal'> = {},
+  ): Promise<File> {
+    const query = toSqlQuery(input);
+    // Before DuckDB starts for nothing.
+    writableFormat(name);
+    signal?.throwIfAborted();
+
+    const { db, connection, queue, failure } = await abortable(this.#start(), [
+      signal,
+    ]);
+    const signals = [signal, failure, this.#destroyed.signal];
+    return queue.run(
+      () =>
+        writeFile(db, query, name, (copy) =>
+          run(connection, copy, signals).catch((cause: unknown) => {
+            throw new SqlQueryError(query, cause, COPY_PREFIX);
+          }),
+        ),
+      signals,
+    );
   }
 
   /**

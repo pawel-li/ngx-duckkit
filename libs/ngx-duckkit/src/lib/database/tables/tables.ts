@@ -131,12 +131,19 @@ function foldCase(name: string): string {
 export function formatOf(url: string): DuckDBTableFormat {
   // The query string stays out of the message too, as it may hold a key.
   const path = url.replace(/[?#].*$/s, '');
-  const extension = /\.([^./]+)$/.exec(path)?.[1].toLowerCase() ?? '';
-  if (Object.hasOwn(TABLE_READERS, extension))
-    return extension as DuckDBTableFormat;
+  const format = formatIn(path);
+  if (format) return format;
   throw new Error(
     `the extension of "${path}" is none of ${Object.keys(TABLE_READERS).join(', ')}. Give the format with fromHttp(url, { format }), or create the table in init.`,
   );
+}
+
+/** The format that the extension of a file name gives, if it gives one. */
+export function formatIn(name: string): DuckDBTableFormat | undefined {
+  const extension = /\.([^./]+)$/.exec(name)?.[1].toLowerCase() ?? '';
+  return Object.hasOwn(TABLE_READERS, extension)
+    ? (extension as DuckDBTableFormat)
+    : undefined;
 }
 
 /** Creates a table from its file, replacing one with its name only once the file has been read. */

@@ -32,6 +32,30 @@ A value that JavaScript cannot hold is an error, never a wrong value. The query 
 
 `runner.columns()` of the [SQL editor](/components/sql-editor#columns) and `tableToColumns()` say which of these a column holds: `'number'`, `'bigint'`, `'string'`, `'boolean'`, `'date'`, `'timestamp'`, `'timestamptz'`, `'time'`, `'list'`, `'struct'`, `'map'`, `'blob'`, or `'other'` for an `INTERVAL` or a `UNION`. This is not the DuckDB type: a `UUID` is a `'string'`, and a `HUGEINT` a `'number'` or a `'bigint'`. For that one, run `DESCRIBE`.
 
+## Saving rows as a file {#to-file}
+
+`DuckDB.toFile()` runs a query and gives its rows as a `File`. The extension of the name gives the format: `.csv`, `.tsv`, `.parquet`, `.json`, `.jsonl` or `.ndjson`.
+
+```ts
+async save() {
+  const file = await this.#duckdb.toFile(
+    sql`SELECT * FROM orders WHERE region = ${this.region()} ORDER BY id`,
+    'orders.csv',
+  );
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(file);
+  link.download = file.name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+}
+```
+
+- To send it to a server, pass it to `HttpClient.post()` as it is.
+- DuckDB writes the file in its worker, so the page does not freeze, and types that rows cannot hold, such as `INTERVAL`, are fine.
+- The whole file is in memory. Parquet is the smallest.
+- Excel reads a CSV file as UTF-8 only when it starts with a byte order mark: `new Blob(['\ufeff', file])`.
+- DuckDB downloads what it needs for Parquet and JSON on first use: see [Extensions](/guide/self-hosting#extensions).
+
 ## Dates and time zones
 
 A `DATE` arrives as midnight UTC, and a `TIMESTAMP` as its wall-clock time in UTC. Format both in UTC, or people west of it see the day before:

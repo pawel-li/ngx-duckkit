@@ -32,8 +32,10 @@ export class SqlQueryError extends DuckkitError<
     /** The query that failed, with its parameters. */
     readonly query: SqlQuery,
     cause: unknown,
+    /** How much text of ours DuckDB had before that of the query, which `position` leaves out. */
+    prefix = '',
   ) {
-    const report = readReport(reasonOf(cause), query.text);
+    const report = readReport(reasonOf(cause), query.text, prefix);
     super(DUCKKIT_ERROR_CODE.QUERY_FAILED, report.message, { cause });
     this.kind = report.kind;
     this.subtype = report.subtype;
@@ -56,7 +58,11 @@ export function reasonOf(thrown: unknown): string {
  * as on a DuckDB without that setting, it is text such as `Binder Error: Referenced column …`,
  * which gives only the kind.
  */
-function readReport(message: string, text: string): DuckDBErrorReport {
+function readReport(
+  message: string,
+  text: string,
+  prefix: string,
+): DuckDBErrorReport {
   const brace = message.indexOf('{');
   const json = brace < 0 ? undefined : parseObject(message.slice(brace));
   const kind = json?.['exception_type'];
@@ -69,7 +75,9 @@ function readReport(message: string, text: string): DuckDBErrorReport {
     };
   }
 
-  const position = toIndex(text, json?.['position']);
+  const index = toIndex(prefix + text, json?.['position']);
+  const position =
+    index === undefined ? undefined : Math.max(index - prefix.length, 0);
   const candidates = json?.['candidates'];
   return {
     message: `${kind} Error: ${detail}${pointer(text, position)}`,
