@@ -127,21 +127,53 @@ export class DuckDB {
     input: SqlQueryInit,
     options: QueryOptions = {},
   ): Promise<T[]> {
-    const { signal } = options;
     const query = toSqlQuery(input);
-    signal?.throwIfAborted();
+    const table = await this.#inTurn(options, (run) => run(query));
+    return this.#toRows<T>(table, query);
+  }
 
+  /**
+   * Runs queries with none of the app's in between, as a transaction needs on a connection that
+   * everything shares. Inside `task`, use the function it receives: `DuckDB.query()` would wait
+   * for the task itself to end.
+   *
+   * @internal For the ngx-duckkit packages; it may change in any release.
+   */
+  exclusively<T>(
+    task: (query: (input: SqlQueryInit) => Promise<SqlRow[]>) => Promise<T>,
+    options: QueryOptions = {},
+  ): Promise<T> {
+    return this.#inTurn(options, (run) =>
+      task(async (input) => {
+        const query = toSqlQuery(input);
+        return this.#toRows(await run(query), query);
+      }),
+    );
+  }
+
+  /** Starts DuckDB if needed, waits for the queries before this one, then runs `task`. */
+  async #inTurn<T>(
+    { signal }: QueryOptions,
+    task: (run: (query: SqlQuery) => Promise<ArrowTable>) => Promise<T>,
+  ): Promise<T> {
+    signal?.throwIfAborted();
     const { connection, queue, failure } = await abortable(this.#start(), [
       signal,
     ]);
     const signals = [signal, failure, this.#destroyed.signal];
-    const table = await queue.run(
+    return queue.run(
       () =>
-        run(connection, query, signals).catch((cause: unknown) => {
-          throw new SqlQueryError(query, cause);
+        task(async (query) => {
+          throwIfAborted(signals);
+          return run(connection, query, signals).catch((cause: unknown) => {
+            throw new SqlQueryError(query, cause);
+          });
         }),
       signals,
     );
+  }
+
+  #toRows<T>(table: ArrowTable, query: SqlQuery): T[] {
     try {
       return tableToRows(table, this.#options.bigint) as T[];
     } catch (error) {

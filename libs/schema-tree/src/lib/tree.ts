@@ -76,10 +76,19 @@ export class DkTree {
     this.selected.set(node.id);
   }
 
-  /** Opens or closes a node. Does nothing to one with nothing under it. */
+  /**
+   * Opens or closes a node. Does nothing to one with nothing under it, or that the filter keeps
+   * open.
+   */
   toggle(item: SchemaTreeItem, expanded = !item.expanded): void {
     if (item.expanded === undefined || item.expanded === expanded) return;
+    if (this.#isKeptOpen(item)) return;
     this.expansion.update((all) => ({ ...all, [item.node.id]: expanded }));
+  }
+
+  /** Whether a match of the filter is under it. */
+  #isKeptOpen({ node }: SchemaTreeItem): boolean {
+    return this.#filtered().leads.has(node.id);
   }
 
   /** @internal */
@@ -118,7 +127,7 @@ export class DkTree {
         else this.toggle(item, true);
         break;
       case 'ArrowLeft':
-        if (item.expanded) this.toggle(item, false);
+        if (item.expanded && !this.#isKeptOpen(item)) this.toggle(item, false);
         else this.#focus(item.parent);
         break;
       case ' ':

@@ -83,6 +83,13 @@ describe('DkDropzone', () => {
     ]);
   });
 
+  it.each(['*/*', '*'])('takes any file for %s', async (accept) => {
+    host.accept.set(accept);
+    await fixture.whenStable();
+    drag('drop', [file('a.csv'), file('b.png', 'image/png')]);
+    expect(names(host.dropped)).toEqual([['a.csv', 'b.png']]);
+  });
+
   it('takes one file when it is not multiple', async () => {
     host.multiple.set(false);
     await fixture.whenStable();

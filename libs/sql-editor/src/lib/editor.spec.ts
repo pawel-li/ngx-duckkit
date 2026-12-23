@@ -88,6 +88,20 @@ describe('DkEditor', () => {
     expect(text()).toBe('FROM ducks');
   });
 
+  it('does not bring back text from before the app put other text in', async () => {
+    // As when someone clears a query, opens another tab and presses Ctrl+Z.
+    view.dispatch({ changes: { from: 0, to: 8, insert: '' } });
+    await fixture.whenStable();
+    host.value.set('FROM ducks');
+    await fixture.whenStable();
+    undo(view);
+    expect(text()).toBe('FROM ducks');
+
+    view.dispatch({ changes: { from: 10, insert: ';' } });
+    undo(view);
+    expect(text()).toBe('FROM ducks');
+  });
+
   it('does not take common column names for keywords', async () => {
     host.value.set('SELECT name, id, value, type, year');
     await fixture.whenStable();
@@ -172,6 +186,29 @@ describe('DkEditor', () => {
     expect(await suggestions('SELECT * FROM or')).toContain('orders');
     expect(await suggestions('SELECT orders.')).toEqual(['amount']);
     expect(await suggestions('SELECT * FROM s2.')).toEqual(['trips']);
+  });
+
+  it('quotes the names that SQL needs quoted', async () => {
+    host.completion.set({
+      order: ['group', 'a"b', 'id'],
+      s2: { table: ['x'] },
+    });
+    const accept = async (value: string, label: string) => {
+      host.value.set(value);
+      await fixture.whenStable();
+      view.dispatch({ selection: { anchor: value.length } });
+      startCompletion(view);
+      await vi.waitUntil(() => completionStatus(view.state) === 'active');
+      const found = currentCompletions(view.state).find(
+        (c) => c.label === label && c.type !== 'keyword',
+      );
+      return found && (found.apply ?? found.label);
+    };
+    expect(await accept('SELECT * FROM ord', 'order')).toBe('"order"');
+    expect(await accept('SELECT * FROM s2.', 'table')).toBe('"table"');
+    expect(await accept('SELECT "order".', 'group')).toBe('"group"');
+    expect(await accept('SELECT "order".', 'a"b')).toBe('"a""b"');
+    expect(await accept('SELECT "order".', 'id')).toBe('id');
   });
 
   it('is read-only on request, and stays reachable by keyboard', async () => {

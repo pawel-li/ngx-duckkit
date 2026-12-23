@@ -205,11 +205,21 @@ export function sqlRunner(options: SqlRunnerOptions = {}): SqlRunner {
   };
 }
 
-/** Runs the statements up to the first that fails, and gives the rows of the last one. */
-async function execute(
+/**
+ * Runs the statements up to the first that fails, and gives the rows of the last one. Queries of
+ * the app wait until it is done, or they would be part of a transaction in the text.
+ */
+function execute(
   duckdb: DuckDB,
   steps: readonly Step[],
   signal: AbortSignal | undefined,
+): Promise<SqlRow[]> {
+  return duckdb.exclusively((query) => runSteps(query, steps), { signal });
+}
+
+async function runSteps(
+  run: (query: SqlQuery) => Promise<SqlRow[]>,
+  steps: readonly Step[],
 ): Promise<SqlRow[]> {
   let result: SqlRow[] = [];
   let began = false;
@@ -217,14 +227,14 @@ async function execute(
   try {
     // One by one: DuckDB-WASM returns the rows of the first of several statements.
     for (const { query, statement } of steps) {
-      result = await duckdb.query(query, { signal });
+      result = await run(query);
       began ||= statement.begins;
     }
   } finally {
     // Only after a BEGIN of our own: another transaction is the app's. When the text has ended
     // it already, there is nothing to roll back, and DuckDB rejects.
     if (began) {
-      open = await duckdb.query(toSqlQuery('ROLLBACK')).then(
+      open = await run(toSqlQuery('ROLLBACK')).then(
         () => true,
         () => false,
       );

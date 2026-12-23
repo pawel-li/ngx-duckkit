@@ -60,7 +60,9 @@ Several statements run one after the other, up to the first that fails. The rows
 
 A new `run()` replaces one that only reads. Statements that write finish first, so none is left half done.
 
-Run `BEGIN` and `COMMIT` together. The editor shares the app's connection, so a transaction that the text leaves open is rolled back, with an error that says so. While one runs, queries of the app that come in between are part of it.
+Run `BEGIN` and `COMMIT` together. The editor shares the app's connection, so a transaction that the text leaves open is rolled back, with an error that says so. Queries of the app wait until the whole text has run.
+
+For the same reason, a `USE` or `SET` in the text also applies to the app's queries. If people can type `USE`, name tables in full in your own SQL: `memory.main.orders`.
 
 `EXPLAIN` and `PRAGMA` run without the limit, as DuckDB does not allow one there.
 
