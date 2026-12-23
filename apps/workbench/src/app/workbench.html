@@ -104,6 +104,16 @@
       >
         +
       </button>
+      <!-- Keeps its place while hidden, so that nothing moves when a query runs. -->
+      <button
+        type="button"
+        class="ms-auto cursor-pointer rounded-md px-2 py-1 text-sm hover:bg-accent"
+        [class.invisible]="!runner.rows.isLoading()"
+        title="Stops a query that only reads"
+        (click)="runner.cancel()"
+      >
+        Cancel
+      </button>
     </dk-sql-editor>
 
     @if (result(); as result) {

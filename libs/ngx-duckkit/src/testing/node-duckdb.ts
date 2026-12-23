@@ -50,6 +50,7 @@ function node() {
       .createRequire(`${process.cwd()}/`),
     path: process.getBuiltinModule('path'),
     fs: process.getBuiltinModule('fs'),
+    Worker: process.getBuiltinModule('worker_threads').Worker,
   };
 }
 
@@ -171,4 +172,42 @@ export function nodeDuckDB(blocking: BlockingDuckDB): {
     } as unknown as AsyncDuckDB,
     calls,
   };
+}
+
+/** Gives a thread of Node what DuckDB's worker script expects of a Web Worker. */
+const WEB_WORKER = `
+  const { parentPort, workerData } = require('worker_threads');
+  globalThis.postMessage = (data, transfer) => parentPort.postMessage(data, transfer);
+  parentPort.on('message', (data) => globalThis.onmessage({ data }));
+  require(workerData);`;
+
+/**
+ * Starts DuckDB in a worker, with DuckDB-WASM's own async API, for what {@link nodeDuckDB} cannot
+ * show: what happens while a query runs. End it with `terminate()`.
+ */
+export async function startWorkerDuckDB(): Promise<AsyncDuckDB> {
+  const { require, path, Worker } = node();
+  const { AsyncDuckDB, VoidLogger } =
+    require('@duckdb/duckdb-wasm/dist/duckdb-node.cjs') as typeof import('@duckdb/duckdb-wasm');
+  const dist = duckdbDist();
+  const thread = new Worker(WEB_WORKER, {
+    eval: true,
+    workerData: path.join(dist, 'duckdb-node-eh.worker.cjs'),
+    // It prints every error that it also sends.
+    stdout: true,
+    stderr: true,
+  });
+  const worker = {
+    postMessage: (data: unknown, transfer: ArrayBuffer[]) =>
+      thread.postMessage(data, transfer),
+    terminate: () => void thread.terminate(),
+    addEventListener: (type: string, listen: (event: unknown) => void) =>
+      thread.on(type, (data: unknown) =>
+        listen(type === 'message' ? { data } : data),
+      ),
+    removeEventListener: () => undefined,
+  };
+  const db = new AsyncDuckDB(new VoidLogger(), worker as unknown as Worker);
+  await db.instantiate(path.join(dist, 'duckdb-eh.wasm'));
+  return db;
 }

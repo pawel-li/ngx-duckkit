@@ -56,12 +56,29 @@ The text runs as it is, with everything your database allows, `DROP TABLE` inclu
 | `error()`   | `{ message, position }`, for the editor's `error` input. The position is in the editor's text. |
 | `limited()` | Whether the result was cut at the limit                                                        |
 | `run()`     | Takes the editor's `run` event, or text. The same text runs again; blank text does nothing.    |
+| `cancel()`  | Stops the last run, if it only reads: see below                                                |
 
 Several statements run one after the other, up to the first that fails. The rows are those of the last one.
 
-A new `run()` replaces one that only reads. Statements that write finish first, so none is left half done.
+A new `run()` stops one that only reads, and replaces it. Statements that write finish first, so none is left half done.
 
 Run `BEGIN` and `COMMIT` together. A transaction that the text leaves open is rolled back, with an error that says so.
+
+### Cancel
+
+The Run button is off while a query runs, so add a button that stops it:
+
+```html
+@if (runner.rows.isLoading()) {
+<button (click)="runner.cancel()">Cancel</button>
+}
+```
+
+`rows` is `idle` then, without a value or an error, and the result does not appear later. When nothing runs, `cancel()` does nothing.
+
+- It does nothing either for text that writes, or that has anything else than queries in it, such as `BEGIN`, `SET` or `EXPLAIN ANALYZE`. All of that runs to its end.
+- DuckDB works in steps of about 0.1 seconds and stops after one, so the next run starts soon. A step takes longer while it reads a file over the network.
+- A query that returns an `ENUM` inside a list or a struct, and a `SUMMARIZE` without a `limit`, cannot be stopped. `rows` is `idle` at once, but the next run waits until DuckDB is done.
 
 ### Columns
 

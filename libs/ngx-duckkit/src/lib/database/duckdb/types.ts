@@ -75,7 +75,10 @@ export interface SeparateResult {
 
 /** @internal What `DuckDB.separateConnection()` gives. */
 export interface SeparateConnection {
-  /** Runs text without parameters, one at a time. */
+  /**
+   * Runs text without parameters, one at a time. The signal also stops the query in the worker,
+   * except one that cannot run in steps, such as with `RETURNING` or an ENUM inside a list.
+   */
   query(input: SqlQueryInit, options?: QueryOptions): Promise<SeparateResult>;
   /** Closes the connection, which rolls back what is open. */
   close(): void;

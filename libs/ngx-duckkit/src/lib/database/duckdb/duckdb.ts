@@ -190,10 +190,10 @@ export class DuckDB {
         }
         const signals = [signal, session.failure, destroyed];
         const { opened, queue } = current;
-        // One at a time, as a query that is dropped still runs to its end.
+        // One at a time: the next waits until DuckDB has stopped one that is aborted.
         const batches = await queue.run(async () => {
           const connection = await opened;
-          return runApart(connection, query).catch((cause: unknown) => {
+          return runApart(connection, query, signal).catch((cause: unknown) => {
             throw new SqlQueryError(query, cause);
           });
         }, signals);
@@ -353,10 +353,14 @@ async function run(
   }
 }
 
-/** Runs a query without parameters on a connection of its own, for that connection alone. */
+/**
+ * Runs a query without parameters on a connection of its own, for that connection alone. Settles
+ * only when DuckDB is done with it, also after `signal` aborts.
+ */
 async function runApart(
   connection: AsyncDuckDBConnection,
   { text }: SqlQuery,
+  signal: AbortSignal | undefined,
 ): Promise<readonly ArrowTable[]> {
   const set = PLAIN_SET.exec(text)?.[0];
   if (set !== undefined) {
@@ -370,13 +374,15 @@ async function runApart(
   } else {
     const streamed = await toStreamed(connection, text);
     try {
-      if (streamed) return await stream(connection, streamed);
+      if (streamed) return await stream(connection, streamed, signal);
     } catch (error) {
       // Streaming reports these in another shape. What does not parse has not run.
       const parsed = !messageOf(error).startsWith('{"exception_type":"Parser"');
       if (parsed && streamed === text) throw error;
     }
   }
+  // Not what was just cancelled, nor what nobody waits for: this one cannot be stopped.
+  signal?.throwIfAborted();
   return [await connection.query(text)];
 }
 
@@ -409,14 +415,29 @@ async function toStreamed(
   }
 }
 
-/** Runs in short steps, between which the worker answers other connections. */
+/**
+ * Runs in short steps, between which the worker answers other connections, and stops the query
+ * when `signal` aborts.
+ */
 async function stream(
   connection: AsyncDuckDBConnection,
   text: string,
+  signal: AbortSignal | undefined,
 ): Promise<readonly ArrowTable[]> {
-  const reader = await connection.send(text);
+  signal?.throwIfAborted();
+  const sending = connection.send(text);
+  // Makes send() reject. Should it fail, the query goes on to its end, and this waits for it.
+  const cancel = () => void connection.cancelSent().catch(() => undefined);
+  signal?.addEventListener('abort', cancel);
+  // Only until the result is there: after that there is nothing to cancel, only rows to leave.
+  const reader = await sending.finally(() =>
+    signal?.removeEventListener('abort', cancel),
+  );
   const batches: ArrowTable[] = [];
-  for await (const batch of reader) batches.push(batch);
+  for await (const batch of reader) {
+    signal?.throwIfAborted();
+    batches.push(batch);
+  }
   // The columns are known, and their names checked, also when there are no rows.
   return batches.length > 0
     ? batches

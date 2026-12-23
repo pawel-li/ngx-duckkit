@@ -8,7 +8,11 @@ import {
 } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import type { AsyncDuckDB } from '@duckdb/duckdb-wasm';
-import { nodeDuckDB, startBlockingDuckDB } from '../../../testing/node-duckdb';
+import {
+  nodeDuckDB,
+  startBlockingDuckDB,
+  startWorkerDuckDB,
+} from '../../../testing/node-duckdb';
 import { DuckkitError } from '../../core/errors/errors';
 import { SqlResultError } from '../../core/rows/errors';
 import { tableToColumns } from '../../core/rows/rows';
@@ -217,6 +221,149 @@ describe('DuckDB', () => {
       await expect(separate.query(sql`SELECT 3 AS a`)).rejects.toThrow(
         'destroyed',
       );
+    });
+
+    describe('in a worker', () => {
+      /** Hours of work, for a test that ends in seconds. */
+      const ENDLESS = sql`SELECT sum(sqrt(a.i * b.i)) AS s FROM range(3000000) a(i), range(3000000) b(i)`;
+
+      let db: AsyncDuckDB;
+      beforeEach(async () => {
+        db = await startWorkerDuckDB();
+      });
+      afterEach(() => db.terminate());
+
+      /** Starts a query, and waits until DuckDB runs it. */
+      async function begin(
+        separate: ReturnType<DuckDB['separateConnection']>,
+        query = ENDLESS,
+      ) {
+        const poll = vi.spyOn(db, 'pollPendingQuery');
+        const controller = new AbortController();
+        const running = separate.query(query, { signal: controller.signal });
+        running.catch(() => undefined);
+        await vi.waitFor(() => expect(poll).toHaveBeenCalled());
+        poll.mockRestore();
+        return { running, controller };
+      }
+
+      it('stops a query that is aborted, and only then runs the next', async () => {
+        const separate = setup({
+          instantiate: async () => db,
+        }).duckdb.separateConnection();
+        for (const text of [
+          ENDLESS.text,
+          // Not the text as it is, which must not run after all.
+          `SELECT 'a'::ENUM('a') AS e, s FROM (${ENDLESS.text})`,
+        ]) {
+          const { running, controller } = await begin(
+            separate,
+            toSqlQuery(text),
+          );
+          const start = vi.spyOn(db, 'startPendingQuery');
+          const run = vi.spyOn(db, 'runQuery');
+          const cancel = db.cancelPendingQuery.bind(db);
+          let stopped = false;
+          vi.spyOn(db, 'cancelPendingQuery').mockImplementation(async (id) => {
+            expect(start).not.toHaveBeenCalled();
+            expect(run).not.toHaveBeenCalled();
+            return (stopped = await cancel(id));
+          });
+
+          const next = separate.query(sql`SELECT 42 AS a`);
+          controller.abort(new Error('stop'));
+          await expect(running).rejects.toThrow('stop');
+          await expect(next).resolves.toMatchObject({ rows: [{ a: 42 }] });
+          expect(stopped).toBe(true);
+          expect(run.mock.calls.map(([, sent]) => sent)).toEqual([
+            'DESCRIBE SELECT 42 AS a',
+          ]);
+          vi.restoreAllMocks();
+        }
+      });
+
+      it('leaves the rows that it has not read yet', async () => {
+        const separate = setup({
+          instantiate: async () => db,
+        }).duckdb.separateConnection();
+        const controller = new AbortController();
+        const fetch = db.fetchQueryResults.bind(db);
+        const spy = vi
+          .spyOn(db, 'fetchQueryResults')
+          .mockImplementation((id) => {
+            controller.abort(new Error('stop'));
+            return fetch(id);
+          });
+        await expect(
+          separate.query(sql`FROM range(1000000)`, {
+            signal: controller.signal,
+          }),
+        ).rejects.toThrow('stop');
+        await expect(
+          separate.query(sql`SELECT 42 AS a`),
+        ).resolves.toMatchObject({ rows: [{ a: 42 }] });
+        // Of about 500, and two for the second query.
+        expect(spy.mock.calls.length).toBeLessThan(10);
+      });
+
+      it('keeps the transaction, for a ROLLBACK or more', async () => {
+        const separate = setup({
+          instantiate: async () => db,
+        }).duckdb.separateConnection();
+        await separate.query(sql`CREATE TABLE t AS SELECT 1 AS a`);
+        await separate.query(sql`BEGIN`);
+        await separate.query(sql`INSERT INTO t VALUES (2)`);
+        const { running, controller } = await begin(separate);
+        controller.abort(new Error('stop'));
+        await expect(running).rejects.toThrow('stop');
+
+        await expect(separate.query(sql`FROM t`)).resolves.toMatchObject({
+          rows: [{ a: 1 }, { a: 2 }],
+        });
+        await separate.query(sql`ROLLBACK`);
+        await expect(separate.query(sql`FROM t`)).resolves.toMatchObject({
+          rows: [{ a: 1 }],
+        });
+      });
+
+      it('waits for the end of a query that it fails to cancel', async () => {
+        const separate = setup({
+          instantiate: async () => db,
+        }).duckdb.separateConnection();
+        const cancel = vi
+          .spyOn(db, 'cancelPendingQuery')
+          .mockRejectedValue(new Error('no'));
+        const { running, controller } = await begin(
+          separate,
+          sql`SELECT sum(sqrt(a.i * b.i)) AS s FROM range(20000) a(i), range(5000) b(i)`,
+        );
+        const next = separate.query(sql`SELECT 42 AS a`);
+        controller.abort(new Error('stop'));
+        await expect(running).rejects.toThrow('stop');
+        await expect(next).resolves.toMatchObject({ rows: [{ a: 42 }] });
+        expect(cancel).toHaveBeenCalledTimes(1);
+      });
+
+      it('goes on in a new worker when this one dies while it cancels', async () => {
+        const failure = new AbortController();
+        WORKER_FAILURES.set(db, failure.signal);
+        const starts = [db, nodeDuckDB(blocking).db];
+        const { duckdb } = setup({
+          instantiate: async () => starts.shift() as AsyncDuckDB,
+        });
+        const separate = duckdb.separateConnection();
+        const { running, controller } = await begin(separate);
+        const waiting = separate.query(sql`SELECT 1 AS a`);
+
+        await db.terminate();
+        controller.abort(new Error('stop'));
+        failure.abort(new Error('crash'));
+        await expect(running).rejects.toThrow('stop');
+        await expect(waiting).rejects.toThrow('crash');
+        await expect(
+          separate.query(sql`SELECT 42 AS a`),
+        ).resolves.toMatchObject({ rows: [{ a: 42 }] });
+      });
     });
   });
 
