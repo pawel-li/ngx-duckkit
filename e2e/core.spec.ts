@@ -97,3 +97,29 @@ test('runs under the Content Security Policy that the docs give for self-hosted 
 
   await expect(ducks(page)).toHaveCount(3);
 });
+
+const loaded = ['Mallard brown Europe', 'Teal green Asia'];
+
+test('loads tables from relative URLs, through DuckDB and through HttpClient', async ({
+  page,
+}) => {
+  await page.goto('/?tables');
+
+  await expect(ducks(page)).toHaveText(loaded);
+});
+
+test('names a table that does not load, and loads all again on the next query', async ({
+  page,
+}) => {
+  const file = '**/data/origins.csv';
+  await page.route(file, (route) => route.fulfill({ status: 503 }));
+  await page.goto('/?tables');
+  await expect(field(page, 'error')).toContainText(
+    'The table "origins" did not load',
+  );
+
+  await page.unroute(file);
+  await page.getByRole('button', { name: 'Reload' }).click();
+  await expect(ducks(page)).toHaveText(loaded);
+  await expect(field(page, 'error')).toBeEmpty();
+});

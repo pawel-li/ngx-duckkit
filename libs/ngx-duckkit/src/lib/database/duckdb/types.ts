@@ -3,6 +3,7 @@ import { InstantiateDuckDBOptions } from '../instantiate/types';
 import { BigIntMode, SqlColumn, SqlRow } from '../../core/rows/types';
 import { SqlQueryInit } from '../../core/sql/types';
 import { TaskQueue } from '../../core/tasks/tasks';
+import { DuckDBTables } from '../tables/types';
 
 /** The started database and the connection every query runs on, as {@link DuckDBOptions.init} receives them. */
 export interface DuckDBInitContext {
@@ -22,8 +23,24 @@ export interface DuckDBSession extends DuckDBInitContext {
 /** Options for {@link provideDuckDB}. */
 export interface DuckDBOptions extends InstantiateDuckDBOptions {
   /**
-   * Runs once, after DuckDB starts and before the first query: create tables, load files,
-   * install extensions. Queries wait for it, and if it fails they fail with its error.
+   * Tables to load after DuckDB starts and before the first query, by name: from the URL of a
+   * CSV, TSV, Parquet or JSON file, or through `HttpClient` with `fromHttp()`. Queries wait for
+   * them. If one fails, they fail with an error that names it, and the next query tries again.
+   *
+   * A table that already exists, as a database from `instantiate` may have, is replaced.
+   *
+   * @example
+   * ```ts
+   * tables: {
+   *   orders: 'https://example.com/orders.parquet',
+   *   regions: fromHttp('/api/regions', { format: 'json' }),
+   * }
+   * ```
+   */
+  readonly tables?: DuckDBTables;
+  /**
+   * Runs once, after `tables` have loaded and before the first query: create other tables,
+   * change settings, install extensions. Queries wait for it, and if it fails they fail with its error.
    *
    * It runs in an injection context, so it can call `inject()` before its first `await`. Use the
    * `connection` it receives, not `DuckDB.query()`, which would wait for `init` itself to end.

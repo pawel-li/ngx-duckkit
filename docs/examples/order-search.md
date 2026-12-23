@@ -12,4 +12,5 @@ A search box that waits for a pause in typing, and pages of five rows. The old r
 
 - `debounced()` comes from Angular. Without it every key would send a query.
 - `ORDER BY` ends with `id`, so rows with the same date keep their order between pages.
-- `linkedSignal` holds the previous rows; without it the list would flash empty.
+- `keepPrevious: true` holds the last rows while a query runs; without it the list would flash empty.
+- `hasValue()` is false until the first rows arrive and after an error, when `value()` would throw.

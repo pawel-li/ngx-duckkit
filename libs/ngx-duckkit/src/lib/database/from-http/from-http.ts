@@ -1,0 +1,36 @@
+import { HttpClient } from '@angular/common/http';
+import { inject } from '@angular/core';
+import { formatOf } from '../tables/tables';
+import { DuckDBTableLoader } from '../tables/types';
+import { FromHttpOptions } from './types';
+
+/**
+ * Loads a table through `HttpClient`, so that the app's interceptors, authentication included,
+ * apply. For the `tables` of `provideDuckDB()`.
+ *
+ * @example
+ * ```ts
+ * provideDuckDB({
+ *   tables: { regions: fromHttp('/api/regions', { format: 'json' }) },
+ * });
+ * ```
+ */
+export function fromHttp(
+  url: string,
+  options: FromHttpOptions = {},
+): DuckDBTableLoader {
+  return async ({ signal }) => {
+    const http = inject(HttpClient);
+    const format = options.format ?? formatOf(url);
+    const buffer = await new Promise<ArrayBuffer>((resolve, reject) => {
+      const request = http.get(url, { responseType: 'arraybuffer' }).subscribe({
+        next: resolve,
+        error: reject,
+        // Nothing came, as when an interceptor returns EMPTY. No effect after a response.
+        complete: () => reject(new Error('the request gave no response.')),
+      });
+      signal.addEventListener('abort', () => request.unsubscribe());
+    });
+    return { data: new Uint8Array(buffer), format };
+  };
+}

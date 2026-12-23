@@ -16,6 +16,7 @@ A resource holding the rows of a query, as plain objects.
 - `query`: a function that returns a query. It runs again when a signal it reads changes, and gets `sql`, the [tag](/guide/queries#the-sql-tag), and `chain()`, which [waits for another resource](/guide/queries#using-the-result-of-another-resource). Return `undefined` to stay `idle`. A query that never changes can be passed as it is.
 - `parser`: a Standard Schema such as Zod's, an object with `parse(row)`, or a function. It gives the rows their type: see [Validating rows](/guide/validation).
 - `options.defaultValue`: the value while idle or loading. `undefined` by default.
+- `options.keepPrevious`: `true` holds the last rows in `value()` while a new query runs, instead of `defaultValue`. `false` by default. See [Keeping the last rows](/guide/queries#keep-previous).
 - `options.equal`, `options.injector`, `options.debugName`: as for Angular's `resource()`.
 
 A plain string does not compile, as values may be pasted into it. For SQL that you trust as a whole, such as text from an SQL editor, use `toSqlQuery(text)`.
@@ -24,14 +25,15 @@ A plain string does not compile, as values may be pasted into it. For SQL that y
 
 Creates a database for the application, or for one route and its children. It starts on the first query, and shuts down with its injector. Without it, `DuckDB` and `sqlResource()` throw.
 
-| Option        | Purpose                                                                                                   |
-| ------------- | --------------------------------------------------------------------------------------------------------- |
-| `init`        | `({ db, connection }) => …`: runs once, before the first query. See [Loading data](/guide/loading-data).  |
-| `bundles`     | Where DuckDB's files come from. Defaults to jsDelivr: see [Serving DuckDB yourself](/guide/self-hosting). |
-| `config`      | Passed to DuckDB-WASM's `open()`. An OPFS path [does not keep data](/guide/good-to-know#in-memory).       |
-| `logger`      | A DuckDB-WASM logger. Defaults to none.                                                                   |
-| `bigint`      | How 64-bit integers arrive: `'number'` (default) or `'bigint'`. See [Results](/guide/results).            |
-| `instantiate` | Starts the database your way, or gives one you have. It stays yours to shut down.                         |
+| Option        | Purpose                                                                                                                                                                                         |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tables`      | `{ name: source }`: tables to load before the first query. A source is the URL of a file, `fromHttp()`, or a function that returns `{ data, format }`. See [Loading data](/guide/loading-data). |
+| `init`        | `({ db, connection }) => …`: runs once, after `tables` have loaded and before the first query. See [With your own SQL](/guide/loading-data#with-your-own-sql).                                  |
+| `bundles`     | Where DuckDB's files come from. Defaults to jsDelivr: see [Serving DuckDB yourself](/guide/self-hosting).                                                                                       |
+| `config`      | Passed to DuckDB-WASM's `open()`. An OPFS path [does not keep data](/guide/good-to-know#in-memory).                                                                                             |
+| `logger`      | A DuckDB-WASM logger. Defaults to none.                                                                                                                                                         |
+| `bigint`      | How 64-bit integers arrive: `'number'` (default) or `'bigint'`. See [Results](/guide/results).                                                                                                  |
+| `instantiate` | Starts the database your way, or gives one you have. It stays yours to shut down.                                                                                                               |
 
 ## DuckDB {#duckdb}
 
@@ -49,6 +51,7 @@ Inject it for writes, one-off queries and the DuckDB-WASM API.
 
 | Export                                                         | Purpose                                                                                                            |
 | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `fromHttp(url, { format })`                                    | Loads a table through `HttpClient`, for [`tables`](/guide/loading-data#from-your-own-api)                          |
 | `sql`                                                          | Builds a query with bound values: see [Writing queries](/guide/queries#the-sql-tag)                                |
 | `toSqlQuery()`                                                 | Turns SQL text you trust, or a `{ text, params }` object, into a query. `undefined` passes through                 |
 | `sqlIdentifier()`                                              | Quotes a table or column name known only at run time: ``sql`SELECT * FROM ${sqlIdentifier(table)}` ``              |

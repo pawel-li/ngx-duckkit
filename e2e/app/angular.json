@@ -17,6 +17,11 @@
             "outputPath": "dist",
             "assets": [
               {
+                "glob": "**/*",
+                "input": "data",
+                "output": "data"
+              },
+              {
                 "glob": "{duckdb-mvp.wasm,duckdb-eh.wasm,duckdb-browser-mvp.worker.js,duckdb-browser-eh.worker.js}",
                 "input": "node_modules/@duckdb/duckdb-wasm/dist",
                 "output": "duckdb"

@@ -12,6 +12,13 @@ import { SqlQuery, SqlQueryInit, SqlTag } from '../../core/sql/types';
 export interface SqlResourceOptions<T> {
   /** Value of the resource while it is idle or loading, and after `destroy()`. Defaults to `undefined`. */
   defaultValue?: NoInfer<T[]>;
+  /**
+   * Whether `value()` holds the last rows while a new query runs, instead of `defaultValue`, so
+   * that a table does not flash empty. `status()` is `loading` as without it. Rows from `set()`
+   * count too. The rows are forgotten when the resource goes `idle`; after an error, the next
+   * load shows the last good ones again. Defaults to `false`.
+   */
+  keepPrevious?: boolean;
   /** Equality function for the rows; when it says two results are equal, `value()` does not notify. */
   equal?: ValueEqualityFn<T[]>;
   /** Injector to create the resource in. Defaults to the current injection context. */

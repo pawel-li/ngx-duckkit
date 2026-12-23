@@ -1,0 +1,104 @@
+import { Injector, runInInjectionContext } from '@angular/core';
+import { DUCKKIT_ERROR_CODE } from '../../core/errors/constants';
+import { messageOf } from '../../core/errors/errors';
+import { sqlIdentifier } from '../../core/sql/sql';
+import { abortable, throwIfAborted } from '../../core/tasks/tasks';
+import { AbortSignals } from '../../core/tasks/types';
+import type { DuckDBInitContext } from '../duckdb/types';
+import { DuckDBStartError } from '../instantiate/errors';
+import { TABLE_READERS } from './constants';
+import {
+  DuckDBTableContext,
+  DuckDBTableFile,
+  DuckDBTableFormat,
+  DuckDBTables,
+} from './types';
+
+/**
+ * Creates `tables`, replacing those that a failed start left in a database that outlives it.
+ *
+ * All loaders start at once, so their files download together, and each can call `inject()`.
+ * The tables are then created one by one, in the order given. The first that fails ends it,
+ * with a {@link DuckDBStartError} that names the table, and aborts the other downloads.
+ */
+export async function loadTables(
+  tables: DuckDBTables,
+  database: DuckDBInitContext,
+  injector: Injector,
+  signals: AbortSignals,
+): Promise<void> {
+  const stop = new AbortController();
+  const context: DuckDBTableContext = { signal: stop.signal };
+  const loading = Object.entries(tables).map(([name, source]) => {
+    // Async, so that a loader that throws at once fails like one that rejects.
+    const file = (async () =>
+      typeof source === 'string'
+        ? source
+        : runInInjectionContext(injector, () => source(context)))();
+    // One that fails is reported in its turn, or not at all if another failed before it.
+    file.catch(() => undefined);
+    return { name, file };
+  });
+
+  try {
+    for (const { name, file } of loading) {
+      try {
+        const source = await abortable(file, signals);
+        await abortable(createTable(name, source, database, signals), signals);
+      } catch (cause) {
+        throw new DuckDBStartError(
+          DUCKKIT_ERROR_CODE.START_FAILED,
+          `[ngx-duckkit] The table "${name}" did not load: ${messageOf(cause)}`,
+          { cause },
+        );
+      }
+    }
+  } finally {
+    stop.abort();
+  }
+}
+
+/** The format that the extension of a URL's path gives. Throws when it gives none. */
+export function formatOf(url: string): DuckDBTableFormat {
+  // The query string stays out of the message too, as it may hold a key.
+  const path = url.replace(/[?#].*$/s, '');
+  const extension = /\.([^./]+)$/.exec(path)?.[1].toLowerCase() ?? '';
+  if (Object.hasOwn(TABLE_READERS, extension))
+    return extension as DuckDBTableFormat;
+  throw new Error(
+    `the extension of "${path}" is none of ${Object.keys(TABLE_READERS).join(', ')}. Give the format with fromHttp(url, { format }), or create the table in init.`,
+  );
+}
+
+async function createTable(
+  name: string,
+  source: string | DuckDBTableFile,
+  { db, connection }: DuckDBInitContext,
+  signals: AbortSignals,
+): Promise<void> {
+  const create = (path: string, format: DuckDBTableFormat) =>
+    connection.query(
+      `CREATE OR REPLACE TABLE ${sqlIdentifier(name).text} AS FROM ${TABLE_READERS[format]}('${path.replaceAll("'", "''")}')`,
+    );
+
+  if (typeof source === 'string') {
+    await create(absolute(source), formatOf(source));
+    return;
+  }
+
+  // Our own name, which no file of the app has.
+  const path = `ngx-duckkit-table-${Math.random().toString(36).slice(2)}`;
+  await db.registerFileBuffer(path, source.data);
+  try {
+    throwIfAborted(signals);
+    await create(path, source.format);
+  } finally {
+    // A file that is not dropped must not hide the query's own error.
+    await db.dropFile(path).catch(() => undefined);
+  }
+}
+
+/** DuckDB takes a relative URL for a local file, so it needs the page's base URL in front. */
+function absolute(url: string): string {
+  return URL.canParse(url) ? url : new URL(url, document.baseURI).href;
+}
