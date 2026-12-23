@@ -13,7 +13,7 @@ sqlResource(query, parser, options?)
 
 A resource holding the rows of a query, as plain objects.
 
-- `query`: a function that returns a query. It runs again when a signal it reads changes, and gets `sql`, the [tag](/guide/queries#the-sql-tag), and `chain()`, which [waits for another resource](/guide/queries#using-the-result-of-another-resource). Return `undefined` to stay `idle`. A query that never changes can be passed as it is.
+- `query`: a function that returns a query. It runs again when a signal it reads changes, and gets `sql`, the [tag](/guide/queries#the-sql-tag), `table(name)`, which gives a quoted name and [follows `refresh()`](/guide/queries#table), and `chain()`, which [waits for another resource](/guide/queries#using-the-result-of-another-resource). Return `undefined` to stay `idle`. A query that never changes can be passed as it is.
 - `parser`: a Standard Schema such as Zod's, an object with `parse(row)`, or a function. It gives the rows their type: see [Validating rows](/guide/validation).
 - `options.defaultValue`: the value while idle or loading. `undefined` by default.
 - `options.keepPrevious`: `true` holds the last rows in `value()` while a new query runs, instead of `defaultValue`. `false` by default. See [Keeping the last rows](/guide/queries#keep-previous).
@@ -40,13 +40,14 @@ Creates a database for the application, or for one route and its children. It st
 
 Inject it for writes, one-off queries and the DuckDB-WASM API.
 
-| Member                        | What it gives                                                                                  |
-| ----------------------------- | ---------------------------------------------------------------------------------------------- |
-| `query<T>(query, { signal })` | A promise of the rows. Rejects with one of the [errors](/guide/errors), or the signal's reason |
-| `status()`                    | `'idle'`, `'loading'`, `'ready'` or `'error'`                                                  |
-| `error()`                     | Why the status is `'error'`. The next query tries again                                        |
-| `database()`                  | DuckDB-WASM's `AsyncDuckDB`, to register files or insert Arrow tables                          |
-| `connection()`                | The connection `query()` runs on: see [Good to know](/guide/good-to-know#connection-is-shared) |
+| Member                        | What it gives                                                                                                     |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `query<T>(query, { signal })` | A promise of the rows. Rejects with one of the [errors](/guide/errors), or the signal's reason                    |
+| `refresh(table)`              | Loads one of the `tables` again and replaces it: see [Loading newer data](/guide/loading-data#loading-newer-data) |
+| `status()`                    | `'idle'`, `'loading'`, `'ready'` or `'error'`                                                                     |
+| `error()`                     | Why the status is `'error'`. The next query tries again                                                           |
+| `database()`                  | DuckDB-WASM's `AsyncDuckDB`, to register files or insert Arrow tables                                             |
+| `connection()`                | The connection `query()` runs on: see [Good to know](/guide/good-to-know#connection-is-shared)                    |
 
 ## Other exports
 

@@ -85,12 +85,30 @@ Read a file the user picks, without uploading it: see [Open a CSV file](/example
 
 ## Loading newer data
 
-What `tables` and `init` load is a snapshot, taken on every page load unless you [keep the database](/guide/persistence). To refresh it, replace the table and reload the resources that read it:
+What `tables` and `init` load is a snapshot, taken on every page load unless you [keep the database](/guide/persistence). `refresh()` gets one of the `tables` from its source again and replaces it:
 
 ```ts
-await this.duckdb.query(sql`CREATE OR REPLACE TABLE orders AS FROM 'https://example.com/orders.parquet'`);
-this.orders.reload();
+readonly #duckdb = inject(DuckDB);
+
+readonly orders = sqlResource<Order>(
+  ({ sql, table }) => sql`SELECT * FROM ${table('orders')} WHERE region = ${this.region()}`,
+  { keepPrevious: true },
+);
+
+refresh() {
+  return this.#duckdb.refresh('orders');
+}
 ```
+
+A resource that names the table with `table()` runs again by itself. One that writes `FROM orders` does not: call its `reload()`. `keepPrevious` holds the old rows until the new ones arrive, so nothing flashes.
+
+- If the refresh fails, it rejects with the code `refresh-failed` and the table keeps its rows.
+- With `fromHttp()` or a function of your own, queries go on while the file downloads. When DuckDB downloads a URL itself, they wait for it.
+- When two refreshes of one table overlap, the one called last wins.
+- Tables that `init` made from it are not updated. For a table that is not in `tables`, run `CREATE OR REPLACE TABLE` with `DuckDB.query()`, then call `reload()`.
+- What people changed in the table is replaced too.
+
+With TanStack Query, [invalidate its queries](/guide/tanstack-query#loading-newer-data) after a refresh.
 
 ## Good practice
 
