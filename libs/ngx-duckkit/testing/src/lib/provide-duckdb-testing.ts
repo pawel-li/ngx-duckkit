@@ -17,7 +17,7 @@ import type { BlockingDuckDB, DuckDBTestingOptions } from './types';
  * `DuckDB.query()` run real SQL, with no browser and no Web Worker.
  *
  * Use it in place of `provideDuckDB()`. Each injector gets an empty database of its own, so
- * nothing passes from one test to the next, and `init` runs again for each.
+ * nothing passes from one test to the next, and `tables` and `init` run again for each.
  *
  * @example
  * ```ts
@@ -43,10 +43,17 @@ export function provideDuckDBTesting(
  * Creates the service in an injector of its own, as `instantiate` cannot tell which injector it
  * starts a database for: the same providers may be used by many tests.
  */
-function createDuckDB({ init, bigint }: DuckDBTestingOptions): DuckDB {
+function createDuckDB({ tables, init, bigint }: DuckDBTestingOptions): DuckDB {
   const database = new TestDatabase();
   const injector = createEnvironmentInjector(
-    [provideDuckDB({ init, bigint, instantiate: () => database.start() })],
+    [
+      provideDuckDB({
+        tables,
+        init,
+        bigint,
+        instantiate: () => database.start(),
+      }),
+    ],
     inject(EnvironmentInjector),
   );
   inject(DestroyRef).onDestroy(() => {

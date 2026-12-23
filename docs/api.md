@@ -65,6 +65,6 @@ Inject it for writes, one-off queries and the DuckDB-WASM API.
 
 ## ngx-duckkit/testing {#testing}
 
-| Export                           | Purpose                                                                                                                                      |
-| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `provideDuckDBTesting(options?)` | Runs a real DuckDB in Node, with a new database for each test. Takes `init` and `bigint` of `provideDuckDB()`. See [Testing](/guide/testing) |
+| Export                           | Purpose                                                                                                                                                |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `provideDuckDBTesting(options?)` | Runs a real DuckDB in Node, with a new database for each test. Takes `tables`, `init` and `bigint` of `provideDuckDB()`. See [Testing](/guide/testing) |

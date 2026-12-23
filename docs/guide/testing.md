@@ -18,11 +18,11 @@ This is the component it tests:
 
 ## Options
 
-`provideDuckDBTesting()` takes [`init` and `bigint`](/api#provide-duckdb), which work as in `provideDuckDB()`. The other options concern the browser.
+`provideDuckDBTesting()` takes [`tables`, `init` and `bigint`](/api#provide-duckdb), which work as in `provideDuckDB()`. The other options concern the browser.
 
 ## A database for each test
 
-Every `TestBed` gets an empty database with the default settings, and runs `init` for it. Tables, settings and registered files do not pass from one test to the next. TestBed shuts the database down after each test, and later calls on it reject.
+Every `TestBed` gets an empty database with the default settings, and loads `tables` and runs `init` for it. Tables, settings and registered files do not pass from one test to the next. TestBed shuts the database down after each test, and later calls on it reject.
 
 The first test in a file waits about half a second for DuckDB to start, or some seconds on a busy CI machine: if it times out, raise Vitest's `testTimeout`. The next ones use the same engine with a new database, which takes about 10 ms. Tests that need two databases at once, for two injectors, start a second engine.
 
@@ -42,13 +42,13 @@ To check a query alone, call `TestBed.inject(DuckDB).query()` and compare the ro
 
 ## Loading from an API
 
-An `init` that [fetches with `HttpClient`](/guide/loading-data#from-your-own-api) works with Angular's `HttpTestingController`. Start a query first, as `init` runs only then:
+Tables that load with [`fromHttp()`](/guide/loading-data#from-your-own-api) work with Angular's `HttpTestingController`. Start a query first, as they load only then:
 
 <<< ../../apps/demo/src/app/testing/http.spec.ts
 
 ## What differs from the browser
 
-- **DuckDB cannot read a URL.** `FROM 'https://…'` fails with `No files found`. Create the table in the test's `init`, or register the content with `registerFileText()` or `registerFileBuffer()`.
+- **DuckDB cannot read a URL.** `FROM 'https://…'` fails with `No files found`, and so does a URL in `tables`. Use `fromHttp()`, create the table in the test's `init`, or register the content with `registerFileText()` or `registerFileBuffer()`.
 - **File names are files on your disk**, relative to the folder the tests run from. `FROM 'fixtures/orders.csv'` reads a fixture, and `COPY … TO 'orders.csv'` writes a real file, which stays there after the test.
 - **Parquet and JSON need a download**, as in the browser. The first test that reads them fetches the reader from `extensions.duckdb.org` and keeps it in `~/.duckdb/extensions`, so later runs work offline. Give that first test a longer timeout, and cache the folder in CI. Without a network, and without the file, the query fails with an error that says so. CSV needs no download.
 - **Queries block the test while they run**, as there is no worker. A failing worker cannot be tested here.

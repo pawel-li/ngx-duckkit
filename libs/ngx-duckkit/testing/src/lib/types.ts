@@ -1,7 +1,10 @@
 import type { ArrowTable, DuckDBOptions } from 'ngx-duckkit';
 
 /** Options for {@link provideDuckDBTesting}: those of `provideDuckDB()` that do not concern the browser. */
-export type DuckDBTestingOptions = Pick<DuckDBOptions, 'init' | 'bigint'>;
+export type DuckDBTestingOptions = Pick<
+  DuckDBOptions,
+  'tables' | 'init' | 'bigint'
+>;
 
 /** What DuckDB-WASM's `AsyncDuckDB` and its connections do through a worker, done at once. */
 export interface BlockingStatement {
