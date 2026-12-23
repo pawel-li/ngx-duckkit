@@ -2,6 +2,7 @@ import { CurrencyPipe, DatePipe } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
+  computed,
   debounced,
   linkedSignal,
   signal,
@@ -73,13 +74,13 @@ export class OrderSearch {
       WHERE product ILIKE ${`%${this.#settled.value()}%`}
       ORDER BY ordered_on DESC, id
       LIMIT ${PAGE_SIZE} OFFSET ${this.page() * PAGE_SIZE}`,
+    // Keeps the last rows on screen while the next ones load.
+    { keepPrevious: true },
   );
 
-  // Keeps the last rows on screen while the next ones load.
-  protected readonly rows = linkedSignal<Order[] | undefined, Order[]>({
-    source: () => (this.#orders.hasValue() ? this.#orders.value() : undefined),
-    computation: (rows, previous) => rows ?? previous?.value ?? [],
-  });
+  protected readonly rows = computed(() =>
+    this.#orders.hasValue() ? this.#orders.value() : [],
+  );
 
   protected turn(by: number): void {
     this.page.update((page) => page + by);

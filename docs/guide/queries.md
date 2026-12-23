@@ -41,6 +41,24 @@ readonly orders = sqlResource<Order>(({ sql }) => {
 });
 ```
 
+## Keeping the last rows while loading {#keep-previous}
+
+While a new query runs, `value()` goes back to `defaultValue`, so a table flashes empty. With `keepPrevious` it holds the last rows until the new ones arrive:
+
+```ts
+readonly orders = sqlResource<Order>(
+  ({ sql }) => sql`SELECT * FROM orders WHERE region = ${this.region()}`,
+  { defaultValue: [], keepPrevious: true },
+);
+```
+
+`status()` is still `loading`, so `isLoading()` can dim the table meanwhile.
+
+- The first load has no rows to keep, so it gives `defaultValue`.
+- When the query function returns `undefined`, the rows are forgotten.
+- After an error `value()` throws, as without the option. The next load shows the last good rows again.
+- Rows from `set()` or `update()` count as the last ones.
+
 ## Using the result of another resource
 
 `chain()` waits for another resource and gives its value:

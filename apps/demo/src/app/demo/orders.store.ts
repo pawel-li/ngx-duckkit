@@ -1,9 +1,8 @@
-import { Resource, computed, debounced, linkedSignal } from '@angular/core';
+import { computed, debounced } from '@angular/core';
 import {
   patchState,
   signalStore,
   withComputed,
-  withLinkedState,
   withMethods,
   withProps,
   withState,
@@ -47,22 +46,28 @@ export const OrdersStore = signalStore(
         ${search ? sql`AND product ILIKE ${`%${search}%`}` : sql``}`;
     };
 
+    // While a new query runs, value() holds the rows of the last one, so the page does not flash empty.
+    const options = { defaultValue: [], keepPrevious: true };
+
     return {
       _summary: sqlResource<RegionSummary>(
         ({ sql }) =>
           sql`SELECT region, count(*) AS orders, sum(amount) AS revenue
               FROM orders ${where(sql)}
               GROUP BY region ORDER BY revenue DESC`,
+        options,
       ),
       _top: sqlResource<Order>(
         ({ sql }) =>
           sql`SELECT * FROM orders ${where(sql)} ORDER BY amount DESC, id LIMIT 8`,
+        options,
       ),
     };
   }),
-  withLinkedState(({ _summary, _top }) => ({
-    summary: lastRows(_summary),
-    top: lastRows(_top),
+  withComputed(({ _summary, _top }) => ({
+    // value() throws after an error, which the page shows on its own.
+    summary: computed(() => (_summary.hasValue() ? _summary.value() : [])),
+    top: computed(() => (_top.hasValue() ? _top.value() : [])),
   })),
   withComputed(({ summary, _summary, _top }) => ({
     orderCount: computed(() => summary().reduce((sum, r) => sum + r.orders, 0)),
@@ -86,11 +91,3 @@ export const OrdersStore = signalStore(
     },
   })),
 );
-
-/** The rows a resource last loaded, kept while it loads new ones so the page does not flash empty. */
-function lastRows<T>(resource: Resource<T[] | undefined>) {
-  return linkedSignal<T[] | undefined, T[]>({
-    source: () => (resource.hasValue() ? resource.value() : undefined),
-    computation: (rows, previous) => rows ?? previous?.value ?? [],
-  });
-}

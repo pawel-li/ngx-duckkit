@@ -96,6 +96,7 @@ src/
   lib/
     resource/            what components call
       sql-resource/      sqlResource(), the Angular resource
+      keep-previous/     a resource that holds its last value while loading
     database/            DuckDB-WASM inside Angular
       duckdb/            the DuckDB service and provideDuckDB()
       instantiate/       starts DuckDB-WASM in a Web Worker
