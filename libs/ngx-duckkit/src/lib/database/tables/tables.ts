@@ -1,6 +1,7 @@
 import { Injector, runInInjectionContext } from '@angular/core';
 import { DUCKKIT_ERROR_CODE } from '../../core/errors/constants';
 import { messageOf } from '../../core/errors/errors';
+import { tableToRows } from '../../core/rows/rows';
 import { sqlIdentifier } from '../../core/sql/sql';
 import { abortable, throwIfAborted } from '../../core/tasks/tasks';
 import { AbortSignals } from '../../core/tasks/types';
@@ -56,6 +57,24 @@ export async function loadTables(
   } finally {
     stop.abort();
   }
+}
+
+/** Those of `tables` that the database does not have yet, as one kept from an earlier visit may. */
+export async function missingTables(
+  tables: DuckDBTables,
+  { connection }: DuckDBInitContext,
+): Promise<DuckDBTables> {
+  const rows = tableToRows(
+    await connection.query(
+      'SELECT lower(table_name) AS name FROM information_schema.tables WHERE table_catalog = current_database() AND table_schema = current_schema()',
+    ),
+  );
+  const existing = new Set(rows.map(({ name }) => name));
+  return Object.fromEntries(
+    Object.entries(tables).filter(
+      ([name]) => !existing.has(name.toLowerCase()),
+    ),
+  );
 }
 
 /** The format that the extension of a URL's path gives. Throws when it gives none. */

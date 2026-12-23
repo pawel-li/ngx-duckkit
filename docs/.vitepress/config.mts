@@ -36,6 +36,7 @@ export default defineConfig({
         text: 'Guide',
         items: [
           { text: 'Loading data', link: '/guide/loading-data' },
+          { text: 'Keeping data', link: '/guide/persistence' },
           { text: 'Writing queries', link: '/guide/queries' },
           { text: 'Validating rows', link: '/guide/validation' },
           { text: 'Results and types', link: '/guide/results' },

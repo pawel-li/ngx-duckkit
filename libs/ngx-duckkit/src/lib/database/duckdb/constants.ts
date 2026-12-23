@@ -1,4 +1,5 @@
 import { InjectionToken } from '@angular/core';
+import type { AsyncDuckDBConnection } from '@duckdb/duckdb-wasm';
 import { DuckDBOptions } from './types';
 
 /** The options given to {@link provideDuckDB}. */
@@ -13,6 +14,12 @@ export const PLAIN_SET = new RegExp(
   `${START}(?:re)?set(?=\\s+(?!session\\b|local\\b|global\\b|variable\\b))`,
   'i',
 );
+/** Finds a `BEGIN` or `START TRANSACTION` anywhere, also after other statements. */
+export const BEGIN = /\b(?:begin|start\s+transaction)\b/i;
+
+/** Connections that ran a {@link BEGIN}, until a query finds that the transaction has ended. */
+export const MAY_HAVE_BEGUN = new WeakSet<AsyncDuckDBConnection>();
+
 /** The start of a statement that gives rows only with `RETURNING`. */
 export const WRITE = new RegExp(
   `${START}(?:create|insert|update|delete|merge|copy)\\b`,

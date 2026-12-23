@@ -49,6 +49,20 @@ class ExtensionRequest {
   response: ArrayBuffer | undefined;
   #url = '';
 
+  /** From DuckDB 2 on it reads the bytes as text where there is a `document`, one character each. */
+  get responseText(): string {
+    const bytes = new Uint8Array(this.response ?? new ArrayBuffer(0));
+    let text = '';
+    // In parts, as a function takes only so many arguments.
+    for (let from = 0; from < bytes.length; from += 0x8000)
+      text += String.fromCharCode(...bytes.subarray(from, from + 0x8000));
+    return text;
+  }
+
+  overrideMimeType(): void {
+    // `responseText` always gives bytes.
+  }
+
   open(_method: string, url: string): void {
     this.#url = url;
   }

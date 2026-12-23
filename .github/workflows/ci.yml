@@ -31,11 +31,15 @@ jobs:
       - run: npx nx run-many -t lint test build
       # Fails on dead links, and on examples that are not there.
       - run: npm run build:docs
+      # The version that opfs() needs, as in e2e/build-app.mjs. It handles errors in a transaction
+      # in another way.
+      - run: npm install --no-save @duckdb/duckdb-wasm@1.33.1-dev136.0
+      - run: npx nx run-many -t test --skip-nx-cache
 
   # The packed library in a clean app, in real browsers with a real worker.
   e2e:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

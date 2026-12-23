@@ -1,5 +1,6 @@
 import {
   BlockingConnection,
+  duckdbDistFiles,
   startBlockingDuckDB,
 } from '../../../testing/node-duckdb';
 import { TimeUnit, Type } from 'apache-arrow';
@@ -237,11 +238,17 @@ describe('tableToRows', () => {
   });
 
   it('refuses a struct with unnamed fields, as one object cannot hold them all', () => {
-    expect(thrown(`SELECT [(1, 2)] AS pair`)).toMatchObject({
-      code: 'unsupported-type',
-      columns: ['pair'],
-      message: expect.stringMatching(/Column "pair" .*struct_pack/),
-    });
+    const text = `SELECT [(1, 2)] AS pair`;
+    if (duckdbDistFiles().includes('duckdb-base.wasm')) {
+      // DuckDB 2 names them.
+      expect(rows(text)).toEqual([{ pair: [{ element1: 1, element2: 2 }] }]);
+    } else {
+      expect(thrown(text)).toMatchObject({
+        code: 'unsupported-type',
+        columns: ['pair'],
+        message: expect.stringMatching(/Column "pair" .*struct_pack/),
+      });
+    }
     expect(rows(`SELECT NULL::STRUCT(a INTEGER) AS s`)).toEqual([{ s: null }]);
   });
 

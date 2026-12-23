@@ -22,7 +22,7 @@
                 "output": "data"
               },
               {
-                "glob": "{duckdb-mvp.wasm,duckdb-eh.wasm,duckdb-browser-mvp.worker.js,duckdb-browser-eh.worker.js}",
+                "glob": "duckdb-{mvp,eh,base,browser-mvp.worker,browser-eh.worker,browser-base.worker}.{wasm,js}",
                 "input": "node_modules/@duckdb/duckdb-wasm/dist",
                 "output": "duckdb"
               }

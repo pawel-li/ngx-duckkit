@@ -19,7 +19,7 @@ provideDuckDB({
 
 If a table does not load, queries fail with a `DuckDBStartError` that names it, and the next query loads everything again.
 
-A table that already exists is replaced, data included. A database of your own, given with `instantiate`, may have one when loading starts.
+A table that already exists is replaced, data included. A database of your own, given with `instantiate`, may have one when loading starts. Only with [`storage`](/guide/persistence#tables-load-once) does it stay as it is.
 
 ## From a file on a server
 
@@ -85,7 +85,7 @@ Read a file the user picks, without uploading it: see [Open a CSV file](/example
 
 ## Loading newer data
 
-What `tables` and `init` load is a snapshot. To refresh it, replace the table and reload the resources that read it:
+What `tables` and `init` load is a snapshot, taken on every page load unless you [keep the database](/guide/persistence). To refresh it, replace the table and reload the resources that read it:
 
 ```ts
 await this.duckdb.query(sql`CREATE OR REPLACE TABLE orders AS FROM 'https://example.com/orders.parquet'`);

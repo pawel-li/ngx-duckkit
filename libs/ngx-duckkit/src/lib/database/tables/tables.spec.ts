@@ -13,7 +13,7 @@ import { DuckDB, provideDuckDB } from '../duckdb/duckdb';
 import { DuckDBInitContext, DuckDBOptions } from '../duckdb/types';
 import { WORKER_FAILURES } from '../instantiate/constants';
 import { DuckDBStartError } from '../instantiate/errors';
-import { formatOf } from './tables';
+import { formatOf, missingTables } from './tables';
 import { DuckDBTableFile } from './types';
 
 type Blocking = Awaited<ReturnType<typeof startBlockingDuckDB>>;
@@ -305,6 +305,27 @@ describe('provideDuckDB({ tables })', () => {
     });
     expect(load).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
+  });
+});
+
+describe('missingTables', () => {
+  it('leaves out the tables and views that exist, in any case, but not those elsewhere', async () => {
+    const { db } = nodeDuckDB(await startBlockingDuckDB());
+    const connection = await db.connect();
+    await connection.query(`
+      CREATE TABLE "Orders" (i INTEGER); CREATE VIEW seen AS SELECT 1 AS i;
+      CREATE SCHEMA raw; CREATE TABLE raw.trips (i INTEGER);
+      ATTACH ':memory:' AS other; CREATE TABLE other.ponds (i INTEGER)`);
+    const tables = {
+      orders: 'a.csv',
+      SEEN: 'b.csv',
+      trips: 'c.csv',
+      ponds: 'd.csv',
+    };
+    await expect(missingTables(tables, { db, connection })).resolves.toEqual({
+      trips: 'c.csv',
+      ponds: 'd.csv',
+    });
   });
 });
 
