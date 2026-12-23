@@ -16,6 +16,7 @@ A resource holding the rows of a query, as plain objects.
 - `query`: a function that returns a query. It runs again when a signal it reads changes, and gets `sql`, the [tag](/guide/queries#the-sql-tag), and `chain()`, which [waits for another resource](/guide/queries#using-the-result-of-another-resource). Return `undefined` to stay `idle`. A query that never changes can be passed as it is.
 - `parser`: a Standard Schema such as Zod's, an object with `parse(row)`, or a function. It gives the rows their type: see [Validating rows](/guide/validation).
 - `options.defaultValue`: the value while idle or loading. `undefined` by default.
+- `options.keepPrevious`: `true` holds the last rows in `value()` while a new query runs, instead of `defaultValue`. `false` by default. See [Keeping the last rows](/guide/queries#keep-previous).
 - `options.equal`, `options.injector`, `options.debugName`: as for Angular's `resource()`.
 
 A plain string does not compile, as values may be pasted into it. For SQL that you trust as a whole, such as text from an SQL editor, use `toSqlQuery(text)`.
