@@ -18,7 +18,7 @@ export interface DuckDBSession extends DuckDBInitContext {
   readonly queue: TaskQueue;
   /** Aborts when the worker fails; `undefined` for a database `instantiateDuckDB()` did not start. */
   readonly failure: AbortSignal | undefined;
-  /** Where `tables` were created, if `init` may have chosen another schema since. */
+  /** Where `tables` were created, if there are any. */
   readonly schema: TableSchema | undefined;
 }
 

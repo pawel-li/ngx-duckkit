@@ -17,7 +17,7 @@ provideDuckDB({
 });
 ```
 
-If a table does not load, queries fail with a `DuckDBStartError` that names it, and the next query loads everything again.
+If a table does not load, queries fail with a `DuckDBStartError` that names it, and the next query loads everything again. An empty file, or a response without a body, does not load either: it does not say what the columns are.
 
 A table that already exists is replaced, data included. A database of your own, given with `instantiate`, may have one when loading starts. Only with [`storage`](/guide/persistence#tables-load-once) does it stay as it is.
 
@@ -103,6 +103,7 @@ refresh() {
 A resource that names the table with `table()` runs again by itself. One that writes `FROM orders` does not: call its `reload()`. `keepPrevious` holds the old rows until the new ones arrive, so nothing flashes.
 
 - If the refresh fails, it rejects with the code `refresh-failed` and the table keeps its rows.
+- For an empty JSON array, `[]`, the table loses its rows and keeps its columns.
 - Queries go on with the old rows while the file downloads.
 - The browser asks the server for the file even when its cache has a copy. In a function of your own, do so when `refresh` is `true`: `async ({ signal, refresh }) => …`.
 - When two refreshes of one table overlap, the one called last wins.

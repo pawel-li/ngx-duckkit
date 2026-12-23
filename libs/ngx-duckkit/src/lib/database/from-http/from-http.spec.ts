@@ -157,6 +157,22 @@ describe('fromHttp', () => {
     );
   });
 
+  it('takes a response without a body, as a 204 is, for an empty file', async () => {
+    const { duckdb, request } = setup({ ducks: fromHttp('/ducks.csv') });
+    const failed = duckdb.query(sql`SELECT 1`).catch((e: unknown) => e);
+
+    (await request('/ducks.csv')).flush(null, {
+      status: 204,
+      statusText: 'No Content',
+    });
+
+    expect(await failed).toMatchObject({
+      code: 'start-failed',
+      message:
+        '[ngx-duckkit] The table "ducks" did not load: the file is empty.',
+    });
+  });
+
   it('leaves a response that an interceptor keeps as it was', async () => {
     const kept = new HttpResponse({ body: bytes('id\n1\n') });
     const { duckdb, db } = setup(

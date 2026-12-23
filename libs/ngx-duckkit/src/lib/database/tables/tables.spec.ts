@@ -13,7 +13,7 @@ import { DuckDB, provideDuckDB } from '../duckdb/duckdb';
 import { DuckDBInitContext, DuckDBOptions } from '../duckdb/types';
 import { WORKER_FAILURES } from '../instantiate/constants';
 import { DuckDBStartError } from '../instantiate/errors';
-import { formatOf, missingTables } from './tables';
+import { formatOf, isEmptyArray, missingTables } from './tables';
 import { DuckDBTableFile } from './types';
 
 type Blocking = Awaited<ReturnType<typeof startBlockingDuckDB>>;
@@ -173,7 +173,7 @@ describe('provideDuckDB({ tables })', () => {
     const { duckdb, calls } = setup({
       tables: {
         good: async () => file('a\n1\n'),
-        bad: async () => file(''),
+        bad: async () => file('a\n1\n'),
       },
       init: () => expect.unreachable(),
     });
@@ -184,6 +184,48 @@ describe('provideDuckDB({ tables })', () => {
       message: expect.stringMatching(/The table "bad" did not load: .*Error/),
     });
     expect(calls.files.size).toBe(0);
+  });
+
+  it('fails for an empty file, of which DuckDB would make a table without the columns, and asks for it again', async () => {
+    const load = vi
+      .fn(async () => file('a\n1\n'))
+      .mockResolvedValueOnce(file(''));
+    const { duckdb, calls } = setup({ tables: { ducks: load } });
+
+    await expect(duckdb.query(sql`SELECT 1`)).rejects.toMatchObject({
+      code: 'start-failed',
+      message:
+        '[ngx-duckkit] The table "ducks" did not load: the file is empty.',
+    });
+    expect(calls.queries).toEqual([]);
+
+    await expect(duckdb.query(sql`SELECT * FROM ducks`)).resolves.toEqual([
+      { a: 1 },
+    ]);
+  });
+
+  it('says that an extension did not download, where WebAssembly does not', async () => {
+    const { db } = nodeDuckDB(blocking);
+    const connect = db.connect.bind(db);
+    db.connect = async () =>
+      ({
+        ...(await connect()),
+        query: () =>
+          Promise.reject(
+            new WebAssembly.RuntimeError('table index is out of bounds'),
+          ),
+      }) as unknown as Awaited<ReturnType<typeof connect>>;
+    const { duckdb } = setup({
+      instantiate: async () => db,
+      tables: { ducks: async () => file('[{"a": 1}]', 'json') },
+    });
+
+    await expect(duckdb.query(sql`SELECT 1`)).rejects.toMatchObject({
+      code: 'start-failed',
+      message: expect.stringMatching(
+        /^\[ngx-duckkit\] The table "ducks" did not load: table index is out of bounds\n\nDuckDB fails like this once one of its extensions did not download/,
+      ),
+    });
   });
 
   it('names the table whose URL gives no format, without the query string', async () => {
@@ -367,5 +409,20 @@ describe('formatOf', () => {
       '',
     ])
       expect(() => formatOf(url)).toThrow(/is none of csv, tsv, parquet, json/);
+  });
+});
+
+describe('isEmptyArray', () => {
+  it.each([
+    ['[]', 'json', true],
+    ['\n [ \r\n ] ', 'json', true],
+    ['[]', 'ndjson', true],
+    ['[{}]', 'json', false],
+    ['[[]]', 'json', false],
+    ['{}', 'json', false],
+    ['', 'json', false],
+    ['[]', 'csv', false],
+  ] as const)('%j as %s: %s', (text, format, expected) => {
+    expect(isEmptyArray(file(text, format))).toBe(expected);
   });
 });

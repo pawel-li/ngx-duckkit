@@ -1,11 +1,12 @@
 import { Injector, runInInjectionContext } from '@angular/core';
 import { DUCKKIT_ERROR_CODE } from '../../core/errors/constants';
-import { messageOf } from '../../core/errors/errors';
 import { tableToRows } from '../../core/rows/rows';
 import { sqlIdentifier } from '../../core/sql/sql';
 import { abortable, throwIfAborted } from '../../core/tasks/tasks';
 import { AbortSignals } from '../../core/tasks/types';
+import { reasonOf } from '../duckdb/errors';
 import type { DuckDBInitContext } from '../duckdb/types';
+import { withFile } from '../files/files';
 import { DuckDBStartError } from '../instantiate/errors';
 import { TABLE_READERS } from './constants';
 import {
@@ -58,7 +59,7 @@ export async function loadTables(
       } catch (cause) {
         throw new DuckDBStartError(
           DUCKKIT_ERROR_CODE.START_FAILED,
-          `[ngx-duckkit] The table "${name}" did not load: ${messageOf(cause)}`,
+          `[ngx-duckkit] The table "${name}" did not load: ${reasonOf(cause)}`,
           { cause },
         );
       }
@@ -145,11 +146,9 @@ export async function createTable(
   { db, query, schema }: TableTarget,
   signals: AbortSignals,
 ): Promise<void> {
-  const table = (schema ? sqlIdentifier(...schema, name) : sqlIdentifier(name))
-    .text;
   const create = (path: string, format: DuckDBTableFormat) =>
     query(
-      `CREATE OR REPLACE TABLE ${table} AS FROM ${TABLE_READERS[format]}('${path.replaceAll("'", "''")}')`,
+      `CREATE OR REPLACE TABLE ${tableName(name, schema)} AS FROM ${TABLE_READERS[format]}('${path.replaceAll("'", "''")}')`,
     );
 
   if (typeof source === 'string') {
@@ -157,16 +156,27 @@ export async function createTable(
     return;
   }
 
-  // Our own name, which no file of the app has.
-  const path = `ngx-duckkit-table-${Math.random().toString(36).slice(2)}`;
-  await db.registerFileBuffer(path, source.data);
-  try {
+  // DuckDB would make a table of it that has neither rows nor the right columns. A loader that
+  // gives the same array twice does this, as the first load emptied it.
+  if (source.data.byteLength === 0) throw new Error('the file is empty.');
+  await withFile(db, source.data, async (path) => {
     throwIfAborted(signals);
     await create(path, source.format);
-  } finally {
-    // A file that is not dropped must not hide the query's own error.
-    await db.dropFile(path).catch(() => undefined);
-  }
+  });
+}
+
+/** Whether a file is JSON without a single row, which does not say what the columns are. */
+export function isEmptyArray({ data, format }: DuckDBTableFile): boolean {
+  return (
+    TABLE_READERS[format] === 'read_json' &&
+    data.byteLength < 100 &&
+    /^\s*\[\s*\]\s*$/.test(new TextDecoder().decode(data))
+  );
+}
+
+/** The quoted name of a table, with its schema when that need not be the current one. */
+export function tableName(name: string, schema?: TableSchema): string {
+  return (schema ? sqlIdentifier(...schema, name) : sqlIdentifier(name)).text;
 }
 
 /** DuckDB takes a relative URL for a local file, so it needs the page's base URL in front. */

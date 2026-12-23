@@ -1,7 +1,7 @@
 import { DUCKKIT_ERROR_CODE } from '../../core/errors/constants';
 import { DuckkitError, messageOf } from '../../core/errors/errors';
 import { SqlQuery } from '../../core/sql/types';
-import { HARD_SPACES } from './constants';
+import { HARD_SPACES, HINTS } from './constants';
 import { DuckDBErrorReport } from './types';
 
 /**
@@ -33,7 +33,7 @@ export class SqlQueryError extends DuckkitError<
     readonly query: SqlQuery,
     cause: unknown,
   ) {
-    const report = readReport(messageOf(cause), query.text);
+    const report = readReport(reasonOf(cause), query.text);
     super(DUCKKIT_ERROR_CODE.QUERY_FAILED, report.message, { cause });
     this.kind = report.kind;
     this.subtype = report.subtype;
@@ -41,6 +41,13 @@ export class SqlQueryError extends DuckkitError<
     this.identifier = report.identifier;
     this.candidates = report.candidates;
   }
+}
+
+/** The message of an error from DuckDB, with what it means where that is hard to tell. */
+export function reasonOf(thrown: unknown): string {
+  const message = messageOf(thrown);
+  const hint = HINTS.find(([pattern]) => pattern.test(message))?.[1];
+  return hint ? `${message.trim()}\n\n${hint}` : message;
 }
 
 /**

@@ -28,8 +28,10 @@ import {
   currentSchema,
   download,
   getFile,
+  isEmptyArray,
   loadTables,
   missingTables,
+  tableName,
 } from '../tables/tables';
 import {
   BEGIN,
@@ -41,7 +43,7 @@ import {
   WRITE,
 } from './constants';
 import { TableTarget } from '../tables/types';
-import { SqlQueryError } from './errors';
+import { SqlQueryError, reasonOf } from './errors';
 import {
   DuckDBInitContext,
   DuckDBOptions,
@@ -212,13 +214,13 @@ export class DuckDB {
             ),
         signals,
       );
-      // DuckDB would make an empty table of it, in place of the rows. A loader that gives the
-      // same array twice does this, as the first load emptied it.
-      if (file.data.byteLength === 0) throw new Error('the file is empty.');
       await queue.run(async () => {
         // A refresh called after this one was faster, so its rows are newer.
         if ((this.#refreshed.get(table) ?? 0) > turn) return;
-        await createTable(table, file, target, signals);
+        // Without rows, the file does not say what the columns are, so the table keeps its own.
+        if (isEmptyArray(file))
+          await target.query(`DELETE FROM ${tableName(table, schema)}`);
+        else await createTable(table, file, target, signals);
         this.#refreshed.set(table, turn);
         this.#version(table).update((version) => version + 1);
       }, signals);
@@ -226,7 +228,7 @@ export class DuckDB {
       throwIfAborted(signals);
       throw new DuckkitError(
         DUCKKIT_ERROR_CODE.REFRESH_FAILED,
-        `[ngx-duckkit] The table "${table}" did not refresh: ${messageOf(cause)}`,
+        `[ngx-duckkit] The table "${table}" did not refresh: ${reasonOf(cause)}`,
         { cause },
       );
     } finally {
@@ -388,10 +390,10 @@ export class DuckDB {
             : tables;
         await loadTables(missing, context, this.#injector, signals);
       }
-      const schema =
-        tables && init
-          ? await abortable(currentSchema(context), signals)
-          : undefined;
+      // A USE may come later, in init or in a query.
+      const schema = tables
+        ? await abortable(currentSchema(context), signals)
+        : undefined;
       if (init) {
         const done = runInInjectionContext(this.#injector, () => init(context));
         await abortable(Promise.resolve(done), signals);
