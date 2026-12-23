@@ -146,7 +146,7 @@ export function fileImports(options: FileImportsOptions = {}): FileImports {
     const name = tableNameFor(file.name);
     if (onConflict === 'replace') return name;
     const taken = await duckdb.query<{ name: string }>(
-      sql`SELECT table_name AS name FROM information_schema.tables WHERE table_schema = ${schema}`,
+      sql`SELECT table_name AS name FROM information_schema.tables WHERE lower(table_schema) = lower(${schema})`,
     );
     return freeName(
       name,

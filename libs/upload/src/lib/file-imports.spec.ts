@@ -76,6 +76,14 @@ describe('fileImports', () => {
     ]);
   });
 
+  it('finds the table that is there when the schema is written in another case', async () => {
+    const [, second] = await create({ schema: 'MAIN' }).add([
+      csv('ducks.csv', 1),
+      csv('ducks.csv', 2),
+    ]);
+    expect(second).toMatchObject({ status: 'done', table: 'ducks_2' });
+  });
+
   it('replaces the table on request', async () => {
     const files = create({ onConflict: 'replace' });
     await files.add([csv('ducks.csv', 1), csv('ducks.csv', 2)]);
@@ -91,9 +99,12 @@ describe('fileImports', () => {
   });
 
   it('reports a file that fails, goes on with the next, and lets go of both', async () => {
-    const files = create();
+    // A reader that fails without a download, which Node's DuckDB does not always survive.
+    const files = create({
+      readers: { ...FILE_READERS, '.broken': 'no_such_reader' },
+    });
     const done = await files.add([
-      new File(['x'], 'broken.parquet'),
+      new File(['x'], 'file.broken'),
       new File(['x'], 'photo.png'),
       new File(['x'], 'README'),
       csv('ok.csv', 1),
