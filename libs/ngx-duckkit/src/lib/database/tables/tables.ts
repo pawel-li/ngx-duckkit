@@ -112,15 +112,18 @@ export async function missingTables(
 ): Promise<DuckDBTables> {
   const rows = tableToRows(
     await connection.query(
-      'SELECT lower(table_name) AS name FROM information_schema.tables WHERE table_catalog = current_database() AND table_schema = current_schema()',
+      'SELECT table_name AS name FROM information_schema.tables WHERE table_catalog = current_database() AND table_schema = current_schema()',
     ),
   );
-  const existing = new Set(rows.map(({ name }) => name));
+  const existing = new Set(rows.map(({ name }) => foldCase(String(name))));
   return Object.fromEntries(
-    Object.entries(tables).filter(
-      ([name]) => !existing.has(name.toLowerCase()),
-    ),
+    Object.entries(tables).filter(([name]) => !existing.has(foldCase(name))),
   );
+}
+
+/** A name as DuckDB compares it: only A to Z are the same in both cases, so `Ż` and `ż` differ. */
+function foldCase(name: string): string {
+  return name.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
 }
 
 /** The format that the extension of a URL's path gives. Throws when it gives none. */

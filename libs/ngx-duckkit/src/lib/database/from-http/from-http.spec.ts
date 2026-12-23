@@ -1,6 +1,7 @@
 import {
   HttpErrorResponse,
   HttpInterceptorFn,
+  HttpResponse,
   provideHttpClient,
   withInterceptors,
 } from '@angular/common/http';
@@ -15,7 +16,7 @@ import {
   inject,
 } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { EMPTY } from 'rxjs';
+import { EMPTY, of } from 'rxjs';
 import { nodeDuckDB, startBlockingDuckDB } from '../../../testing/node-duckdb';
 import { sql } from '../../core/sql/sql';
 import { DuckDB, provideDuckDB } from '../duckdb/duckdb';
@@ -44,7 +45,7 @@ describe('fromHttp', () => {
     const http = TestBed.inject(HttpTestingController);
     /** The request for `url`, once it is sent. */
     const request = (url: string) => vi.waitFor(() => http.expectOne(url));
-    return { duckdb: child.get(DuckDB), child, calls, http, request };
+    return { duckdb: child.get(DuckDB), db, child, calls, http, request };
   }
 
   /** An `ArrayBuffer` of jsdom, which `flush()` checks for. The encoder's is Node's. */
@@ -154,5 +155,23 @@ describe('fromHttp', () => {
     await expect(duckdb.query(sql`SELECT 1`)).rejects.toThrow(
       /The table "ducks" did not load: the request gave no response/,
     );
+  });
+
+  it('leaves a response that an interceptor keeps as it was', async () => {
+    const kept = new HttpResponse({ body: bytes('id\n1\n') });
+    const { duckdb, db } = setup(
+      { ducks: fromHttp('ducks.csv'), geese: fromHttp('geese.csv') },
+      [() => of(kept)],
+    );
+    const register = db.registerFileBuffer.bind(db);
+    // As the worker's API does, which moves the bytes and leaves none here.
+    vi.spyOn(db, 'registerFileBuffer').mockImplementation((name, data) =>
+      register(name, structuredClone(data, { transfer: [data.buffer] })),
+    );
+
+    await expect(
+      duckdb.query(sql`FROM ducks UNION ALL FROM geese`),
+    ).resolves.toEqual([{ id: 1 }, { id: 1 }]);
+    expect(kept.body?.byteLength).toBe(5);
   });
 });

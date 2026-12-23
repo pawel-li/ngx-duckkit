@@ -26,7 +26,7 @@ export function abortable<T>(
 
 /**
  * Runs tasks one at a time, in order. A task whose signal aborts before its turn is never
- * started; one that has started is left to finish, and the next waits for it.
+ * started; the next one waits until one that has started settles, also after its signal aborts.
  */
 export class TaskQueue {
   #last: Promise<unknown> = Promise.resolve();

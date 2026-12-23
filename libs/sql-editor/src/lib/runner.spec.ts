@@ -5,7 +5,11 @@ import {
   signal,
 } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { nodeDuckDB, startBlockingDuckDB } from '@ngx-duckkit/testing';
+import {
+  nodeDuckDB,
+  startBlockingDuckDB,
+  startWorkerDuckDB,
+} from '@ngx-duckkit/testing';
 import { DuckDB, provideDuckDB, sql } from 'ngx-duckkit';
 import { sqlRunner } from './runner';
 
@@ -479,6 +483,88 @@ describe('sqlRunner', () => {
       runner.rows.set([{ b: 2 }]);
       expect(runner.columns()).toEqual([]);
       expect(await run(runner, 'SELECT 1 AS a')).toEqual(['a number']);
+    });
+  });
+
+  describe('cancel()', () => {
+    it('makes a run that reads idle, and its result does not appear later', async () => {
+      const runner = create();
+      runner.run('SELECT 1 AS n');
+      await settled();
+
+      runner.run('SELECT 2 AS n');
+      TestBed.tick();
+      expect(runner.rows.isLoading()).toBe(true);
+      runner.cancel();
+      expect(runner.rows.status()).toBe('idle');
+      // As one that nothing has started yet.
+      runner.run('SELECT 3 AS n');
+      runner.cancel();
+
+      await settled();
+      await TestBed.inject(DuckDB).query(sql`SELECT 1`);
+      expect(runner.rows.status()).toBe('idle');
+      expect(runner.rows.value()).toBeUndefined();
+      expect(runner.error()).toBeUndefined();
+      expect(runner.columns()).toEqual([]);
+      expect(runner.limited()).toBe(false);
+
+      runner.run('SELECT 4 AS n');
+      await settled();
+      expect(runner.rows.value()).toEqual([{ n: 4 }]);
+    });
+
+    it('does not stop a run that writes', async () => {
+      const runner = create();
+      runner.run("INSERT INTO ducks VALUES ('Teal'); FROM ducks");
+      TestBed.tick();
+      runner.cancel();
+      await settled();
+      expect(runner.rows.value()).toEqual([{ name: 'Teal' }]);
+    });
+
+    it('keeps the result, or the error, when nothing runs', async () => {
+      const runner = create();
+      runner.cancel();
+      expect(runner.rows.status()).toBe('idle');
+      runner.run('SELECT 1 AS n');
+      await settled();
+      runner.cancel();
+      expect(runner.rows.value()).toEqual([{ n: 1 }]);
+      runner.run('SELECT nope');
+      await settled();
+      runner.cancel();
+      expect(runner.error()?.message).toContain('nope');
+    });
+
+    it('stops the query in the worker, as a newer run does', async () => {
+      const db = await startWorkerDuckDB();
+      TestBed.resetTestingModule();
+      TestBed.configureTestingModule({
+        providers: [provideDuckDB({ instantiate: async () => db })],
+      });
+      const poll = vi.spyOn(db, 'pollPendingQuery');
+      const runner = create(() => 100);
+      const endless = async () => {
+        poll.mockClear();
+        runner.run(
+          'SELECT sum(sqrt(a.i * b.i)) FROM range(3000000) a(i), range(3000000) b(i)',
+        );
+        TestBed.tick();
+        await vi.waitFor(() => expect(poll).toHaveBeenCalled());
+      };
+
+      await endless();
+      runner.cancel();
+      runner.run('SELECT 1 AS n');
+      await settled();
+      expect(runner.rows.value()).toEqual([{ n: 1 }]);
+
+      await endless();
+      runner.run('SELECT 2 AS n');
+      await settled();
+      expect(runner.rows.value()).toEqual([{ n: 2 }]);
+      await db.terminate();
     });
   });
 

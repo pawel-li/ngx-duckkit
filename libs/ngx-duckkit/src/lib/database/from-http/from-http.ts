@@ -37,6 +37,7 @@ export function fromHttp(
         });
       signal.addEventListener('abort', () => request.unsubscribe());
     });
-    return { data: new Uint8Array(buffer), format };
+    // A copy, as the bytes move to the worker, and an interceptor may keep the response.
+    return { data: new Uint8Array(buffer.slice(0)), format };
   };
 }

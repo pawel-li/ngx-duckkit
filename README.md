@@ -182,7 +182,7 @@ What is in `apps/demo/src/app`:
 
 #### Tests
 
-The unit tests run real SQL. `libs/ngx-duckkit/testing` starts DuckDB-WASM's Node build, which needs no Web Worker, and wraps it in the async API the library uses, so the specs need no browser. It is published as `ngx-duckkit/testing`; this repository's specs add spies to it, in `libs/ngx-duckkit/src/testing/node-duckdb.ts`.
+The unit tests run real SQL. `libs/ngx-duckkit/testing` starts DuckDB-WASM's Node build, which needs no Web Worker, and wraps it in the async API the library uses, so the specs need no browser. It is published as `ngx-duckkit/testing`; this repository's specs add spies to it, in `libs/ngx-duckkit/src/testing/node-duckdb.ts`. For what happens while a query runs, that file also starts DuckDB in a thread of Node.
 
 ```bash
 # Every project's unit tests (Vitest)

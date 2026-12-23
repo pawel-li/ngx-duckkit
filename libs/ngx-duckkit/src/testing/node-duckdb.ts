@@ -4,6 +4,7 @@ import type {
   AsyncPreparedStatement,
 } from '@duckdb/duckdb-wasm';
 import { asyncDuckDB } from '../../testing/src/lib/async-duckdb';
+import { duckdbDistFiles, locateDuckDB } from '../../testing/src/lib/engine';
 import type { BlockingDuckDB } from '../../testing/src/lib/types';
 
 /*
@@ -97,4 +98,45 @@ export function nodeDuckDB(blocking: BlockingDuckDB): {
     },
   };
   return { db: Object.assign({}, db, spies), calls };
+}
+
+/** Gives a thread of Node what DuckDB's worker script expects of a Web Worker. */
+const WEB_WORKER = `
+  const { parentPort, workerData } = require('worker_threads');
+  globalThis.postMessage = (data, transfer) => parentPort.postMessage(data, transfer);
+  parentPort.on('message', (data) => globalThis.onmessage({ data }));
+  require(workerData);`;
+
+/**
+ * Starts DuckDB in a worker, with DuckDB-WASM's own async API, for what {@link nodeDuckDB} cannot
+ * show: what happens while a query runs. End it with `terminate()`.
+ */
+export async function startWorkerDuckDB(): Promise<AsyncDuckDB> {
+  const { require, dist } = locateDuckDB();
+  const { join } = globalThis.process.getBuiltinModule('path');
+  const { Worker } = globalThis.process.getBuiltinModule('worker_threads');
+  const { AsyncDuckDB, VoidLogger } =
+    require('@duckdb/duckdb-wasm/dist/duckdb-node.cjs') as typeof import('@duckdb/duckdb-wasm');
+  // Its name from DuckDB 2 on, and before.
+  const build = duckdbDistFiles().includes('duckdb-base.wasm') ? 'base' : 'eh';
+  const thread = new Worker(WEB_WORKER, {
+    eval: true,
+    workerData: join(dist, `duckdb-node-${build}.worker.cjs`),
+    // It prints every error that it also sends.
+    stdout: true,
+    stderr: true,
+  });
+  const worker = {
+    postMessage: (data: unknown, transfer: ArrayBuffer[]) =>
+      thread.postMessage(data, transfer),
+    terminate: () => void thread.terminate(),
+    addEventListener: (type: string, listen: (event: unknown) => void) =>
+      thread.on(type, (data: unknown) =>
+        listen(type === 'message' ? { data } : data),
+      ),
+    removeEventListener: () => undefined,
+  };
+  const db = new AsyncDuckDB(new VoidLogger(), worker as unknown as Worker);
+  await db.instantiate(join(dist, `duckdb-${build}.wasm`));
+  return db;
 }

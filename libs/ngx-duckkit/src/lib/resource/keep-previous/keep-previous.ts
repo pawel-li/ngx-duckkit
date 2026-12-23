@@ -113,7 +113,11 @@ export function keepPreviousResource<T, R>(
     set,
     update,
     reload: () => inner.reload(),
-    destroy: () => inner.destroy(),
+    destroy: () => {
+      // Its status can still turn to loading, when the query changes, but nothing loads then.
+      kept = undefined;
+      inner.destroy();
+    },
     asReadonly: () => ref,
   };
   return ref;

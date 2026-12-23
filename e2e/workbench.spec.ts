@@ -169,6 +169,28 @@ test('rolls back a transaction that the text leaves open', async ({ page }) => {
   await expect(page.getByRole('cell', { name: 'true' })).toBeVisible();
 });
 
+test('cancels a query that would run for hours', async ({ page }) => {
+  await open(page);
+  const editor = sqlEditor(page);
+  const cancel = page.getByRole('button', { name: 'Cancel' });
+  await expect(cancel).toBeHidden();
+  await editor.type(
+    'SELECT sum(sqrt(a.i * b.i)) AS s FROM range(3000000) a(i), range(3000000) b(i)',
+  );
+  await editor.runByButton();
+  await expect(page.getByRole('button', { name: 'Running…' })).toBeDisabled();
+  // Long enough that DuckDB runs it.
+  await page.waitForTimeout(1000);
+  await cancel.click();
+  await expect(cancel).toBeHidden();
+  await expect(page.getByRole('alert')).toBeHidden();
+
+  // On the same connection, which would wait for the first query to end.
+  await editor.type("SELECT 'prompt' AS answer");
+  await editor.runByButton();
+  await expect(page.getByRole('cell', { name: 'prompt' })).toBeVisible();
+});
+
 test('shows what the new database has after the worker crashes', async ({
   page,
 }) => {
