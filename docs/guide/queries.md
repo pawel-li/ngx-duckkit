@@ -72,28 +72,44 @@ readonly orders = sqlResource<Order>(({ sql, chain }) => {
 
 ## Following a table {#table}
 
-`table()` gives the quoted name of a table, and runs the query again when [`DuckDB.refresh()`](/guide/loading-data#loading-newer-data) has replaced that table:
+`table()` gives the quoted name of a table, and runs the query again when that table changes: after [`DuckDB.refresh()`](/guide/loading-data#loading-newer-data), and after [a write that names it](#changes).
 
 ```ts
 readonly orders = sqlResource<Order>(({ sql, table }) => sql`SELECT * FROM ${table('orders')}`);
 ```
 
-It follows `refresh()` only. After a write of your own, call `reload()`.
-
 ## Queries outside a resource
 
-For one-off queries and writes, inject `DuckDB` and import the tag:
+For one-off queries, inject `DuckDB` and import the tag:
 
 ```ts
 import { DuckDB, sql } from 'ngx-duckkit';
 
 readonly #duckdb = inject(DuckDB);
 
-async remove(id: number) {
-  await this.#duckdb.query(sql`DELETE FROM orders WHERE id = ${id}`);
-  this.orders.reload();
+async total(region: string) {
+  const [{ total }] = await this.#duckdb.query<{ total: number }>(
+    sql`SELECT sum(amount) AS total FROM orders WHERE region = ${region}`,
+  );
+  return total;
 }
 ```
+
+## Writing data {#changes}
+
+Name the tables that a write changes in `changes`. Every resource that [follows one of them](#table) runs again by itself, wherever it is in the app:
+
+```ts
+readonly orders = sqlResource<Order>(({ sql, table }) => sql`SELECT * FROM ${table('orders')}`);
+
+remove(id: number) {
+  return this.#duckdb.query(sql`DELETE FROM orders WHERE id = ${id}`, { changes: ['orders'] });
+}
+```
+
+- Any table will do, also one that `init` or a person made.
+- A write that fails changes nothing, so nothing runs again.
+- DuckDB does not say which tables a query wrote to, and without `changes` nothing follows. A resource that does not use `table()` needs its `reload()`.
 
 ## The sql tag {#the-sql-tag}
 

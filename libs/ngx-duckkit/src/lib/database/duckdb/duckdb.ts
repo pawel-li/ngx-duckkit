@@ -40,6 +40,7 @@ import {
   MAY_HAVE_BEGUN,
   PLAIN_SET,
   READ,
+  SEVERAL,
   WRITE,
 } from './constants';
 import { TableTarget } from '../tables/types';
@@ -101,7 +102,7 @@ export class DuckDB {
   /** Aborts when the injector is destroyed, which ends every query. */
   readonly #destroyed = new AbortController();
   #started: Promise<DuckDBSession> | undefined;
-  /** How often each table was refreshed, by its name in lower case, as DuckDB compares names. */
+  /** How often each table changed, by its name in lower case, as DuckDB compares names. */
   readonly #versions = new Map<string, WritableSignal<number>>();
   /** Counts the calls to `refresh()`, and notes the last one that replaced each table. */
   #refreshes = 0;
@@ -147,12 +148,19 @@ export class DuckDB {
    *
    * A query aborted before its turn never runs; one that DuckDB is running finishes in the
    * worker, and its result is dropped.
+   *
+   * For a query that writes, name the tables in `changes`, and the resources that show them follow.
+   *
+   * @example
+   * ```ts
+   * await duckdb.query(sql`DELETE FROM orders WHERE id = ${id}`, { changes: ['orders'] });
+   * ```
    */
   async query<T = SqlRow>(
     input: SqlQueryInit,
     options: QueryOptions = {},
   ): Promise<T[]> {
-    const { signal } = options;
+    const { signal, changes = [] } = options;
     const query = toSqlQuery(input);
     signal?.throwIfAborted();
 
@@ -160,11 +168,20 @@ export class DuckDB {
       signal,
     ]);
     const signals = [signal, failure, this.#destroyed.signal];
+    // In the queue, as a write goes on, and changes the tables, also when `signal` aborts.
     const table = await queue.run(
       () =>
-        run(connection, query, signals).catch((cause: unknown) => {
-          throw new SqlQueryError(query, cause);
-        }),
+        run(connection, query, signals).then(
+          (result) => {
+            this.#changed(changes);
+            return result;
+          },
+          (cause: unknown) => {
+            // DuckDB keeps what the statements before the one that failed wrote.
+            if (SEVERAL.test(query.text)) this.#changed(changes);
+            throw new SqlQueryError(query, cause);
+          },
+        ),
       signals,
     );
     return this.#toRows<T>([table], query);
@@ -222,7 +239,7 @@ export class DuckDB {
           await target.query(`DELETE FROM ${tableName(table, schema)}`);
         else await createTable(table, file, target, signals);
         this.#refreshed.set(table, turn);
-        this.#version(table).update((version) => version + 1);
+        this.#changed([table]);
       }, signals);
     } catch (cause) {
       throwIfAborted(signals);
@@ -237,12 +254,18 @@ export class DuckDB {
   }
 
   /**
-   * How often `refresh()` has replaced a table: a signal read, so what reads it follows the table.
+   * How often `refresh()`, or a query with `changes`, has changed a table: a signal read, so what
+   * reads it follows the table.
    *
    * @internal For `sqlResource()`; it may change in any release.
    */
   tableVersion(table: string): number {
     return this.#version(table)();
+  }
+
+  #changed(tables: readonly string[]): void {
+    for (const table of tables)
+      this.#version(table).update((version) => version + 1);
   }
 
   #version(table: string): WritableSignal<number> {

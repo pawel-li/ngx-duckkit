@@ -38,8 +38,9 @@ import { SqlResourceOptions, SqlResourceQuery } from './types';
  * Must be called in an injection context, unless `options.injector` is given. The database
  * is the `DuckDB` from that injector; configure it with `provideDuckDB()`.
  *
- * The query runs again only when its SQL or one of its values changed, or `DuckDB.refresh()`
- * replaced a table that it names with the `table()` it also receives. On the server, where
+ * The query runs again only when its SQL or one of its values changed, or when a table that it
+ * names with the `table()` it also receives did, by `DuckDB.refresh()` or by a query with that
+ * table in its `changes`. On the server, where
  * DuckDB-WASM cannot run, the resource stays `idle` and holds its default value.
  *
  * With `keepPrevious: true`, `value()` holds the last rows while a new query runs.

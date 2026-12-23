@@ -36,7 +36,7 @@ Import `sql` from `ngx-duckkit` for this, and check rows with `parseRows()` if y
 
 ## Loading newer data
 
-[`DuckDB.refresh()`](/guide/loading-data#loading-newer-data) replaces a table with a new copy from its source. TanStack Query does not see that, so invalidate the queries that read the table:
+[`DuckDB.refresh()`](/guide/loading-data#loading-newer-data) replaces a table with a new copy from its source. TanStack Query does not see that, nor the [`changes`](/guide/queries#changes) of a write, so invalidate the queries that read the table:
 
 ```ts
 readonly refreshOrders = injectMutation(() => ({

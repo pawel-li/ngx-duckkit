@@ -107,7 +107,7 @@ A resource that names the table with `table()` runs again by itself. One that wr
 - Queries go on with the old rows while the file downloads.
 - The browser asks the server for the file even when its cache has a copy. In a function of your own, do so when `refresh` is `true`: `async ({ signal, refresh }) => …`.
 - When two refreshes of one table overlap, the one called last wins.
-- Tables that `init` made from it are not updated. For a table that is not in `tables`, run `CREATE OR REPLACE TABLE` with `DuckDB.query()`, then call `reload()`.
+- Tables that `init` made from it are not updated. For a table that is not in `tables`, run `CREATE OR REPLACE TABLE` with `DuckDB.query()`, and name it in [`changes`](/guide/queries#changes).
 - What people changed in the table is replaced too.
 
 With TanStack Query, [invalidate its queries](/guide/tanstack-query#loading-newer-data) after a refresh.

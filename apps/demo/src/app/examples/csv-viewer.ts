@@ -43,12 +43,12 @@ import { DuckDB, sql, sqlResource } from 'ngx-duckkit';
 export class CsvViewer {
   readonly #duckdb = inject(DuckDB);
 
-  /** Counts the files opened. While it is 0 there is no table, and the resource stays idle. */
-  readonly #opened = signal(0);
+  /** Until a file is opened there is no table, and the resource stays idle. */
+  readonly #opened = signal(false);
   protected readonly error = signal<string | undefined>(undefined);
 
-  protected readonly rows = sqlResource(({ sql }) =>
-    this.#opened() === 0 ? undefined : sql`SELECT * FROM upload LIMIT 10`,
+  protected readonly rows = sqlResource(({ sql, table }) =>
+    this.#opened() ? sql`SELECT * FROM ${table('upload')} LIMIT 10` : undefined,
   );
   protected readonly columns = computed(() =>
     this.rows.hasValue() ? Object.keys(this.rows.value()[0] ?? {}) : [],
@@ -63,10 +63,10 @@ export class CsvViewer {
       await db.registerFileText('upload.csv', await file.text());
       await this.#duckdb.query(
         sql`CREATE OR REPLACE TABLE upload AS FROM read_csv('upload.csv')`,
+        // The SQL is the same for every file: this has the resource read the next one.
+        { changes: ['upload'] },
       );
-      // The SQL is the same for every file, so ask for it again.
-      if (this.#opened() > 0) this.rows.reload();
-      this.#opened.update((n) => n + 1);
+      this.#opened.set(true);
     } catch (error) {
       this.error.set(error instanceof Error ? error.message : String(error));
     }

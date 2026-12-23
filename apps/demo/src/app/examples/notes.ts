@@ -36,7 +36,7 @@ export class Notes {
   protected readonly draft = signal('');
 
   protected readonly notes = sqlResource<{ id: number; body: string }>(
-    sql`SELECT id, body FROM notes ORDER BY id`,
+    ({ sql, table }) => sql`SELECT id, body FROM ${table('notes')} ORDER BY id`,
     { defaultValue: [] },
   );
 
@@ -45,8 +45,8 @@ export class Notes {
     this.draft.set('');
     await this.#duckdb.query(
       sql`INSERT INTO notes SELECT coalesce(max(id), 0) + 1, ${body} FROM notes`,
+      // Every resource that names the table with table() runs again.
+      { changes: ['notes'] },
     );
-    // Nothing tracks which tables a query reads, so say when to read again.
-    this.notes.reload();
   }
 }

@@ -32,6 +32,9 @@ export const READ = new RegExp(
   'i',
 );
 
+/** Text that may hold more than one statement. One with a semicolon in a string also matches. */
+export const SEVERAL = /;\s*\S/;
+
 /** The type of a column of an ENUM, and not of a list of them. */
 export const ENUM = /^ENUM\(.*\)$/s;
 

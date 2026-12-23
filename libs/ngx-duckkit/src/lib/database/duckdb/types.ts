@@ -68,6 +68,12 @@ export type DuckDBStatus = 'idle' | 'loading' | 'ready' | 'error';
 export interface QueryOptions {
   /** Rejects the returned promise with the signal's reason once it aborts. */
   readonly signal?: AbortSignal;
+  /**
+   * The tables that the query writes to, such as `['orders']`. Each `sqlResource()` that names one
+   * of them with `table()` runs its query again once DuckDB has run this one. A query that fails
+   * changes nothing, so they stay as they are.
+   */
+  readonly changes?: readonly string[];
 }
 
 /** @internal The rows of a query with their columns, which are there also without rows. */
@@ -83,7 +89,10 @@ export interface SeparateConnection {
    * except one that cannot run in steps, such as with `RETURNING`, with an ENUM inside a
    * list, or in a transaction.
    */
-  query(input: SqlQueryInit, options?: QueryOptions): Promise<SeparateResult>;
+  query(
+    input: SqlQueryInit,
+    options?: Pick<QueryOptions, 'signal'>,
+  ): Promise<SeparateResult>;
   /** Closes the connection, which rolls back what is open. */
   close(): void;
 }

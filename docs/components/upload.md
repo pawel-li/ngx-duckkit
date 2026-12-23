@@ -51,6 +51,8 @@ It gives `add(files)`, `imports()` with the state of each file, `dismiss(id)`, a
 
 Rows of a CSV file that are shorter than the others get `NULL` in the columns they lack.
 
+A resource that [names the table](/guide/queries#table) with `table('sales')` runs again when a new file replaces it.
+
 The tables are gone after a reload, unless you [keep the database](/guide/persistence).
 
 ::: info Size

@@ -1,6 +1,13 @@
+import { ApplicationRef } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { nodeDuckDB, startBlockingDuckDB } from '@ngx-duckkit/testing';
-import { DuckDB, provideDuckDB, sql, sqlIdentifier } from 'ngx-duckkit';
+import {
+  DuckDB,
+  provideDuckDB,
+  sql,
+  sqlIdentifier,
+  sqlResource,
+} from 'ngx-duckkit';
 import { FileImportsOptions, fileImports } from './file-imports';
 import {
   FILE_READERS,
@@ -126,6 +133,23 @@ describe('fileImports', () => {
     const files = create({ onConflict: 'replace' });
     await files.add([csv('ducks.csv', 1), csv('ducks.csv', 2)]);
     expect(await read('ducks')).toHaveLength(2);
+  });
+
+  it('has the resources follow that show the table it replaces', async () => {
+    const files = create({ onConflict: 'replace' });
+    await files.add([csv('ducks.csv', 1)]);
+    const ducks = TestBed.runInInjectionContext(() =>
+      sqlResource(({ sql, table }) => sql`FROM ${table('ducks')}`, {
+        defaultValue: [],
+      }),
+    );
+    const settle = () => TestBed.inject(ApplicationRef).whenStable();
+    await settle();
+    expect(ducks.value()).toHaveLength(1);
+
+    await files.add([csv('ducks.csv', 2)]);
+    await settle();
+    expect(ducks.value()).toHaveLength(2);
   });
 
   it('puts tables in the schema asked for', async () => {

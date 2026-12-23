@@ -148,6 +148,8 @@ export function fileImports(options: FileImportsOptions = {}): FileImports {
         reader === 'read_csv' && (await isUneven(path, start)) ? PAD_ROWS : '';
       await duckdb.query(
         sql`${toSqlQuery(onConflict === 'replace' ? 'CREATE OR REPLACE TABLE' : 'CREATE TABLE')} ${target} AS FROM ${sqlIdentifier(reader)}(${toSqlQuery(`'${path}'${options}`)})`,
+        // For the resources that show the table it replaces.
+        { changes: [table] },
       );
       const [{ rowCount }] = await duckdb.query<{ rowCount: number }>(
         sql`SELECT count(*)::DOUBLE AS "rowCount" FROM ${target}`,
