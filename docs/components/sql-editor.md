@@ -68,7 +68,7 @@ Each `sqlRunner()` has a connection of its own, to the same database:
 
 - `USE`, `SET` and temporary tables stay for its next run, and do not change the app's queries. It starts with the settings that `init` made.
 - It does not see temporary tables or variables of the app, nor the app those of the editor.
-- The app's queries also run while a long one runs in the editor. They wait for one that returns an `ENUM`, or writes with `RETURNING`.
+- The app's queries also run while a long one runs in the editor. They wait for one that returns an `ENUM` inside a list or a struct, or writes with `RETURNING`.
 - When both change the same rows at the same time, DuckDB rejects one of them with a conflict.
 
 Settings that DuckDB has only once, such as `threads` and `memory_limit`, change for the whole app, and so do `SET GLOBAL` and some `PRAGMA`s.

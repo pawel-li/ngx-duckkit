@@ -109,6 +109,14 @@ describe('DuckDB', () => {
   });
 
   describe('separateConnection', () => {
+    it('also streams an ENUM', async () => {
+      const { duckdb, calls } = setup();
+      const separate = duckdb.separateConnection();
+      const query = sql`SELECT 'a'::ENUM('a', 'b') AS e`;
+      await expect(separate.query(query)).resolves.toEqual([{ e: 'a' }]);
+      expect(calls.queries.at(-1)).toContain('::VARCHAR');
+    });
+
     it('gives the same rows and errors as query()', async () => {
       const { duckdb } = setup();
       const separate = duckdb.separateConnection();
@@ -118,7 +126,9 @@ describe('DuckDB', () => {
         `SET threads = 1`,
         `CREATE OR REPLACE TABLE enums (e ENUM('a', 'b'))`,
         `INSERT INTO enums VALUES ('a') RETURNING e`,
-        `/* read */ FROM enums`,
+        `/* read */ FROM enums -- all`,
+        `SELECT e AS "it""s", [e] AS l FROM enums`,
+        `SELECT e, 1 AS n FROM enums ORDER BY e DESC`,
         `EXPLAIN SELECT 1`,
       ];
       for (const text of texts) {

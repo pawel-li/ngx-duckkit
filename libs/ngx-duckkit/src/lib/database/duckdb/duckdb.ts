@@ -18,11 +18,11 @@ import { DuckkitError, messageOf } from '../../core/errors/errors';
 import { SqlResultError } from '../../core/rows/errors';
 import { tableToRows } from '../../core/rows/rows';
 import { ArrowTable, SqlRow } from '../../core/rows/types';
-import { toSqlQuery } from '../../core/sql/sql';
+import { sqlIdentifier, toSqlQuery } from '../../core/sql/sql';
 import { SqlParam, SqlQuery, SqlQueryInit } from '../../core/sql/types';
 import { TaskQueue, abortable, throwIfAborted } from '../../core/tasks/tasks';
 import { AbortSignals } from '../../core/tasks/types';
-import { DUCKDB_OPTIONS, PLAIN_SET, WRITE } from './constants';
+import { DUCKDB_OPTIONS, ENUM, PLAIN_SET, READ, WRITE } from './constants';
 import { SqlQueryError } from './errors';
 import {
   DuckDBInitContext,
@@ -362,29 +362,45 @@ async function runApart(
     } catch {
       // It has no value per connection, as `threads`, or it is wrong: then this says how.
     }
-  } else if (await canStream(connection, text)) {
+  } else {
+    const streamed = await toStreamed(connection, text);
     try {
-      return await stream(connection, text);
+      if (streamed) return await stream(connection, streamed);
     } catch (error) {
       // Streaming reports these in another shape. What does not parse has not run.
-      if (!messageOf(error).startsWith('{"exception_type":"Parser"'))
-        throw error;
+      const parsed = !messageOf(error).startsWith('{"exception_type":"Parser"');
+      if (parsed && streamed === text) throw error;
     }
   }
   return [await connection.query(text)];
 }
 
-/** Whether streaming gives what `query()` does: DuckDB-WASM leaves out the values of an ENUM. */
-async function canStream(
+/**
+ * The text to stream for the result that `query()` gives, if there is one. DuckDB-WASM leaves out
+ * the values of an ENUM when it streams, so those are read as text, which they become anyway.
+ */
+async function toStreamed(
   connection: AsyncDuckDBConnection,
   text: string,
-): Promise<boolean> {
-  if (WRITE.test(text)) return !/\breturning\b/i.test(text);
+): Promise<string | undefined> {
+  if (WRITE.test(text)) return /\breturning\b/i.test(text) ? undefined : text;
   try {
-    const columns = tableToRows(await connection.query(`DESCRIBE ${text}`));
-    return columns.every((it) => !String(it['column_type']).includes('ENUM('));
+    const columns = tableToRows(await connection.query(`DESCRIBE ${text}`)) as {
+      column_name: string;
+      column_type: string;
+    }[];
+    const enums = columns.filter((it) => it.column_type.includes('ENUM('));
+    if (enums.length === 0) return text;
+    // Not one inside a list or a struct, nor text that is no query, such as a table's name.
+    if (!READ.test(text) || enums.some((it) => !ENUM.test(it.column_type)))
+      return undefined;
+    const casts = enums.map(({ column_name }) => {
+      const { text: name } = sqlIdentifier(column_name);
+      return `${name}::VARCHAR AS ${name}`;
+    });
+    return `SELECT * REPLACE (${casts.join(', ')}) FROM (${text}\n)`;
   } catch {
-    return false;
+    return undefined;
   }
 }
 

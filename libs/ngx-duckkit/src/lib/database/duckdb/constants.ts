@@ -19,6 +19,15 @@ export const WRITE = new RegExp(
   'i',
 );
 
+/** The start of a statement that works as a subquery. */
+export const READ = new RegExp(
+  `${START}\\(*\\s*(?:select|from|with|values|table|pivot|unpivot)\\b`,
+  'i',
+);
+
+/** The type of a column of an ENUM, and not of a list of them. */
+export const ENUM = /^ENUM\(.*\)$/s;
+
 /**
  * The spaces that DuckDB takes as plain ones, one character each, and the longer parts in which
  * it leaves them alone: strings, quoted names and line comments.
