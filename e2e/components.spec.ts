@@ -175,6 +175,8 @@ for (const [moment, sent] of [
   test(`fails an import, and takes the next, when the worker crashes as it ${moment}`, async ({
     page,
   }) => {
+    // WebKit may tell of the worker a moment after the page has used it.
+    await expect.poll(() => page.workers().length).toBeGreaterThan(0);
     await page.workers()[0].evaluate((sent) => {
       const handle = globalThis.onmessage as (event: MessageEvent) => void;
       globalThis.onmessage = (event: MessageEvent) => {
