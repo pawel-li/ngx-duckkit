@@ -1,3 +1,5 @@
+import type { AsyncDuckDB } from '@duckdb/duckdb-wasm';
+
 /** The file formats a table loads from. `csv` and `tsv` are read alike, as are the JSON ones. */
 export type DuckDBTableFormat =
   | 'csv'
@@ -27,6 +29,12 @@ export interface DuckDBTableContext {
 export type DuckDBTableLoader = (
   context: DuckDBTableContext,
 ) => Promise<DuckDBTableFile>;
+
+/** What creates a table: the database, and how to run SQL on it. */
+export interface TableTarget {
+  readonly db: AsyncDuckDB;
+  readonly query: (text: string) => Promise<unknown>;
+}
 
 /**
  * Where a table comes from: the URL of a file that DuckDB downloads, whose extension gives the

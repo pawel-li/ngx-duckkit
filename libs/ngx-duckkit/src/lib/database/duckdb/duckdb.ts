@@ -3,6 +3,7 @@ import {
   EnvironmentProviders,
   Injectable,
   Injector,
+  WritableSignal,
   inject,
   makeEnvironmentProviders,
   runInInjectionContext,
@@ -22,7 +23,12 @@ import { sqlIdentifier, toSqlQuery } from '../../core/sql/sql';
 import { SqlParam, SqlQuery, SqlQueryInit } from '../../core/sql/types';
 import { TaskQueue, abortable, throwIfAborted } from '../../core/tasks/tasks';
 import { AbortSignals } from '../../core/tasks/types';
-import { loadTables, missingTables } from '../tables/tables';
+import {
+  createTable,
+  getFile,
+  loadTables,
+  missingTables,
+} from '../tables/tables';
 import {
   BEGIN,
   DUCKDB_OPTIONS,
@@ -32,6 +38,7 @@ import {
   READ,
   WRITE,
 } from './constants';
+import { TableTarget } from '../tables/types';
 import { SqlQueryError } from './errors';
 import {
   DuckDBInitContext,
@@ -90,6 +97,11 @@ export class DuckDB {
   /** Aborts when the injector is destroyed, which ends every query. */
   readonly #destroyed = new AbortController();
   #started: Promise<DuckDBSession> | undefined;
+  /** How often each table was refreshed, by its name in lower case, as DuckDB compares names. */
+  readonly #versions = new Map<string, WritableSignal<number>>();
+  /** Counts the calls to `refresh()`, and notes the last one that replaced each table. */
+  #refreshes = 0;
+  readonly #refreshed = new Map<string, number>();
 
   /** `idle` until the first query, `loading` while DuckDB downloads, `tables` load and `init` runs, then `ready` or `error`. A worker that fails later gives `error` too. */
   readonly status = this.#status.asReadonly();
@@ -152,6 +164,77 @@ export class DuckDB {
       signals,
     );
     return this.#toRows<T>([table], query);
+  }
+
+  /**
+   * Loads one of the `tables` of `provideDuckDB()` again from its source, and replaces it. Each
+   * `sqlResource()` that names it with `table()` then runs its query again.
+   *
+   * Queries run on the old rows while a loader, such as `fromHttp()`, gets the file; they wait
+   * while DuckDB downloads a URL itself, and while it creates the table. When two refreshes of a
+   * table overlap, the one called last wins. Tables that `init` made from it are not updated.
+   *
+   * Rejects with a `DuckkitError`: `unknown-table` for a name that is not in `tables`, or
+   * `refresh-failed`, and then the table keeps its rows. Otherwise it rejects as `query()` does
+   * when DuckDB does not start, the worker fails or the injector is destroyed.
+   */
+  async refresh(table: string): Promise<void> {
+    const { tables } = this.#options;
+    if (!tables || !Object.hasOwn(tables, table)) {
+      throw new DuckkitError(
+        DUCKKIT_ERROR_CODE.UNKNOWN_TABLE,
+        `[ngx-duckkit] There is no table "${table}" in the tables of provideDuckDB().`,
+      );
+    }
+    const turn = ++this.#refreshes;
+    const { db, connection, queue, failure } = await this.#start();
+    const signals = [failure, this.#destroyed.signal];
+    const target: TableTarget = {
+      db,
+      query: (text) =>
+        connection.query(text).catch((cause: unknown) => {
+          throw new SqlQueryError(toSqlQuery(text), cause);
+        }),
+    };
+    const stop = new AbortController();
+    try {
+      const file = await abortable(
+        getFile(tables[table], { signal: stop.signal }, this.#injector),
+        signals,
+      );
+      await queue.run(async () => {
+        // A refresh called after this one was faster, so its rows are newer.
+        if ((this.#refreshed.get(table) ?? 0) > turn) return;
+        await createTable(table, file, target, signals);
+        this.#refreshed.set(table, turn);
+        this.#version(table).update((version) => version + 1);
+      }, signals);
+    } catch (cause) {
+      throwIfAborted(signals);
+      throw new DuckkitError(
+        DUCKKIT_ERROR_CODE.REFRESH_FAILED,
+        `[ngx-duckkit] The table "${table}" did not refresh: ${messageOf(cause)}`,
+        { cause },
+      );
+    } finally {
+      stop.abort();
+    }
+  }
+
+  /**
+   * How often `refresh()` has replaced a table: a signal read, so what reads it follows the table.
+   *
+   * @internal For `sqlResource()`; it may change in any release.
+   */
+  tableVersion(table: string): number {
+    return this.#version(table)();
+  }
+
+  #version(table: string): WritableSignal<number> {
+    const name = table.toLowerCase();
+    let version = this.#versions.get(name);
+    if (!version) this.#versions.set(name, (version = signal(0)));
+    return version;
   }
 
   /**

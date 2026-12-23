@@ -12,7 +12,9 @@ import {
   DuckDBTableContext,
   DuckDBTableFile,
   DuckDBTableFormat,
+  DuckDBTableSource,
   DuckDBTables,
+  TableTarget,
 } from './types';
 
 /**
@@ -30,12 +32,12 @@ export async function loadTables(
 ): Promise<void> {
   const stop = new AbortController();
   const context: DuckDBTableContext = { signal: stop.signal };
+  const target: TableTarget = {
+    db: database.db,
+    query: (text) => database.connection.query(text),
+  };
   const loading = Object.entries(tables).map(([name, source]) => {
-    // Async, so that a loader that throws at once fails like one that rejects.
-    const file = (async () =>
-      typeof source === 'string'
-        ? source
-        : runInInjectionContext(injector, () => source(context)))();
+    const file = getFile(source, context, injector);
     // One that fails is reported in its turn, or not at all if another failed before it.
     file.catch(() => undefined);
     return { name, file };
@@ -45,7 +47,7 @@ export async function loadTables(
     for (const { name, file } of loading) {
       try {
         const source = await abortable(file, signals);
-        await abortable(createTable(name, source, database, signals), signals);
+        await abortable(createTable(name, source, target, signals), signals);
       } catch (cause) {
         throw new DuckDBStartError(
           DUCKKIT_ERROR_CODE.START_FAILED,
@@ -57,6 +59,17 @@ export async function loadTables(
   } finally {
     stop.abort();
   }
+}
+
+/** The file of a table, or its URL when DuckDB downloads it. A loader that throws at once rejects. */
+export async function getFile(
+  source: DuckDBTableSource,
+  context: DuckDBTableContext,
+  injector: Injector,
+): Promise<string | DuckDBTableFile> {
+  return typeof source === 'string'
+    ? source
+    : runInInjectionContext(injector, () => source(context));
 }
 
 /** Those of `tables` that the database does not have yet, as one kept from an earlier visit may. */
@@ -89,14 +102,15 @@ export function formatOf(url: string): DuckDBTableFormat {
   );
 }
 
-async function createTable(
+/** Creates a table from its file, replacing one with its name only once the file has been read. */
+export async function createTable(
   name: string,
   source: string | DuckDBTableFile,
-  { db, connection }: DuckDBInitContext,
+  { db, query }: TableTarget,
   signals: AbortSignals,
 ): Promise<void> {
   const create = (path: string, format: DuckDBTableFormat) =>
-    connection.query(
+    query(
       `CREATE OR REPLACE TABLE ${sqlIdentifier(name).text} AS FROM ${TABLE_READERS[format]}('${path.replaceAll("'", "''")}')`,
     );
 
