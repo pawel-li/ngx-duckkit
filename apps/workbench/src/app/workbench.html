@@ -66,9 +66,9 @@
       [value]="tabs.current().text"
       (valueChange)="tabs.setText($event)"
       [completion]="schema.completion()"
-      [error]="runner.error()"
+      [error]="error()"
       [running]="runner.rows.isLoading()"
-      (run)="runner.run($event)"
+      (run)="run($event)"
     >
       <div class="flex gap-1 overflow-x-auto" role="group" aria-label="Queries">
         @for (tab of tabs.all(); track tab.id) {

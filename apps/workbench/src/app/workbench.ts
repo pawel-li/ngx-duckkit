@@ -41,6 +41,12 @@ export class Workbench {
   protected readonly tabs = new QueryTabs();
   protected readonly limit = signal(100);
   protected readonly runner = sqlRunner({ limit: this.limit });
+  /** The tab whose query ran last. */
+  readonly #ran = signal<number | undefined>(undefined);
+  /** The error, while the query it is about is on show. */
+  protected readonly error = computed(() =>
+    this.tabs.current().id === this.#ran() ? this.runner.error() : undefined,
+  );
   protected readonly editor = viewChild.required(SqlEditor);
 
   protected readonly lookId = signal(
@@ -75,7 +81,12 @@ export class Workbench {
     const table = node.kind === 'column' ? node.path.slice(0, -1) : node.path;
     const text = `SELECT * FROM ${name(table)};\n`;
     this.tabs.open(text);
-    this.runner.run(text);
+    this.run(text);
+  }
+
+  protected run(request: Parameters<typeof this.runner.run>[0]): void {
+    this.#ran.set(this.tabs.current().id);
+    this.runner.run(request);
   }
 
   protected insert(node: SchemaNode): void {
@@ -85,11 +96,15 @@ export class Workbench {
   protected async drop(node: SchemaNode): Promise<void> {
     if (!confirm(`Drop the ${node.kind} ${node.name}?`)) return;
     const target = sqlIdentifier(...node.path);
-    await this.duckdb.query(
-      node.kind === 'view'
-        ? sql`DROP VIEW ${target}`
-        : sql`DROP TABLE ${target}`,
-    );
+    try {
+      await this.duckdb.query(
+        node.kind === 'view'
+          ? sql`DROP VIEW ${target}`
+          : sql`DROP TABLE ${target}`,
+      );
+    } catch (error) {
+      alert(error instanceof Error ? error.message : error);
+    }
     this.schema.reload();
   }
 }
