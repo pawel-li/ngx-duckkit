@@ -40,6 +40,9 @@ export class TanStackOrders {
             ORDER BY amount DESC, id LIMIT 8`,
         { signal },
       ),
+    // DuckDB runs in the page: it needs no network, and wrong SQL stays wrong on a retry.
+    networkMode: 'always',
+    retry: false,
     // The table only changes when we say so: cached rows never go stale on their own.
     staleTime: Infinity,
     // Keep showing the last region's rows while a new region loads.

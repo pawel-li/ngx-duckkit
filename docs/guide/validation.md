@@ -36,3 +36,10 @@ For a schema in an NgRx SignalStore, see [NgRx store with Zod](/examples/ngrx-zo
 The schema sees each row after the conversions in [Results](/guide/results): a `DATE` is a number of epoch milliseconds, so use `z.coerce.date()` to get a `Date`, and `count(*)` is a number.
 
 A schema without Standard Schema support works when it has a `parse` method that returns the row or throws; it is called as a method, so schemas built from classes keep working, and what it throws becomes `error()`. So does a function.
+
+## Columns that can be NULL
+
+SQL's `NULL` arrives as `null`, not as a missing key:
+
+- Use `.nullable()`. `.optional()` rejects `null`.
+- Coercing turns `null` into a value without an error: `z.coerce.date()` gives 1 January 1970 and `z.coerce.number()` gives 0. Write `z.coerce.date().nullable()`, which keeps `null`.
