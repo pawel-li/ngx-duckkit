@@ -77,6 +77,15 @@ test('drops a table only after a yes', async ({ page }) => {
   await expect(item(page, 'ducks')).toHaveCount(0);
 });
 
+test('queries a table from the tree after USE', async ({ page }) => {
+  await open(page);
+  await sqlEditor(page).type("ATTACH ':memory:' AS other; USE other");
+  await sqlEditor(page).runByButton();
+  await item(page, 'ducks').click();
+  await page.getByRole('button', { name: 'Query ducks' }).click();
+  await expect(page.getByRole('cell', { name: 'Mandarin' })).toBeVisible();
+});
+
 test('says why a table cannot be dropped', async ({ page }) => {
   await open(page);
   await sqlEditor(page).type(
