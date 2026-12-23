@@ -41,6 +41,14 @@ export class Workbench {
   protected readonly tabs = new QueryTabs();
   protected readonly limit = signal(100);
   protected readonly runner = sqlRunner({ limit: this.limit });
+  /** Whether a query may have changed which database short names are in. */
+  #moved = false;
+  /** The tab whose query ran last. */
+  readonly #ran = signal<number | undefined>(undefined);
+  /** The error, while the query it is about is on show. */
+  protected readonly error = computed(() =>
+    this.tabs.current().id === this.#ran() ? this.runner.error() : undefined,
+  );
   protected readonly editor = viewChild.required(SqlEditor);
 
   protected readonly lookId = signal(
@@ -73,9 +81,16 @@ export class Workbench {
 
   protected query(node: SchemaNode): void {
     const table = node.kind === 'column' ? node.path.slice(0, -1) : node.path;
-    const text = `SELECT * FROM ${name(table)};\n`;
+    const text = `SELECT * FROM ${name(table, this.#moved)};\n`;
     this.tabs.open(text);
-    this.runner.run(text);
+    this.run(text);
+  }
+
+  protected run(request: Parameters<typeof this.runner.run>[0]): void {
+    this.#ran.set(this.tabs.current().id);
+    const text = typeof request === 'string' ? request : request.text;
+    this.#moved ||= /\b(use|search_path|schema)\b/i.test(text);
+    this.runner.run(request);
   }
 
   protected insert(node: SchemaNode): void {
@@ -85,11 +100,15 @@ export class Workbench {
   protected async drop(node: SchemaNode): Promise<void> {
     if (!confirm(`Drop the ${node.kind} ${node.name}?`)) return;
     const target = sqlIdentifier(...node.path);
-    await this.duckdb.query(
-      node.kind === 'view'
-        ? sql`DROP VIEW ${target}`
-        : sql`DROP TABLE ${target}`,
-    );
+    try {
+      await this.duckdb.query(
+        node.kind === 'view'
+          ? sql`DROP VIEW ${target}`
+          : sql`DROP TABLE ${target}`,
+      );
+    } catch (error) {
+      alert(error instanceof Error ? error.message : error);
+    }
     this.schema.reload();
   }
 }
@@ -108,10 +127,11 @@ const RESERVED = new Set(
   ),
 );
 
-/** The name as a person would write it: without the default database and schema, or quotes. */
-function name(path: readonly string[]): string {
+/** The name as a person would write it: without quotes and, unless `full`, the default database. */
+function name(path: readonly string[], full: boolean): string {
   const [database, schema, ...rest] = path;
-  const short = database === 'memory' && schema === 'main' ? rest : path;
+  const short =
+    !full && database === 'memory' && schema === 'main' ? rest : path;
   return short
     .map((part) =>
       /^[a-z_]\w*$/.test(part) && !RESERVED.has(part)

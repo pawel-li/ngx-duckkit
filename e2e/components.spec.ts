@@ -199,3 +199,18 @@ for (const [moment, sent] of [
     await expect(entry('second')).toContainText('1 row', { timeout: 20_000 });
   });
 }
+
+test('goes on with the app while a long query runs in the editor', async ({
+  page,
+}) => {
+  await sqlEditor(page).type(
+    'SELECT count(*) AS n FROM range(60000000) t(i) WHERE sin(i) * cos(i) > 0.4',
+  );
+  await sqlEditor(page).runByButton();
+  const running = page.getByRole('button', { name: 'Running…' });
+  await expect(running).toBeVisible();
+
+  await pick(page, csv('ducks.csv', 'id,name\n1,Teal\n'));
+  await expect(item(page, 'ducks')).toBeVisible();
+  await expect(running).toBeVisible();
+});

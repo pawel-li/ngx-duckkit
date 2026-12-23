@@ -55,6 +55,18 @@ export interface FileImports {
   dismiss(id: number): void;
 }
 
+/** Fills short rows with `NULL`. DuckDB cannot do that in parallel when a value has two lines. */
+const PAD_ROWS = ', null_padding = true, parallel = false';
+
+/** What DuckDB makes of a CSV file. */
+interface SniffedCsv {
+  readonly delimiter: string;
+  readonly skipped: number;
+  /** The name of the first column. */
+  readonly first: string;
+  readonly columns: number;
+}
+
 /** Counts across every `fileImports()`, as they may share a database and its file names. */
 let lastId = 0;
 
@@ -123,6 +135,8 @@ export function fileImports(options: FileImportsOptions = {}): FileImports {
     // Our own name, never the file's: it goes into the SQL text.
     const path = `ngx-duckkit-upload-${id}${extension}`;
     const bytes = new Uint8Array(await file.arrayBuffer());
+    // Before the bytes go to the worker.
+    const start = new TextDecoder().decode(bytes.subarray(0, 65_536));
     const db = await duckdb.database();
     // Neither this nor dropFile() is waited for: a worker that crashes never answers them, while
     // the queries reject. It takes what it is sent in order, so the queries find the file.
@@ -130,8 +144,10 @@ export function fileImports(options: FileImportsOptions = {}): FileImports {
     try {
       const table = await nameFor(file);
       const target = sqlIdentifier(schema, table);
+      const options =
+        reader === 'read_csv' && (await isUneven(path, start)) ? PAD_ROWS : '';
       await duckdb.query(
-        sql`${toSqlQuery(onConflict === 'replace' ? 'CREATE OR REPLACE TABLE' : 'CREATE TABLE')} ${target} AS FROM ${sqlIdentifier(reader)}(${toSqlQuery(`'${path}'`)})`,
+        sql`${toSqlQuery(onConflict === 'replace' ? 'CREATE OR REPLACE TABLE' : 'CREATE TABLE')} ${target} AS FROM ${sqlIdentifier(reader)}(${toSqlQuery(`'${path}'${options}`)})`,
       );
       const [{ rowCount }] = await duckdb.query<{ rowCount: number }>(
         sql`SELECT count(*)::DOUBLE AS "rowCount" FROM ${target}`,
@@ -142,11 +158,40 @@ export function fileImports(options: FileImportsOptions = {}): FileImports {
     }
   }
 
+  /**
+   * Whether DuckDB would misread a CSV file whose rows are not all as long. It takes the longest
+   * run of even rows for the table, and leaves out what is before it, or it sees one column.
+   */
+  async function isUneven(path: string, start: string): Promise<boolean> {
+    const sniff = async (options: string) => {
+      const [found] = await duckdb.query<SniffedCsv>(
+        toSqlQuery(
+          `SELECT Delimiter AS delimiter, SkipRows::DOUBLE AS skipped, Columns[1].name AS first, len(Columns)::DOUBLE AS columns FROM sniff_csv('${path}'${options})`,
+        ),
+      );
+      return found;
+    };
+    try {
+      const found = await sniff('');
+      if (found.columns > 1 && found.skipped === 0) return false;
+      const padded = await sniff(PAD_ROWS);
+      if (padded.columns < 2) return false;
+      // A title above the table has no delimiter in it; a row has.
+      const skipped = start.split(/\r\n|\n|\r/, found.skipped);
+      return [...skipped, found.columns === 1 ? found.first : ''].some((line) =>
+        line.includes(padded.delimiter),
+      );
+    } catch {
+      // Reading it says what is wrong.
+      return false;
+    }
+  }
+
   async function nameFor(file: File): Promise<string> {
     const name = tableNameFor(file.name);
     if (onConflict === 'replace') return name;
     const taken = await duckdb.query<{ name: string }>(
-      sql`SELECT table_name AS name FROM information_schema.tables WHERE table_schema = ${schema}`,
+      sql`SELECT table_name AS name FROM information_schema.tables WHERE lower(table_schema) = lower(${schema})`,
     );
     return freeName(
       name,

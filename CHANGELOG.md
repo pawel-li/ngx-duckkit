@@ -1,3 +1,26 @@
+## 0.3.2 (2026-12-23)
+
+### 🩹 Fixes
+
+- **ngx-duckkit:** let the first query start from a computed() ([fbb502a](https://github.com/pawel-li/ngx-duckkit/commit/fbb502a))
+- **schema-tree:** count rows as numbers with bigint: 'bigint' ([7cc43e7](https://github.com/pawel-li/ngx-duckkit/commit/7cc43e7))
+- **schema-tree:** leave what people opened as it was while a filter keeps it open ([de848b2](https://github.com/pawel-li/ngx-duckkit/commit/de848b2))
+- **sql-editor:** run every write, also one replaced before its turn, and do not blame a bracket nobody typed ([5622151](https://github.com/pawel-li/ngx-duckkit/commit/5622151))
+- **sql-editor:** keep the app's queries out of a transaction in the editor's text ([ca0d318](https://github.com/pawel-li/ngx-duckkit/commit/ca0d318))
+- **sql-editor:** do not undo into text the app put in, and quote reserved names in completion ([f88d233](https://github.com/pawel-li/ngx-duckkit/commit/f88d233))
+- **sql-editor:** give the editor a connection of its own, so that USE, SET and long queries leave the app alone ([205d858](https://github.com/pawel-li/ngx-duckkit/commit/205d858))
+- **sql-editor:** do not hold up the app for a result with an ENUM ([b2c0694](https://github.com/pawel-li/ngx-duckkit/commit/b2c0694))
+- **upload:** keep simultaneous imports apart, and never let a disabled dropzone open a file ([ad1572a](https://github.com/pawel-li/ngx-duckkit/commit/ad1572a))
+- **upload:** fail an import when the worker crashes, rather than hang with every one after it ([8f4f503](https://github.com/pawel-li/ngx-duckkit/commit/8f4f503))
+- **upload:** take any file for accept="*/*" ([e260125](https://github.com/pawel-li/ngx-duckkit/commit/e260125))
+- **upload:** find the table that is there when the schema is written in another case ([0898990](https://github.com/pawel-li/ngx-duckkit/commit/0898990))
+- **upload:** keep the rows and columns of CSV files whose rows are not all as long ([a3ca16a](https://github.com/pawel-li/ngx-duckkit/commit/a3ca16a))
+- **workbench:** quote table names that are SQL keywords ([342d3b1](https://github.com/pawel-li/ngx-duckkit/commit/342d3b1))
+
+### ❤️ Thank You
+
+- pawel-li @pawel-li
+
 ## 0.3.1 (2026-12-22)
 
 ### 🩹 Fixes
