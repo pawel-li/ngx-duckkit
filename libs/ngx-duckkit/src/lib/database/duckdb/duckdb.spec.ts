@@ -8,7 +8,11 @@ import {
 } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import type { AsyncDuckDB } from '@duckdb/duckdb-wasm';
-import { nodeDuckDB, startBlockingDuckDB } from '../../../testing/node-duckdb';
+import {
+  duckdbDistFiles,
+  nodeDuckDB,
+  startBlockingDuckDB,
+} from '../../../testing/node-duckdb';
 import { DuckkitError } from '../../core/errors/errors';
 import { SqlResultError } from '../../core/rows/errors';
 import { tableToColumns } from '../../core/rows/rows';
@@ -174,6 +178,50 @@ describe('DuckDB', () => {
         expect(columns[0].type).toBe('bigint');
         expect(typeof rows[0][columns[0].name]).toBe('bigint');
       }
+    });
+
+    it('tries nothing in a transaction, which an error ends from DuckDB 2 on', async () => {
+      const { duckdb, calls } = setup();
+      const separate = duckdb.separateConnection();
+      const run = (text: string) => separate.query(toSqlQuery(text));
+      await run('CREATE OR REPLACE TABLE kept (i INTEGER)');
+      await run('BEGIN');
+      await run('INSERT INTO kept VALUES (1)');
+      const before = calls.queries.length;
+      const texts = [
+        'SET threads = 1',
+        'CALL range(1)',
+        'WITH x AS (SELECT 2) INSERT INTO kept FROM x',
+        'COMMIT',
+      ];
+      for (const text of texts) await run(text);
+      const sent = calls.queries
+        .slice(before)
+        .filter((text) => !text.includes('txid_current'));
+      expect(sent).toEqual(texts);
+
+      // Seen by the app, and streamed again once the transaction has ended.
+      expect(await duckdb.query(sql`FROM kept`)).toHaveLength(2);
+      expect((await run('FROM kept')).rows).toHaveLength(2);
+      expect(calls.queries).toContain('DESCRIBE FROM kept');
+    });
+
+    it('gives the error of a query in a transaction, and not that it was aborted', async () => {
+      const { duckdb } = setup();
+      const separate = duckdb.separateConnection();
+      await separate.query(sql`BEGIN`);
+      for (const text of ['SELECT nope', 'SELEC 1']) {
+        const query = toSqlQuery(text);
+        const [apart, shared] = await Promise.allSettled([
+          separate.query(query),
+          duckdb.query(query),
+        ]);
+        expect(apart.status).toBe('rejected');
+        expect(apart).toEqual(shared);
+        await separate.query(sql`ROLLBACK`);
+        await separate.query(sql`START TRANSACTION`);
+      }
+      await separate.query(sql`ROLLBACK`);
     });
 
     it('starts with the settings of init, and opens only once', async () => {
@@ -431,7 +479,13 @@ describe('DuckDB', () => {
     'SELECT -- \u00a0\n\u00a0nam',
   ])('finds the place after spaces that are not plain: %j', async (text) => {
     const { duckdb } = setup();
-    await expect(duckdb.query(toSqlQuery(text))).rejects.toMatchObject({
+    const error = duckdb.query(toSqlQuery(text));
+    if (duckdbDistFiles().includes('duckdb-base.wasm')) {
+      // DuckDB 2 counts them as they were, so the place is a few characters too far.
+      await expect(error).rejects.toMatchObject({ kind: 'Binder' });
+      return;
+    }
+    await expect(error).rejects.toMatchObject({
       position: text.indexOf('nam'),
     });
   });

@@ -17,6 +17,10 @@ export const DUCKKIT_ERROR_CODE = {
   BAD_BUNDLE: 'bad-bundle',
   /** `DuckDBStartError`: the worker, the `.wasm` download, opening the database, one of `tables` or `init` failed; `cause` is the original error. */
   START_FAILED: 'start-failed',
+  /** `DuckDBStartError`: `opfs()` cannot keep data here, for this version of DuckDB-WASM or in this browser. */
+  STORAGE_UNSUPPORTED: 'storage-unsupported',
+  /** `DuckDBStartError`: the database in `opfs()` is open somewhere else, such as in another tab. */
+  STORAGE_IN_USE: 'storage-in-use',
   /** `DuckkitError`: the worker DuckDB runs in failed after it had started. The next query starts a new one. */
   WORKER_FAILED: 'worker-failed',
   /** `SqlQueryError`: DuckDB rejected the query, such as for a syntax error or a missing table. */

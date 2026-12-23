@@ -1,5 +1,11 @@
 import { defineConfig, devices } from '@playwright/test';
 
+const BROWSERS = [
+  { name: 'chromium', use: devices['Desktop Chrome'] },
+  { name: 'firefox', use: devices['Desktop Firefox'] },
+  { name: 'webkit', use: devices['Desktop Safari'] },
+];
+
 export default defineConfig({
   testDir: '.',
   outputDir: '../dist/e2e-results',
@@ -16,6 +22,12 @@ export default defineConfig({
       command: 'python3 -m http.server 4400 --bind 127.0.0.1 -d ../dist/e2e',
       url: 'http://127.0.0.1:4400',
     },
+    // The same app with DuckDB 2, which opfs() needs.
+    {
+      command:
+        'python3 -m http.server 4403 --bind 127.0.0.1 -d ../dist/e2e-duckdb2',
+      url: 'http://127.0.0.1:4403',
+    },
     // The workbench demo, as the docs show it.
     {
       command:
@@ -30,8 +42,18 @@ export default defineConfig({
   ],
   use: { baseURL: 'http://127.0.0.1:4400' },
   projects: [
-    { name: 'chromium', use: devices['Desktop Chrome'] },
-    { name: 'firefox', use: devices['Desktop Firefox'] },
-    { name: 'webkit', use: devices['Desktop Safari'] },
+    ...BROWSERS.map(({ name, use }) => ({
+      name,
+      use,
+      testIgnore: 'opfs.spec.ts',
+    })),
+    // What an app with opfs() runs: also the library and the components on DuckDB 2.
+    ...BROWSERS.map(({ name, use }) => ({
+      name: `${name}-duckdb2`,
+      use: { ...use, baseURL: 'http://127.0.0.1:4403' },
+      testMatch: ['opfs.spec.ts', 'core.spec.ts', 'components.spec.ts'],
+      // Each test has a WebKit of its own, but they share one OPFS, which takes one start at a time.
+      fullyParallel: name !== 'webkit',
+    })),
   ],
 });

@@ -123,3 +123,14 @@ test('names a table that does not load, and loads all again on the next query', 
   await expect(ducks(page)).toHaveText(loaded);
   await expect(field(page, 'error')).toBeEmpty();
 });
+
+test('refuses to keep data with a DuckDB that would lose it', async ({ page }, {
+  project,
+}) => {
+  test.skip(project.name.endsWith('duckdb2'), 'DuckDB 2 keeps it');
+  await page.goto('/?persistent');
+
+  await expect(field(page, 'code')).toHaveText('storage-unsupported');
+  await expect(field(page, 'status')).toHaveText('error');
+  await expect(field(page, 'starts')).toHaveText('0');
+});

@@ -17,6 +17,8 @@ describe('DUCKKIT_ERROR_CODE', () => {
       | 'not-in-browser'
       | 'bad-bundle'
       | 'start-failed'
+      | 'storage-unsupported'
+      | 'storage-in-use'
       | 'worker-failed'
       | 'query-failed'
       | 'duplicate-columns'

@@ -100,6 +100,7 @@ src/
     database/            DuckDB-WASM inside Angular
       duckdb/            the DuckDB service and provideDuckDB()
       instantiate/       starts DuckDB-WASM in a Web Worker
+      opfs/              opfs(), which keeps the database after a reload
       tables/            loads the tables given to provideDuckDB()
       from-http/         fromHttp(), a table through HttpClient
     core/                plain TypeScript: no Angular, no DuckDB-WASM
