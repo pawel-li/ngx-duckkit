@@ -33,6 +33,41 @@ describe('splitStatements', () => {
       '/* a /* b */ ; c */ SELECT 1; SELECT 2',
       ['SELECT 1', 'SELECT 2'],
     ],
+    [
+      'in a string after a comment with an apostrophe',
+      "/* don't */ DELETE FROM a WHERE b = 'x; y'",
+      ["DELETE FROM a WHERE b = 'x; y'"],
+    ],
+    [
+      'in a quoted name after a comment with a quote',
+      '/* 5" */ SELECT 1; SELECT 2 AS "a;b"',
+      ['SELECT 1', 'SELECT 2 AS "a;b"'],
+    ],
+    [
+      'in dollar quotes after a comment with them',
+      '/* $$ */ SELECT 1; SELECT $$a;b$$',
+      ['SELECT 1', 'SELECT $$a;b$$'],
+    ],
+    [
+      'in a string after an apostrophe in a comment inside a comment',
+      "/* a /* it's */ b */ SELECT 'x;y'; SELECT 2",
+      ["SELECT 'x;y'", 'SELECT 2'],
+    ],
+    [
+      'after two comments with an apostrophe each',
+      "/* it's */ SELECT 1; /* it's */ SELECT 2",
+      ['SELECT 1', 'SELECT 2'],
+    ],
+    [
+      'around dashes in a comment',
+      '/* -- */ SELECT 1; SELECT 2',
+      ['SELECT 1', 'SELECT 2'],
+    ],
+    [
+      'after the start of a comment in a string',
+      "SELECT '/*'; SELECT '*/'",
+      ["SELECT '/*'", "SELECT '*/'"],
+    ],
     ['in an unclosed string', "SELECT 'a; SELECT 2", ["SELECT 'a; SELECT 2"]],
     ['with nothing in it', ' ;\n-- x\n; /* y', []],
     ['empty', '', []],
@@ -55,6 +90,8 @@ describe('splitStatements', () => {
     ['CREATE TABLE a AS SELECT 1', false],
     ['EXPLAIN SELECT 1', false],
     ["SELECT 'delete'", true],
+    ["/* don't */ SELECT 'a'", true],
+    ["/* it's */ WITH a AS (SELECT 'b') INSERT INTO c FROM a", false],
   ])('%s: reads is %s', (text, reads) => {
     expect(splitStatements(text)[0].reads).toBe(reads);
   });

@@ -27,15 +27,17 @@ export interface SqlStatement {
 
 function mask(text: string): string {
   let masked = '';
-  for (const { 0: part, index } of text.matchAll(OPAQUE)) {
-    // Inside a block comment that is already masked.
-    if (index < masked.length) continue;
+  const opaque = new RegExp(OPAQUE);
+  for (let match; (match = opaque.exec(text)); ) {
+    const { 0: part, index } = match;
     const comment = part.startsWith('/*');
     const end = comment ? commentEnd(text, index) : index + part.length;
     const blank = comment || part.startsWith('--');
     masked +=
       text.slice(masked.length, index) +
       (blank ? ' ' : '_').repeat(end - index);
+    // Past the whole block comment: a quote in it opens no string.
+    opaque.lastIndex = end;
   }
   return masked + text.slice(masked.length);
 }
