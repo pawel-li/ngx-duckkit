@@ -14,6 +14,7 @@ import {
   untracked,
 } from '@angular/core';
 import {
+  Completion,
   autocompletion,
   closeBrackets,
   closeBracketsKeymap,
@@ -38,7 +39,7 @@ import {
   placeholder,
 } from '@codemirror/view';
 import { classHighlighter } from '@lezer/highlight';
-import { duckdbDialect } from './dialect';
+import { RESERVED, duckdbDialect } from './dialect';
 import { SqlCompletion, SqlEditorError, SqlRunRequest } from './types';
 
 /** Colors that follow the page's, in place of CodeMirror's own light and dark ones. */
@@ -79,6 +80,7 @@ export class DkEditor {
   readonly run = output<SqlRunRequest>();
 
   readonly #injector = inject(Injector);
+  readonly #history = new Compartment();
   readonly #view = signal<EditorView | undefined>(undefined);
   /** The CodeMirror view, for anything this directive does not cover. `undefined` until rendered. */
   readonly view = this.#view.asReadonly();
@@ -102,7 +104,10 @@ export class DkEditor {
         changes: { from: 0, to: view.state.doc.length, insert: value },
         // Undo is for what the person typed, not for text the app put in its place.
         annotations: Transaction.addToHistory.of(false),
+        // What they typed before was another text: undoing it would put parts of that in this one.
+        effects: this.#history.reconfigure([]),
       });
+      view.dispatch({ effects: this.#history.reconfigure(history()) });
     });
 
     effect(() => {
@@ -155,7 +160,7 @@ export class DkEditor {
         ),
         INHERIT_COLORS,
         lineNumbers(),
-        history(),
+        this.#history.of(history()),
         drawSelection(),
         bracketMatching(),
         closeBrackets(),
@@ -170,7 +175,7 @@ export class DkEditor {
         this.#follow(this.completion, (schema) =>
           sql({
             dialect: duckdbDialect,
-            schema: schema as SQLNamespace,
+            schema: quoteNames(schema),
             defaultSchema: 'main',
           }),
         ),
@@ -211,6 +216,37 @@ export class DkEditor {
     );
     return compartment.of(extension(shown));
   }
+}
+
+/**
+ * The names with quotes where SQL needs them. CodeMirror adds them by itself to names with other
+ * characters than letters, but not to words such as `order`, and it does not double the quotes
+ * inside a name.
+ */
+function quoteNames(names: SqlCompletion | readonly string[]): SQLNamespace {
+  if (isColumns(names)) {
+    return names.map((name) => quoted(name, 'property') ?? name);
+  }
+  return Object.fromEntries(
+    Object.entries(names).map(([name, under]) => {
+      const children = quoteNames(under);
+      const self = quoted(name.replaceAll('\\.', '.'), 'type');
+      return [name, self ? { self, children } : children];
+    }),
+  );
+}
+
+/** `Array.isArray()` does not narrow a readonly array. */
+function isColumns(
+  names: SqlCompletion | readonly string[],
+): names is readonly string[] {
+  return Array.isArray(names);
+}
+
+function quoted(name: string, type: string): Completion | undefined {
+  return RESERVED.has(name.toLowerCase()) || name.includes('"')
+    ? { label: name, type, apply: `"${name.replaceAll('"', '""')}"` }
+    : undefined;
 }
 
 /** The word at the error, or one character where there is no word. */
