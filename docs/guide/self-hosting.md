@@ -8,7 +8,7 @@ By default the DuckDB-WASM files come from jsDelivr, the quickest way to start. 
 
 ```json
 {
-  "glob": "{duckdb-mvp.wasm,duckdb-eh.wasm,duckdb-browser-mvp.worker.js,duckdb-browser-eh.worker.js}",
+  "glob": "duckdb-{mvp,eh,base,browser-mvp.worker,browser-eh.worker,browser-base.worker}.{wasm,js}",
   "input": "node_modules/@duckdb/duckdb-wasm/dist",
   "output": "duckdb"
 }
@@ -17,6 +17,8 @@ By default the DuckDB-WASM files come from jsDelivr, the quickest way to start. 
 ```ts
 provideDuckDB({ bundles: selfHostedBundles('duckdb/') });
 ```
+
+The pattern takes the files of whichever DuckDB-WASM you have: DuckDB 2 names them `base`, the versions before it `mvp` and `eh`.
 
 ## Content Security Policy
 

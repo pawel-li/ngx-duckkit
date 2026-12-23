@@ -16,7 +16,7 @@ In the SQL editor, a newer run or [`cancel()`](/components/sql-editor#cancel) do
 
 ## If the worker fails
 
-When the worker fails with an uncaught error, the queries waiting for it reject with `worker-failed`, `DuckDB.status()` becomes `'error'`, and the next query starts a new worker, loads `tables` and runs `init` again. Tables made after that, uploaded files included, are gone.
+When the worker fails with an uncaught error, the queries waiting for it reject with `worker-failed`, `DuckDB.status()` becomes `'error'`, and the next query starts a new worker, loads `tables` and runs `init` again. Tables made after that, uploaded files included, are gone, unless [`opfs()`](/guide/persistence) keeps them.
 
 ## connection() is shared
 
@@ -34,4 +34,4 @@ Every row becomes an object on the main thread, so hundreds of thousands of rows
 
 ## In memory
 
-The database is rebuilt on every page load. Do not count on a file in the browser's private storage (OPFS) to keep it: with `@duckdb/duckdb-wasm` 1.33.1-dev57.0, a database opened with an `opfs://` path in `config` accepts writes, but they are gone after a reload.
+The database is rebuilt on every page load, unless you [keep it with `opfs()`](/guide/persistence). Do not put an `opfs://` path in `config` yourself: depending on its version, DuckDB-WASM loses the writes at the first reload or at the second.

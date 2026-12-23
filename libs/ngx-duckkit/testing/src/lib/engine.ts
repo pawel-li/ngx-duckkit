@@ -1,6 +1,9 @@
 import { nodeBuiltin, nodeProcess } from './node';
 import type { BlockingDuckDB, DuckDBNodeModule, NodeRequire } from './types';
 
+/** DuckDB-WASM's synchronous build for Node, which every version has. */
+const NODE_BUILD = '@duckdb/duckdb-wasm/dist/duckdb-node-blocking.cjs';
+
 /** `require` from where `@duckdb/duckdb-wasm` is installed, and the folder of its `.wasm` files. */
 export function locateDuckDB(): { require: NodeRequire; dist: string } {
   // Next to this package, which also finds a peer dependency that pnpm keeps out of the app's
@@ -9,8 +12,8 @@ export function locateDuckDB(): { require: NodeRequire; dist: string } {
   for (const from of [import.meta.url, `${nodeProcess().cwd()}/`]) {
     try {
       const require = createRequire(from);
-      const wasm = require.resolve('@duckdb/duckdb-wasm/dist/duckdb-mvp.wasm');
-      return { require, dist: nodeBuiltin('path').dirname(wasm) };
+      const build = require.resolve(NODE_BUILD);
+      return { require, dist: nodeBuiltin('path').dirname(build) };
     } catch {
       // Not from here.
     }
@@ -31,12 +34,17 @@ export function duckdbDistFiles(): string[] {
  */
 export async function startBlockingDuckDB(): Promise<BlockingDuckDB> {
   const { require, dist } = locateDuckDB();
-  const duckdb =
-    require('@duckdb/duckdb-wasm/dist/duckdb-node-blocking.cjs') as DuckDBNodeModule;
+  const duckdb = require(NODE_BUILD) as DuckDBNodeModule;
   const { join } = nodeBuiltin('path');
+  const bundle = (name: string) => ({
+    mainModule: join(dist, `duckdb-${name}.wasm`),
+    mainWorker: '',
+  });
+  // DuckDB-WASM reads the names it knows: `base` from DuckDB 2 on, the others before.
   const bundles = {
-    mvp: { mainModule: join(dist, 'duckdb-mvp.wasm'), mainWorker: '' },
-    eh: { mainModule: join(dist, 'duckdb-eh.wasm'), mainWorker: '' },
+    mvp: bundle('mvp'),
+    eh: bundle('eh'),
+    base: bundle('base'),
   };
 
   const db = await duckdb.createDuckDB(

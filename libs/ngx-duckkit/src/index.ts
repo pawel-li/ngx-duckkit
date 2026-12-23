@@ -31,8 +31,10 @@ export {
   instantiateDuckDB,
   selfHostedBundles,
 } from './lib/database/instantiate/instantiate';
+export { opfs } from './lib/database/opfs/opfs';
 export type {
   DuckDBStartErrorCode,
+  DuckDBStorage,
   InstantiateDuckDBOptions,
 } from './lib/database/instantiate/types';
 export { DuckDBStartError } from './lib/database/instantiate/errors';

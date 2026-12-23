@@ -22,8 +22,16 @@ import { sqlIdentifier, toSqlQuery } from '../../core/sql/sql';
 import { SqlParam, SqlQuery, SqlQueryInit } from '../../core/sql/types';
 import { TaskQueue, abortable, throwIfAborted } from '../../core/tasks/tasks';
 import { AbortSignals } from '../../core/tasks/types';
-import { loadTables } from '../tables/tables';
-import { DUCKDB_OPTIONS, ENUM, PLAIN_SET, READ, WRITE } from './constants';
+import { loadTables, missingTables } from '../tables/tables';
+import {
+  BEGIN,
+  DUCKDB_OPTIONS,
+  ENUM,
+  MAY_HAVE_BEGUN,
+  PLAIN_SET,
+  READ,
+  WRITE,
+} from './constants';
 import { SqlQueryError } from './errors';
 import {
   DuckDBInitContext,
@@ -275,8 +283,15 @@ export class DuckDB {
       connecting = db.connect();
       const connection = await abortable(connecting, signals);
       const context: DuckDBInitContext = { db, connection };
-      const { tables, init } = this.#options;
-      if (tables) await loadTables(tables, context, this.#injector, signals);
+      const { tables, init, storage, instantiate } = this.#options;
+      if (tables) {
+        // Kept from an earlier visit, with what people changed since.
+        const missing =
+          storage && !instantiate
+            ? await abortable(missingTables(tables, context), signals)
+            : tables;
+        await loadTables(missing, context, this.#injector, signals);
+      }
       if (init) {
         const done = runInInjectionContext(this.#injector, () => init(context));
         await abortable(Promise.resolve(done), signals);
@@ -353,6 +368,23 @@ async function run(
   }
 }
 
+async function inTransaction(
+  connection: AsyncDuckDBConnection,
+): Promise<boolean> {
+  if (!MAY_HAVE_BEGUN.has(connection)) return false;
+  // Outside a transaction, each query has one of its own.
+  const id = async () =>
+    tableToRows(await connection.query('SELECT txid_current() AS id'))[0]['id'];
+  try {
+    if ((await id()) === (await id())) return true;
+  } catch {
+    // Only a transaction that failed does not answer.
+    return true;
+  }
+  MAY_HAVE_BEGUN.delete(connection);
+  return false;
+}
+
 /**
  * Runs a query without parameters on a connection of its own, for that connection alone. Settles
  * only when DuckDB is done with it, also after `signal` aborts.
@@ -362,6 +394,14 @@ async function runApart(
   { text }: SqlQuery,
   signal: AbortSignal | undefined,
 ): Promise<readonly ArrowTable[]> {
+  if (await inTransaction(connection)) {
+    // As it is: what follows tries things that may fail, and from DuckDB 2 on any error ends the
+    // transaction, so that its COMMIT keeps nothing and does not say so.
+    // Nor can it be stopped, once it runs.
+    signal?.throwIfAborted();
+    return [await connection.query(text)];
+  }
+  if (BEGIN.test(text)) MAY_HAVE_BEGUN.add(connection);
   const set = PLAIN_SET.exec(text)?.[0];
   if (set !== undefined) {
     // A plain SET changes some settings, such as `default_null_order`, for every connection.

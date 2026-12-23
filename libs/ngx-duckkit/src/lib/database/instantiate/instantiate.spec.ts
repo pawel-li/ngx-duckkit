@@ -1,6 +1,7 @@
-import { AsyncDuckDB, DuckDBBundles } from '@duckdb/duckdb-wasm';
+import { AsyncDuckDB } from '@duckdb/duckdb-wasm';
 import { duckdbDistFiles } from '../../../testing/node-duckdb';
 import { WORKER_FAILURES } from './constants';
+import { DuckDBStartError } from './errors';
 import { instantiateDuckDB, selfHostedBundles } from './instantiate';
 
 interface WorkerMessage {
@@ -126,8 +127,10 @@ describe('instantiateDuckDB', () => {
     expect(workers).toHaveLength(1);
     const [worker] = workers;
 
-    // selectBundle() picks the build the runtime supports: `eh`, or `mvp` without exceptions.
-    const build = /duckdb-browser-(mvp|eh)\.worker\.js$/.exec(worker.url)?.[1];
+    // selectBundle() picks the build the runtime supports: `base` in DuckDB 2, `eh`, or `mvp` without exceptions.
+    const build = /duckdb-browser-(mvp|eh|base)\.worker\.js$/.exec(
+      worker.url,
+    )?.[1];
     expect(worker.url).toBe(
       absolute(`assets/duckdb/duckdb-browser-${build}.worker.js`),
     );
@@ -151,17 +154,41 @@ describe('instantiateDuckDB', () => {
     expect(workers[0].messages[1].data).toEqual({ path: 'opfs://orders.db' });
   });
 
+  it('leaves opening to the storage, which gets the config', async () => {
+    const open = vi.fn(async () => undefined);
+    const config = { query: { castBigIntToDouble: true } };
+    const db = await instantiateDuckDB({
+      bundles: selfHostedBundles(),
+      config,
+      storage: { open },
+    });
+
+    expect(open).toHaveBeenCalledExactlyOnceWith(db, config);
+    expect(workers[0].messages.map((m) => m.type)).toEqual(['INSTANTIATE']);
+  });
+
+  it('shuts the worker down, and keeps the error, when the storage does not open', async () => {
+    const error = new DuckDBStartError('storage-in-use', 'in use');
+    await expect(
+      instantiateDuckDB({
+        bundles: selfHostedBundles(),
+        storage: { open: () => Promise.reject(error) },
+      }),
+    ).rejects.toBe(error);
+    expect(workers[0].terminated).toBe(true);
+  });
+
   it('loads the files from jsDelivr by default, through a blob that imports the worker script', async () => {
     await instantiateDuckDB();
 
     const dist = 'https://cdn.jsdelivr.net/npm/@duckdb/duckdb-wasm@';
     const [mainModule] = workers[0].messages[0].data as [string, null];
     expect(mainModule).toMatch(
-      /^https:\/\/cdn\.jsdelivr\.net\/npm\/@duckdb\/duckdb-wasm@[^/]+\/dist\/duckdb-(mvp|eh)\.wasm$/,
+      /^https:\/\/cdn\.jsdelivr\.net\/npm\/@duckdb\/duckdb-wasm@[^/]+\/dist\/duckdb-(mvp|eh|base)\.wasm$/,
     );
     expect(await workerScript(workers[0])).toMatch(
       new RegExp(
-        `^importScripts\\("${dist}[^"]+/duckdb-browser-(mvp|eh)\\.worker\\.js"\\);$`,
+        `^importScripts\\("${dist}[^"]+/duckdb-browser-(mvp|eh|base)\\.worker\\.js"\\);$`,
       ),
     );
     expect(revoked).toEqual([workers[0].url]);
@@ -253,9 +280,11 @@ describe('instantiateDuckDB', () => {
   });
 
   it('rejects a bundle without a worker script, before starting a worker', async () => {
-    const bundles: DuckDBBundles = {
+    // Those of DuckDB 2 too, which leaves the others out of the type.
+    const bundles = {
       mvp: { mainModule: 'duckdb-mvp.wasm', mainWorker: '' },
       eh: { mainModule: 'duckdb-eh.wasm', mainWorker: '' },
+      base: { mainModule: 'duckdb-base.wasm', mainWorker: '' },
     };
 
     await expect(instantiateDuckDB({ bundles })).rejects.toMatchObject({
@@ -277,6 +306,10 @@ describe('selfHostedBundles', () => {
         mainModule: 'duckdb/duckdb-eh.wasm',
         mainWorker: 'duckdb/duckdb-browser-eh.worker.js',
       },
+      base: {
+        mainModule: 'duckdb/duckdb-base.wasm',
+        mainWorker: 'duckdb/duckdb-browser-base.worker.js',
+      },
     });
     expect(selfHostedBundles('assets/duckdb')).toEqual(
       selfHostedBundles('assets/duckdb/'),
@@ -284,13 +317,14 @@ describe('selfHostedBundles', () => {
   });
 
   it('names files that @duckdb/duckdb-wasm ships', () => {
-    const { mvp, eh } = selfHostedBundles();
-    const names = [mvp, eh]
-      .flatMap((bundle) =>
-        bundle ? [bundle.mainModule, bundle.mainWorker] : [],
+    const files = duckdbDistFiles();
+    const shipped = Object.values(selfHostedBundles())
+      .map(({ mainModule, mainWorker }) =>
+        [mainModule, mainWorker].map((url) => url.replace(/^duckdb\//, '')),
       )
-      .map((url) => url.replace(/^duckdb\//, ''));
+      .filter((names) => names.every((name) => files.includes(name)));
 
-    expect(duckdbDistFiles()).toEqual(expect.arrayContaining(names));
+    // `mvp` and `eh`, or `base` from DuckDB 2 on.
+    expect(shipped).toHaveLength(files.includes('duckdb-base.wasm') ? 1 : 2);
   });
 });

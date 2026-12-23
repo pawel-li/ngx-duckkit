@@ -1,4 +1,9 @@
-import type { DuckDBBundles, DuckDBConfig, Logger } from '@duckdb/duckdb-wasm';
+import type {
+  AsyncDuckDB,
+  DuckDBBundles,
+  DuckDBConfig,
+  Logger,
+} from '@duckdb/duckdb-wasm';
 import { DUCKKIT_ERROR_CODE } from '../../core/errors/constants';
 
 /** Options for {@link instantiateDuckDB}. */
@@ -11,12 +16,22 @@ export interface InstantiateDuckDBOptions {
   readonly bundles?: DuckDBBundles;
   /** Passed to `AsyncDuckDB.open()`. */
   readonly config?: DuckDBConfig;
+  /** Where to keep the database: `opfs('app.db')` keeps it after a reload. In memory by default. */
+  readonly storage?: DuckDBStorage;
   /** DuckDB-WASM logger. Defaults to a logger that discards everything. */
   readonly logger?: Logger;
+}
+
+/** A place for the database: see `opfs()`. */
+export interface DuckDBStorage {
+  /** @internal Opens the database there, on a worker that has just started. */
+  open(db: AsyncDuckDB, config: DuckDBConfig): Promise<void>;
 }
 
 /** The codes of a `DuckDBStartError`. */
 export type DuckDBStartErrorCode =
   | typeof DUCKKIT_ERROR_CODE.NOT_IN_BROWSER
   | typeof DUCKKIT_ERROR_CODE.BAD_BUNDLE
-  | typeof DUCKKIT_ERROR_CODE.START_FAILED;
+  | typeof DUCKKIT_ERROR_CODE.START_FAILED
+  | typeof DUCKKIT_ERROR_CODE.STORAGE_UNSUPPORTED
+  | typeof DUCKKIT_ERROR_CODE.STORAGE_IN_USE;

@@ -30,7 +30,8 @@ Creates a database for the application, or for one route and its children. It st
 | `tables`      | `{ name: source }`: tables to load before the first query. A source is the URL of a file, `fromHttp()`, or a function that returns `{ data, format }`. See [Loading data](/guide/loading-data). |
 | `init`        | `({ db, connection }) => …`: runs once, after `tables` have loaded and before the first query. See [With your own SQL](/guide/loading-data#with-your-own-sql).                                  |
 | `bundles`     | Where DuckDB's files come from. Defaults to jsDelivr: see [Serving DuckDB yourself](/guide/self-hosting).                                                                                       |
-| `config`      | Passed to DuckDB-WASM's `open()`. An OPFS path [does not keep data](/guide/good-to-know#in-memory).                                                                                             |
+| `storage`     | `opfs('app.db')` keeps the database after a reload: see [Keeping data](/guide/persistence).                                                                                                     |
+| `config`      | Passed to DuckDB-WASM's `open()`.                                                                                                                                                               |
 | `logger`      | A DuckDB-WASM logger. Defaults to none.                                                                                                                                                         |
 | `bigint`      | How 64-bit integers arrive: `'number'` (default) or `'bigint'`. See [Results](/guide/results).                                                                                                  |
 | `instantiate` | Starts the database your way, or gives one you have. It stays yours to shut down.                                                                                                               |
@@ -59,6 +60,7 @@ Inject it for writes, one-off queries and the DuckDB-WASM API.
 | `parseRows()`                                                  | Checks rows from `DuckDB.query()` the way `sqlResource()` does. Returns a promise when the schema has async checks |
 | `tableToRows()`                                                | Turns any Arrow table from DuckDB-WASM into plain rows                                                             |
 | `tableToColumns()`                                             | The columns of such a table, as `{ name, type }`, also without rows: see [Results](/guide/results#columns)         |
+| `opfs()`                                                       | Keeps the database in the browser's private storage: see [Keeping data](/guide/persistence)                        |
 | `selfHostedBundles()`                                          | Points DuckDB at files on your own origin: see [Serving DuckDB yourself](/guide/self-hosting)                      |
 | `instantiateDuckDB()`                                          | Starts DuckDB-WASM without the `DuckDB` service                                                                    |
 | `isDuckkitError()`, `DUCKKIT_ERROR_CODE` and the error classes | See [Errors](/guide/errors)                                                                                        |

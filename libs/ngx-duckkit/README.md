@@ -71,7 +71,7 @@ For apps where people bring their own files and write their own SQL, there is an
 
 ## Documentation
 
-[Getting started](https://pawel-li.github.io/ngx-duckkit/guide/getting-started) · [Writing queries](https://pawel-li.github.io/ngx-duckkit/guide/queries) · [Results and types](https://pawel-li.github.io/ngx-duckkit/guide/results) · [Errors](https://pawel-li.github.io/ngx-duckkit/guide/errors) · [Testing](https://pawel-li.github.io/ngx-duckkit/guide/testing) · [Examples](https://pawel-li.github.io/ngx-duckkit/examples/revenue-by-region) · [API](https://pawel-li.github.io/ngx-duckkit/api) · [Good to know before production](https://pawel-li.github.io/ngx-duckkit/guide/good-to-know)
+[Getting started](https://pawel-li.github.io/ngx-duckkit/guide/getting-started) · [Writing queries](https://pawel-li.github.io/ngx-duckkit/guide/queries) · [Results and types](https://pawel-li.github.io/ngx-duckkit/guide/results) · [Errors](https://pawel-li.github.io/ngx-duckkit/guide/errors) · [Testing](https://pawel-li.github.io/ngx-duckkit/guide/testing) · [Examples](https://pawel-li.github.io/ngx-duckkit/examples/revenue-by-region) · [API](https://pawel-li.github.io/ngx-duckkit/api) · [Keeping data after a reload](https://pawel-li.github.io/ngx-duckkit/guide/persistence) · [Good to know before production](https://pawel-li.github.io/ngx-duckkit/guide/good-to-know)
 
 ## License
 

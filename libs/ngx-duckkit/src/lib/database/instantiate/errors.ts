@@ -4,7 +4,8 @@ import { DuckDBStartErrorCode } from './types';
 
 /**
  * Thrown when DuckDB does not start: on the server or in Node (`not-in-browser`), for a bundle
- * without a worker script (`bad-bundle`), or when the worker, the `.wasm` download, opening the
+ * without a worker script (`bad-bundle`), when `opfs()` cannot open its file
+ * (`storage-unsupported`, `storage-in-use`), or when the worker, the `.wasm` download, opening the
  * database, one of `tables` or `init` failed (`start-failed`), whose `cause` is the original
  * error and whose message is its message, after the name of the table if one failed.
  */

@@ -75,7 +75,12 @@ async function start(options: InstantiateDuckDBOptions): Promise<AsyncDuckDB> {
       ),
       [failure],
     );
-    if (options.config) await abortable(db.open(options.config), [failure]);
+    if (options.storage) {
+      const opened = options.storage.open(db, options.config ?? {});
+      await abortable(opened, [failure]);
+    } else if (options.config) {
+      await abortable(db.open(options.config), [failure]);
+    }
     WORKER_FAILURES.set(db, failure);
     return db;
   } catch (error) {
@@ -115,7 +120,7 @@ function failureOf(worker: Worker): AbortSignal {
  *
  * ```json
  * {
- *   "glob": "{duckdb-mvp.wasm,duckdb-eh.wasm,duckdb-browser-mvp.worker.js,duckdb-browser-eh.worker.js}",
+ *   "glob": "duckdb-{mvp,eh,base,browser-mvp.worker,browser-eh.worker,browser-base.worker}.{wasm,js}",
  *   "input": "node_modules/@duckdb/duckdb-wasm/dist",
  *   "output": "duckdb"
  * }
@@ -125,9 +130,15 @@ function failureOf(worker: Worker): AbortSignal {
  */
 export function selfHostedBundles(baseUrl = 'duckdb/'): DuckDBBundles {
   const base = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
-  const bundle = (name: 'mvp' | 'eh') => ({
+  const bundle = (name: 'mvp' | 'eh' | 'base') => ({
     mainModule: `${base}duckdb-${name}.wasm`,
     mainWorker: `${base}duckdb-browser-${name}.worker.js`,
   });
-  return { mvp: bundle('mvp'), eh: bundle('eh') };
+  // DuckDB-WASM reads the names it knows: `base` from DuckDB 2 on, the others before.
+  const bundles = {
+    mvp: bundle('mvp'),
+    eh: bundle('eh'),
+    base: bundle('base'),
+  };
+  return bundles;
 }

@@ -27,7 +27,8 @@ export interface DuckDBOptions extends InstantiateDuckDBOptions {
    * CSV, TSV, Parquet or JSON file, or through `HttpClient` with `fromHttp()`. Queries wait for
    * them. If one fails, they fail with an error that names it, and the next query tries again.
    *
-   * A table that already exists, as a database from `instantiate` may have, is replaced.
+   * A table that already exists, as a database from `instantiate` may have, is replaced. With
+   * `storage` it is kept, and not downloaded again.
    *
    * @example
    * ```ts
@@ -50,7 +51,7 @@ export interface DuckDBOptions extends InstantiateDuckDBOptions {
   readonly bigint?: BigIntMode;
   /**
    * Replaces how the database is started, for example to reuse an `AsyncDuckDB` you already
-   * have. The other start-up options (`bundles`, `config`, `logger`) are then ignored.
+   * have. The other start-up options (`bundles`, `config`, `storage`, `logger`) are then ignored.
    *
    * The database stays yours: only the connection opened on it is closed when the injector is
    * destroyed or starting fails, so another part of the page can go on using it.

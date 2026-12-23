@@ -51,6 +51,8 @@ It gives `add(files)`, `imports()` with the state of each file, `dismiss(id)`, a
 
 Rows of a CSV file that are shorter than the others get `NULL` in the columns they lack.
 
+The tables are gone after a reload, unless you [keep the database](/guide/persistence).
+
 ::: info Size
 A file is read into memory, copied into a table and let go of, so for a moment it takes twice its size. DuckDB downloads its Parquet and JSON readers from `extensions.duckdb.org` on first use.
 :::
