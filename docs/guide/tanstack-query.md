@@ -47,6 +47,8 @@ readonly refreshOrders = injectMutation(() => ({
 
 If it fails, the table and the cached rows stay as they were, and `refreshOrders.error()` says why.
 
+Offline, a mutation waits for a connection, which suits a download. When the table's loader reads local data, set `networkMode: 'always'` here too.
+
 ## A complete component
 
 Pick a region, then go back to one you saw: its rows appear at once, from the cache.
