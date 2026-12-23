@@ -14,7 +14,7 @@ The app's queries share one connection and run one at a time, so a slow query ho
 
 ## If the worker fails
 
-When the worker fails with an uncaught error, the queries waiting for it reject with `worker-failed`, `DuckDB.status()` becomes `'error'`, and the next query starts a new worker and runs `init` again. Tables made after `init`, uploaded files included, are gone.
+When the worker fails with an uncaught error, the queries waiting for it reject with `worker-failed`, `DuckDB.status()` becomes `'error'`, and the next query starts a new worker, loads `tables` and runs `init` again. Tables made after that, uploaded files included, are gone.
 
 ## connection() is shared
 

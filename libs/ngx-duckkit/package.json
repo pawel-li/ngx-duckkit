@@ -25,6 +25,7 @@
     "url": "https://github.com/pawel-li/ngx-duckkit/issues"
   },
   "peerDependencies": {
+    "@angular/common": "^22.0.0",
     "@angular/core": "^22.0.0",
     "@duckdb/duckdb-wasm": "^1.29.0 || ^1.33.1-dev0"
   },

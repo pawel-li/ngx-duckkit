@@ -40,7 +40,15 @@ export const appConfig: ApplicationConfig = {
 };
 ```
 
-This makes 100 sample rows, so you can try it without a file. [Loading data](/guide/loading-data) shows how to use your own.
+This makes 100 sample rows, so you can try it without a file. For your own data, give the table's name and its file instead:
+
+```ts
+provideDuckDB({
+  tables: { orders: 'https://example.com/orders.parquet' },
+});
+```
+
+[Loading data](/guide/loading-data) shows the rest, such as an API behind `HttpClient`.
 
 ## Query it
 

@@ -22,8 +22,7 @@ Requires Angular 22.
 ```ts
 // app.config.ts: load the data once, before the first query
 provideDuckDB({
-  init: ({ connection }) =>
-    connection.query(`CREATE TABLE orders AS FROM 'https://example.com/orders.parquet'`),
+  tables: { orders: 'https://example.com/orders.parquet' },
 });
 
 // any component, service or NgRx SignalStore
@@ -100,6 +99,8 @@ src/
     database/            DuckDB-WASM inside Angular
       duckdb/            the DuckDB service and provideDuckDB()
       instantiate/       starts DuckDB-WASM in a Web Worker
+      tables/            loads the tables given to provideDuckDB()
+      from-http/         fromHttp(), a table through HttpClient
     core/                plain TypeScript: no Angular, no DuckDB-WASM
       sql/               the sql`` tag, which turns values into query parameters
       rows/              turns DuckDB's Arrow results into plain objects
