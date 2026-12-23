@@ -40,10 +40,12 @@ export type {
   SqlTag,
   SqlValue,
 } from './lib/core/sql/types';
-export { tableToRows } from './lib/core/rows/rows';
+export { tableToColumns, tableToRows } from './lib/core/rows/rows';
 export type {
   ArrowTable,
   BigIntMode,
+  SqlColumn,
+  SqlColumnType,
   SqlResultErrorCode,
   SqlRow,
 } from './lib/core/rows/types';

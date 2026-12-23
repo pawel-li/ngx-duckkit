@@ -106,11 +106,12 @@
       </button>
     </dk-sql-editor>
 
-    @if (rows(); as rows) {
+    @if (result(); as result) {
     <app-results-table
       class="min-h-0 flex-1 transition-opacity"
       [class.opacity-50]="runner.rows.isLoading()"
-      [rows]="rows"
+      [rows]="result.rows"
+      [columns]="result.columns"
     />
     } @else {
     <p class="flex-1 p-4 text-sm text-muted-foreground">
@@ -121,10 +122,11 @@
     <footer
       class="flex items-center gap-3 border-t border-border px-3 py-1.5 text-xs text-muted-foreground"
     >
-      @if (rows(); as rows) {
+      @if (result(); as result) {
       <span role="status">
-        {{ runner.limited() ? 'First ' : '' }}{{ rows.length.toLocaleString() }}
-        {{ rows.length === 1 ? 'row' : 'rows' }}
+        {{ runner.limited() ? 'First ' : '' }}{{
+        result.rows.length.toLocaleString() }} {{ result.rows.length === 1 ?
+        'row' : 'rows' }}
       </span>
       }
       <label class="ms-auto flex items-center gap-2">

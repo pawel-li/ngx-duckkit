@@ -55,6 +55,7 @@ Inject it for writes, one-off queries and the DuckDB-WASM API.
 | `isSqlQuery()`                                                 | Whether a value is a query built by `sql` or `toSqlQuery()`                                                        |
 | `parseRows()`                                                  | Checks rows from `DuckDB.query()` the way `sqlResource()` does. Returns a promise when the schema has async checks |
 | `tableToRows()`                                                | Turns any Arrow table from DuckDB-WASM into plain rows                                                             |
+| `tableToColumns()`                                             | The columns of such a table, as `{ name, type }`, also without rows: see [Results](/guide/results#columns)         |
 | `selfHostedBundles()`                                          | Points DuckDB at files on your own origin: see [Serving DuckDB yourself](/guide/self-hosting)                      |
 | `instantiateDuckDB()`                                          | Starts DuckDB-WASM without the `DuckDB` service                                                                    |
 | `isDuckkitError()`, `DUCKKIT_ERROR_CODE` and the error classes | See [Errors](/guide/errors)                                                                                        |

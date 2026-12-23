@@ -367,6 +367,121 @@ describe('sqlRunner', () => {
     expect(runner.limited()).toBe(false);
   });
 
+  describe('columns', () => {
+    const run = async (
+      runner: ReturnType<typeof create>,
+      text: string,
+    ): Promise<string[]> => {
+      runner.run(text);
+      await settled();
+      expect(runner.error()).toBeUndefined();
+      return runner.columns().map(({ name, type }) => `${name} ${type}`);
+    };
+
+    it('are there also without rows, and in the order of the query', async () => {
+      const runner = create(() => 10);
+      expect(runner.columns()).toEqual([]);
+      expect(
+        await run(
+          runner,
+          `SELECT DATE '2024-01-02' AS d, 1 AS "1", 'x' AS s WHERE false`,
+        ),
+      ).toEqual(['d date', '1 number', 's string']);
+      expect(runner.rows.value()).toEqual([]);
+    });
+
+    it('are there when the result is cut at the limit, also to nothing', async () => {
+      const limit = signal(2);
+      const runner = create(limit);
+      expect(await run(runner, 'FROM range(5) t(i)')).toEqual(['i number']);
+      expect(runner.limited()).toBe(true);
+      limit.set(0);
+      await settled();
+      expect(runner.rows.value()).toEqual([]);
+      expect(runner.limited()).toBe(true);
+      expect(runner.columns()).toEqual([{ name: 'i', type: 'number' }]);
+    });
+
+    it('are the same whether or not the result is streamed', async () => {
+      const runner = create();
+      const e = `'a'::ENUM('a', 'b')`;
+      for (const where of ['', ' WHERE false']) {
+        expect(await run(runner, `SELECT ${e} AS e, 1 AS n${where}`)).toEqual([
+          'e string',
+          'n number',
+        ]);
+        expect(calls.queries.at(-1)).toContain('::VARCHAR');
+        // Not streamed, as the ENUM is inside a list.
+        expect(await run(runner, `SELECT [${e}] AS l, 1 AS n${where}`)).toEqual(
+          ['l list', 'n number'],
+        );
+      }
+      expect(await run(runner, 'EXPLAIN SELECT 1')).toEqual([
+        'explain_key string',
+        'explain_value string',
+      ]);
+      expect(await run(runner, 'PRAGMA table_info(ducks)')).toContain(
+        'name string',
+      );
+    });
+
+    it('are those of the last statement, also when it writes', async () => {
+      const runner = create();
+      expect(
+        await run(
+          runner,
+          "SELECT 1 AS a; INSERT INTO ducks VALUES ('Teal'); SELECT name FROM ducks",
+        ),
+      ).toEqual(['name string']);
+      expect(await run(runner, "INSERT INTO ducks VALUES ('Smew')")).toEqual([
+        'Count number',
+      ]);
+      expect(
+        await run(
+          runner,
+          "INSERT INTO ducks VALUES ('Eider') RETURNING name, 1 AS n",
+        ),
+      ).toEqual(['name string', 'n number']);
+    });
+
+    it('go with the rows: none while loading or after an error', async () => {
+      const runner = create();
+      await run(runner, 'SELECT 1 AS a');
+      runner.run('SELECT 2 AS b');
+      expect(runner.rows.hasValue()).toBe(false);
+      expect(runner.columns()).toEqual([]);
+      // Replaced before it ends.
+      TestBed.tick();
+      expect(await run(runner, "SELECT 'x' AS c")).toEqual(['c string']);
+
+      runner.run('SELECT nope');
+      await settled();
+      expect(runner.error()).toBeDefined();
+      expect(runner.columns()).toEqual([]);
+    });
+
+    it('stay while the same query runs again', async () => {
+      const runner = create();
+      await run(runner, 'FROM ducks');
+      await TestBed.inject(DuckDB).query(
+        sql`CREATE OR REPLACE TABLE ducks (id INTEGER)`,
+      );
+      runner.rows.reload();
+      expect(runner.rows.status()).toBe('reloading');
+      expect(runner.columns()).toEqual([{ name: 'name', type: 'string' }]);
+      await settled();
+      expect(runner.columns()).toEqual([{ name: 'id', type: 'number' }]);
+    });
+
+    it('are not kept for other rows', async () => {
+      const runner = create();
+      await run(runner, 'SELECT 1 AS a');
+      runner.rows.set([{ b: 2 }]);
+      expect(runner.columns()).toEqual([]);
+      expect(await run(runner, 'SELECT 1 AS a')).toEqual(['a number']);
+    });
+  });
+
   it('needs an injection context, or an injector', () => {
     expect(() => sqlRunner()).toThrow(/injection context/);
   });

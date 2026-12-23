@@ -11,6 +11,7 @@ import type { AsyncDuckDB } from '@duckdb/duckdb-wasm';
 import { nodeDuckDB, startBlockingDuckDB } from '../../../testing/node-duckdb';
 import { DuckkitError } from '../../core/errors/errors';
 import { SqlResultError } from '../../core/rows/errors';
+import { tableToColumns } from '../../core/rows/rows';
 import { sql, toSqlQuery } from '../../core/sql/sql';
 import { SqlParam } from '../../core/sql/types';
 import { WORKER_FAILURES } from '../instantiate/constants';
@@ -113,11 +114,14 @@ describe('DuckDB', () => {
       const { duckdb, calls } = setup();
       const separate = duckdb.separateConnection();
       const query = sql`SELECT 'a'::ENUM('a', 'b') AS e`;
-      await expect(separate.query(query)).resolves.toEqual([{ e: 'a' }]);
+      await expect(separate.query(query)).resolves.toEqual({
+        rows: [{ e: 'a' }],
+        columns: [{ name: 'e', type: 'string' }],
+      });
       expect(calls.queries.at(-1)).toContain('::VARCHAR');
     });
 
-    it('gives the same rows and errors as query()', async () => {
+    it('gives the same rows and errors as query(), and the columns', async () => {
       const { duckdb } = setup();
       const separate = duckdb.separateConnection();
       const texts = [
@@ -132,8 +136,11 @@ describe('DuckDB', () => {
         `EXPLAIN SELECT 1`,
       ];
       for (const text of texts) {
-        const rows = await separate.query(toSqlQuery(text));
+        const { rows, columns } = await separate.query(toSqlQuery(text));
         expect(rows).toEqual(await duckdb.query(toSqlQuery(text)));
+        // Those that the app's connection gives without streaming.
+        const table = await (await duckdb.connection()).query(text);
+        expect(columns).toEqual(tableToColumns(table));
       }
       for (const text of [
         'SELECT nope FROM range(1)',
@@ -159,6 +166,16 @@ describe('DuckDB', () => {
       }
     });
 
+    it('follows the bigint option in the columns too', async () => {
+      const { duckdb } = setup({ bigint: 'bigint' });
+      const separate = duckdb.separateConnection();
+      for (const text of [`SELECT 1::BIGINT AS n`, `CALL range(1, 2)`]) {
+        const { rows, columns } = await separate.query(toSqlQuery(text));
+        expect(columns[0].type).toBe('bigint');
+        expect(typeof rows[0][columns[0].name]).toBe('bigint');
+      }
+    });
+
     it('starts with the settings of init, and opens only once', async () => {
       const { duckdb, calls } = setup({
         init: ({ connection }) =>
@@ -170,9 +187,9 @@ describe('DuckDB', () => {
       const separate = duckdb.separateConnection();
       expect(calls.connects).toBe(0);
       const query = sql`SELECT current_schema() AS s, 'a' = 'A' AS same`;
-      await expect(separate.query(query)).resolves.toEqual([
-        { s: "it's", same: true },
-      ]);
+      await expect(separate.query(query)).resolves.toMatchObject({
+        rows: [{ s: "it's", same: true }],
+      });
       await separate.query(query);
       expect(calls.connects).toBe(2);
     });
@@ -190,9 +207,9 @@ describe('DuckDB', () => {
       await separate.query(sql`SELECT 1 AS a`);
 
       failure.abort(new Error('crash'));
-      await expect(separate.query(sql`SELECT 2 AS a`)).resolves.toEqual([
-        { a: 2 },
-      ]);
+      await expect(separate.query(sql`SELECT 2 AS a`)).resolves.toMatchObject({
+        rows: [{ a: 2 }],
+      });
       expect(second.calls.connects).toBe(2);
 
       TestBed.resetTestingModule();
