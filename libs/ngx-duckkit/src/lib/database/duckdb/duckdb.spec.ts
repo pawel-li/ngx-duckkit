@@ -108,6 +108,43 @@ describe('DuckDB', () => {
     expect(calls.closedStatements).toBe(calls.prepared.length);
   });
 
+  it('runs queries exclusively, and goes on after they fail or are aborted', async () => {
+    const { duckdb } = setup();
+    const order: string[] = [];
+    const task = duckdb.exclusively(async (query) => {
+      for (const i of [1, 2, 3]) {
+        await query(sql`SELECT ${i} AS i`);
+        order.push(`task ${i}`);
+      }
+      return 'done';
+    });
+    const other = duckdb
+      .query(sql`SELECT 1 AS i`)
+      .then(() => order.push('other'));
+    await expect(task).resolves.toBe('done');
+    await other;
+    expect(order).toEqual(['task 1', 'task 2', 'task 3', 'other']);
+
+    const wrong = duckdb.exclusively((query) => query(sql`SELECT nope`));
+    await expect(wrong).rejects.toBeInstanceOf(SqlQueryError);
+
+    const abort = new AbortController();
+    const ran: number[] = [];
+    const stopped = duckdb.exclusively(
+      async (query) => {
+        for (const i of [1, 2]) {
+          await query(sql`SELECT ${i} AS i`);
+          ran.push(i);
+          abort.abort('stopped');
+        }
+      },
+      { signal: abort.signal },
+    );
+    await expect(stopped).rejects.toBe('stopped');
+    await duckdb.query(sql`SELECT 1 AS i`);
+    expect(ran).toEqual([1]);
+  });
+
   it('runs init once, before the first query, in an injection context', async () => {
     const TABLE = new InjectionToken<string>('TABLE', {
       factory: () => 'ducks_init',

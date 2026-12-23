@@ -190,6 +190,46 @@ describe('sqlRunner', () => {
     expect(runner.rows.value()).toEqual([{ name: 'Teal' }]);
   });
 
+  it('keeps what the app does out of a transaction of the text', async () => {
+    const runner = create();
+    const duckdb = TestBed.inject(DuckDB);
+    await duckdb.query(sql`SELECT 1`);
+
+    // The app writes while the text runs. It must not be rolled back with the text.
+    runner.run("BEGIN; INSERT INTO ducks VALUES ('text'); SELECT 1; ROLLBACK");
+    await Promise.all(
+      Array.from({ length: 4 }, async (_, i) => {
+        for (let turn = 0; turn < i * 3; turn++) await Promise.resolve();
+        await duckdb.query(sql`INSERT INTO ducks VALUES (${`app ${i}`})`);
+      }),
+    );
+    await settled();
+    expect(runner.error()).toBeUndefined();
+    expect(await duckdb.query(sql`SELECT count(*) AS n FROM ducks`)).toEqual([
+      { n: 4 },
+    ]);
+  });
+
+  it('does not make queries of the app fail when a transaction of the text does', async () => {
+    const runner = create();
+    const duckdb = TestBed.inject(DuckDB);
+    await duckdb.query(
+      sql`CREATE OR REPLACE TABLE one (id INTEGER PRIMARY KEY)`,
+    );
+    runner.run(
+      'BEGIN; INSERT INTO one VALUES (1); INSERT INTO one VALUES (1); COMMIT',
+    );
+    // One after the other, so that one waits at each step of the text.
+    const failed: unknown[] = [];
+    TestBed.tick();
+    for (let i = 0; i < 50; i++) {
+      await duckdb.query(sql`SELECT 1`).catch((error) => failed.push(error));
+    }
+    await settled();
+    expect(runner.error()?.message).toContain('Constraint Error');
+    expect(failed).toEqual([]);
+  });
+
   it('does not end a transaction that the app began', async () => {
     const runner = create();
     const duckdb = TestBed.inject(DuckDB);
