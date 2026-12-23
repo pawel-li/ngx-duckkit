@@ -84,6 +84,44 @@ describe('fileImports', () => {
     expect(second).toMatchObject({ status: 'done', table: 'ducks_2' });
   });
 
+  it.each([
+    [
+      'a short row',
+      'id,name\n1,a\n2\n3,"c\nd"\n',
+      [
+        { id: 1, name: 'a' },
+        { id: 2, name: null },
+        { id: 3, name: 'c\nd' },
+      ],
+    ],
+    [
+      'a total at the end',
+      'id,name\n1,a\n\nTotal,1,row\n',
+      [
+        { id: '1', name: 'a', column2: null },
+        { id: 'Total', name: '1', column2: 'row' },
+      ],
+    ],
+    [
+      'rows longer than the header',
+      'id,name\n1,a,x\n',
+      [{ id: 1, name: 'a', column2: 'x' }],
+    ],
+    ['a title', 'Report 2026\n\nid,name\n1,a\n', [{ id: 1, name: 'a' }]],
+    [
+      'one column of text',
+      'text\nHello, world\nBye\n',
+      [{ text: 'Hello, world' }, { text: 'Bye' }],
+    ],
+  ])(
+    'keeps every row and column of a CSV file with %s',
+    async (_, text, rows) => {
+      const [done] = await create().add([new File([text], 'uneven.csv')]);
+      expect(done).toMatchObject({ status: 'done', rowCount: rows.length });
+      expect(await read('uneven')).toEqual(rows);
+    },
+  );
+
   it('replaces the table on request', async () => {
     const files = create({ onConflict: 'replace' });
     await files.add([csv('ducks.csv', 1), csv('ducks.csv', 2)]);
