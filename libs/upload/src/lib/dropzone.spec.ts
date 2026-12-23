@@ -120,8 +120,10 @@ describe('DkDropzone', () => {
     const click = vi
       .spyOn(HTMLInputElement.prototype, 'click')
       .mockReturnValue();
-    drag('dragover');
-    drag('drop', [file('a.csv')]);
+    // The browser would otherwise open the file, and the page would be gone.
+    expect(drag('dragover').defaultPrevented).toBe(true);
+    expect(drag('drop', [file('a.csv')]).defaultPrevented).toBe(true);
+    expect(zone.hasAttribute('data-dragging')).toBe(false);
     zone.querySelector('button')?.click();
     expect(host.dropped).toEqual([]);
     expect(click).not.toHaveBeenCalled();

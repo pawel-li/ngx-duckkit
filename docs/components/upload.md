@@ -24,7 +24,7 @@ For the styled component, [set up the styles](/components/#styles).
 | --------------- | ------------------------------------------------------------------ |
 | `[importer]`    | Your own `fileImports()`, to give it options                       |
 | `[maxSize]`     | The largest file to take, in bytes                                 |
-| `disabled`      | Takes no files                                                     |
+| `disabled`      | Takes no files; the browser does not open a dropped one either     |
 | `[classes]`     | Classes for `dropzone`, `button`, `hint`, `item` and `error`       |
 | `(imported)`    | The files that became tables, each with its `table` and `rowCount` |
 

@@ -60,6 +60,22 @@ describe('fileImports', () => {
     ]);
   });
 
+  it('keeps the tables of two imports apart, when both get the same file name', async () => {
+    const file = () =>
+      // Read at once, so that both look for a free name at the same time.
+      Object.assign(csv('ducks.csv', 1), {
+        arrayBuffer: async () => new TextEncoder().encode('id\n1\n').buffer,
+      });
+    const done = await Promise.all([
+      create().add([file()]),
+      create().add([file()]),
+    ]);
+    expect(done.flat().map((f) => [f.status, f.table])).toEqual([
+      ['done', 'ducks'],
+      ['done', 'ducks_2'],
+    ]);
+  });
+
   it('replaces the table on request', async () => {
     const files = create({ onConflict: 'replace' });
     await files.add([csv('ducks.csv', 1), csv('ducks.csv', 2)]);

@@ -59,6 +59,12 @@ export interface FileImports {
 let lastId = 0;
 
 /**
+ * The last import of each database. Files wait for the ones before them, from any `fileImports()`,
+ * so that two with the same name get different tables.
+ */
+const queues = new WeakMap<DuckDB, Promise<unknown>>();
+
+/**
  * Turns files into DuckDB tables. The files stay in the browser. Call it where you can call
  * `inject()`.
  *
@@ -83,8 +89,6 @@ export function fileImports(options: FileImportsOptions = {}): FileImports {
   } = options;
 
   const imports = signal<readonly FileImport[]>([]);
-  /** Files wait for the ones before them, so that two with the same name get different tables. */
-  let queue: Promise<unknown> = Promise.resolve();
 
   const update = (entry: FileImport): FileImport => {
     imports.update((all) =>
@@ -155,12 +159,13 @@ export function fileImports(options: FileImportsOptions = {}): FileImports {
         (file): FileImport => ({ id: ++lastId, file, status: 'waiting' }),
       );
       imports.update((all) => [...all, ...added]);
-      const done = queue.then(async () => {
+      const before = queues.get(duckdb) ?? Promise.resolve();
+      const done = before.then(async () => {
         const finished: FileImport[] = [];
         for (const entry of added) finished.push(await load(entry));
         return finished;
       });
-      queue = done;
+      queues.set(duckdb, done);
       return done;
     },
     dismiss(id) {
