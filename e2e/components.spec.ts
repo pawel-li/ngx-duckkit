@@ -107,6 +107,30 @@ test('marks an error in the text, and clears it once the query works', async ({
   await expect(page.getByTestId('limited')).toHaveText('true');
 });
 
+test('stops a query that would run for hours, to run the next', async ({
+  page,
+}) => {
+  const editor = sqlEditor(page);
+  const running = page.getByRole('button', { name: 'Running…' });
+  // Twice, as what is left of the first must not stop the second or the short ones.
+  for (const answer of ['one', 'two']) {
+    await editor.type(
+      'SELECT sum(sqrt(a.i * b.i)) FROM range(3000000) a(i), range(3000000) b(i)',
+    );
+    await editor.runByButton();
+    await expect(running).toBeVisible();
+    // Long enough that DuckDB runs it.
+    await page.waitForTimeout(1000);
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    await expect(running).toBeHidden();
+    await expect(rows(page)).toBeEmpty();
+
+    await editor.type(`SELECT '${answer}' AS n`);
+    await editor.runByButton();
+    await expect(rows(page)).toHaveText(`[{"n":"${answer}"}]`);
+  }
+});
+
 test('shows a table made in the editor, and suggests its columns', async ({
   page,
 }) => {

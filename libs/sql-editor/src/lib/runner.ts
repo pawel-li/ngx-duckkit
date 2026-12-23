@@ -56,6 +56,12 @@ export interface SqlRunner {
   readonly limited: Signal<boolean>;
   /** Runs SQL, also when it is the same as before. Blank text does nothing. */
   run(request: SqlRunRequest | string): void;
+  /**
+   * Stops the last run while it is under way, if it only reads: `rows` is idle then, without an
+   * error. One that writes goes on, as it would be left half done. When nothing runs, it does
+   * nothing, and `rows` keeps its result.
+   */
+  cancel(): void;
 }
 
 /** A statement as it goes to DuckDB. */
@@ -86,7 +92,7 @@ interface Plan {
  * rows and errors come out. Call it where you can call `inject()`.
  *
  * Several statements run one after the other, up to the first that fails, and the rows are those
- * of the last one. A newer `run()` replaces one that only reads; one that writes finishes first.
+ * of the last one. A newer `run()` stops one that only reads; one that writes finishes first.
  * A transaction must end in the text that begins it, or it is rolled back.
  *
  * It has a connection of its own: a `USE`, a `SET` or a temporary table stays for the next run, and
@@ -233,6 +239,12 @@ export function sqlRunner(options: SqlRunnerOptions = {}): SqlRunner {
       } catch {
         // The limit is not valid. The resource reads plan() too, and holds the error.
       }
+    },
+    cancel() {
+      untracked(() => {
+        // Without a request the resource is idle, and aborts what it loads.
+        if (rows.isLoading() && plan()?.reads) request.set(undefined);
+      });
     },
   };
 }
