@@ -1,8 +1,10 @@
 import {
   EnvironmentInjector,
   InjectionToken,
+  computed,
   createEnvironmentInjector,
   inject,
+  signal,
 } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import type { AsyncDuckDB } from '@duckdb/duckdb-wasm';
@@ -57,6 +59,21 @@ describe('DuckDB', () => {
     await expect(pending).resolves.toEqual([[{ a: 1 }], [{ a: 2 }]]);
     expect(instantiate).toHaveBeenCalledTimes(1);
     expect(duckdb.status()).toBe('ready');
+  });
+
+  it('can start from a computed(), and does not make it depend on starting', async () => {
+    const source = signal(1);
+    const engine = nodeDuckDB(blocking);
+    const { duckdb } = setup({
+      instantiate: async () => (source(), engine.db),
+    });
+    // As a template reads it, with the async pipe.
+    const rows = computed(() => duckdb.query(sql`SELECT 1 AS a`));
+    const first = rows();
+    await expect(first).resolves.toEqual([{ a: 1 }]);
+
+    source.set(2);
+    expect(rows()).toBe(first);
   });
 
   it('runs init once, before the first query, in an injection context', async () => {
