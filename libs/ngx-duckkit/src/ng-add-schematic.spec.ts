@@ -113,12 +113,8 @@ describe('ng add ngx-duckkit', () => {
     app = await newApp({ name: 'old', standalone: false }, app);
     const result = await ngAdd({ project: 'old' });
 
-    const [file] = result.files.filter(
-      (path) => path.includes('/old/') && path.includes('module.ts'),
-    );
-    expect(result.readText(file)).toMatch(
-      /providers: \[[^]*provideDuckDB\(\)[^]*\]/,
-    );
+    const module = result.readText('projects/old/src/app/app-module.ts');
+    expect(module).toMatch(/providers: \[[^]*provideDuckDB\(\)[^]*\]/);
     expect(result.readText(CONFIG)).not.toContain('provideDuckDB');
   });
 

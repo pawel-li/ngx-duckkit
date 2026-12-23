@@ -44,10 +44,9 @@ exports.ngAdd =
         ? () => context.logger.info(alreadyThere(name, selfHost))
         : addRootProvider(name, ({ code, external }) => {
             const provide = external('provideDuckDB', 'ngx-duckkit');
+            if (!selfHost) return code`${provide}()`;
             const bundles = external('selfHostedBundles', 'ngx-duckkit');
-            return selfHost
-              ? code`${provide}({ bundles: ${bundles}('duckdb/'), extensions: 'duckdb/extensions/' })`
-              : code`${provide}()`;
+            return code`${provide}({ bundles: ${bundles}('duckdb/'), extensions: 'duckdb/extensions/' })`;
           }),
       selfHost ? serveDuckDB(name, folder) : noop(),
       () => {

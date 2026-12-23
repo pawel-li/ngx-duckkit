@@ -3,6 +3,7 @@
   "cli": {
     "analytics": false
   },
+  "newProjectRoot": "projects",
   "projects": {
     "app": {
       "projectType": "application",

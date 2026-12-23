@@ -101,6 +101,11 @@ const eslintConfig = [
             '{projectRoot}/src/testing/**',
             '{projectRoot}/testing/**/*.spec.ts',
           ],
+          // The Angular CLI has them for the generators in schematics/.
+          ignoredDependencies: [
+            '@angular-devkit/schematics',
+            '@schematics/angular',
+          ],
         },
       ],
     },
