@@ -1,4 +1,4 @@
-import { runInInjectionContext } from '@angular/core';
+import { NgZone, runInInjectionContext } from '@angular/core';
 import { DUCKKIT_ERROR_CODE } from '../../core/errors/constants';
 import { DuckkitError, isTabClosed } from '../../core/errors/errors';
 import { toSqlQuery } from '../../core/sql/sql';
@@ -173,9 +173,10 @@ export class TableRefresher {
     { changes }: DuckDBIncrementalRefresh,
     since: string,
   ): Promise<DuckDBTableFile> {
-    const source = runInInjectionContext(this.#host.injector, () =>
-      changes(since),
-    );
+    const { injector } = this.#host;
+    const source = injector
+      .get(NgZone)
+      .run(() => runInInjectionContext(injector, () => changes(since)));
     return this.#getFile(refresh, source);
   }
 

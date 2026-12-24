@@ -1,4 +1,4 @@
-import { Injector, runInInjectionContext } from '@angular/core';
+import { Injector, NgZone, runInInjectionContext } from '@angular/core';
 import { DUCKKIT_ERROR_CODE } from '../../core/errors/constants';
 import { tableToRows } from '../../core/rows/rows';
 import { abortable, throwIfAborted } from '../../core/tasks/tasks';
@@ -117,13 +117,18 @@ async function loadTables(
   }
 }
 
-/** The file that a loader gives. Async, so that one that throws at once fails like one that rejects. */
+/**
+ * The file that a loader gives. Async, so that one that throws at once fails like one that
+ * rejects. The loader is the app's code, so it runs inside Angular's zone.
+ */
 export async function getFile(
   source: DuckDBTableLoader,
   context: DuckDBTableContext,
   injector: Injector,
 ): Promise<DuckDBTableFile> {
-  return runInInjectionContext(injector, () => source(context));
+  return injector
+    .get(NgZone)
+    .run(() => runInInjectionContext(injector, () => source(context)));
 }
 
 /**

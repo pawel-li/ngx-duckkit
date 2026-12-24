@@ -8,6 +8,8 @@ description: Limits to know about before you go to production.
 
 On a server (SSR), `sqlResource()` stays `idle` with its default value, and `DuckDB.query()` fails. The queries run when the app has loaded in the browser.
 
+Zone.js is not needed. With it, DuckDB starts and runs queries outside Angular's zone, so the worker's messages do not run change detection. `init`, table loaders and `changes` run inside.
+
 ## Queries run one at a time {#one-connection}
 
 All queries of your app share one connection. A slow query makes the others wait.

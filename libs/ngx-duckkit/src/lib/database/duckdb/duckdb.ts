@@ -4,6 +4,7 @@ import {
   ErrorHandler,
   Injectable,
   Injector,
+  NgZone,
   WritableSignal,
   inject,
   makeEnvironmentProviders,
@@ -90,6 +91,9 @@ export function provideDuckDB(
  * time. When the worker fails, the queries waiting for it reject and the next one starts DuckDB
  * again, `tables` and `init` included. So it does when the tabs of the app share the database, and
  * the one that ran it closes; there, only a write that was under way rejects.
+ *
+ * With Zone.js, it starts DuckDB and runs queries outside Angular's zone, so that the messages of
+ * the worker do not run change detection. `init`, table loaders and `changes` run inside it.
  */
 @Injectable({
   providedIn: 'root',
@@ -104,6 +108,11 @@ export class DuckDB {
     ? undefined
     : this.#options.storage?.tabs;
   readonly #injector = inject(Injector);
+  /**
+   * Where Zone.js checks for changes after each event of what was created inside it, as each
+   * message of the worker. A promise made outside still resumes its caller inside.
+   */
+  readonly #zone = inject(NgZone);
   readonly #status = signal<DuckDBStatus>('idle');
   readonly #error = signal<DuckkitError | undefined>(undefined);
   /** Aborts when the injector is destroyed, which ends every query. */
@@ -180,28 +189,30 @@ export class DuckDB {
     const query = toSqlQuery(input);
     signal?.throwIfAborted();
 
-    const table = await this.#use(query, signal, (session, begun) => {
-      const { connection, queue, failure } = session;
-      const signals = [signal, failure, this.#destroyed.signal];
-      return queue.run(async () => {
-        begun();
-        // In the queue, as a write goes on, and changes the tables, also when `signal` aborts.
-        const end = this.#begin(changes);
-        try {
-          // DuckDB-WASM leaves it open when the worker fails.
-          const result = await abortable(run(connection, query, signals), [
-            failure,
-          ]);
-          end(true);
-          return result;
-        } catch (cause) {
-          // DuckDB keeps what the statements before the one that failed wrote, and may have done
-          // this one before it ended.
-          end(SEVERAL.test(query.text) || failure?.aborted === true);
-          throw new SqlQueryError(query, cause);
-        }
-      }, signals);
-    });
+    const table = await this.#zone.runOutsideAngular(() =>
+      this.#use(query, signal, (session, begun) => {
+        const { connection, queue, failure } = session;
+        const signals = [signal, failure, this.#destroyed.signal];
+        return queue.run(async () => {
+          begun();
+          // In the queue, as a write goes on, and changes the tables, also when `signal` aborts.
+          const end = this.#begin(changes);
+          try {
+            // DuckDB-WASM leaves it open when the worker fails.
+            const result = await abortable(run(connection, query, signals), [
+              failure,
+            ]);
+            end(true);
+            return result;
+          } catch (cause) {
+            // DuckDB keeps what the statements before the one that failed wrote, and may have done
+            // this one before it ended.
+            end(SEVERAL.test(query.text) || failure?.aborted === true);
+            throw new SqlQueryError(query, cause);
+          }
+        }, signals);
+      }),
+    );
     return this.#toRows<T>([table], query);
   }
 
@@ -227,18 +238,20 @@ export class DuckDB {
     writableFormat(name);
     signal?.throwIfAborted();
 
-    return this.#use(query, signal, (session, begun) => {
-      const { db, connection, queue, failure } = session;
-      const signals = [signal, failure, this.#destroyed.signal];
-      return queue.run(() => {
-        begun();
-        return writeFile(db, query, name, (copy) =>
-          run(connection, copy, signals).catch((cause: unknown) => {
-            throw new SqlQueryError(query, cause, COPY_PREFIX);
-          }),
-        );
-      }, signals);
-    });
+    return this.#zone.runOutsideAngular(() =>
+      this.#use(query, signal, (session, begun) => {
+        const { db, connection, queue, failure } = session;
+        const signals = [signal, failure, this.#destroyed.signal];
+        return queue.run(() => {
+          begun();
+          return writeFile(db, query, name, (copy) =>
+            run(connection, copy, signals).catch((cause: unknown) => {
+              throw new SqlQueryError(query, cause, COPY_PREFIX);
+            }),
+          );
+        }, signals);
+      }),
+    );
   }
 
   /**
@@ -278,7 +291,9 @@ export class DuckDB {
    * when DuckDB does not start, the worker fails or the injector is destroyed.
    */
   refresh(table: string, options: RefreshOptions = {}): Promise<void> {
-    return this.#refresher.refresh(table, options);
+    return this.#zone.runOutsideAngular(() =>
+      this.#refresher.refresh(table, options),
+    );
   }
 
   /** Refreshes a table from an earlier visit, once the browser is online. */
@@ -297,7 +312,9 @@ export class DuckDB {
         isDuckkitError(error) &&
         error.code === DUCKKIT_ERROR_CODE.REFRESH_FAILED
       )
-        this.#injector.get(ErrorHandler).handleError(error);
+        this.#zone.run(() =>
+          this.#injector.get(ErrorHandler).handleError(error),
+        );
     }
   }
 
@@ -469,7 +486,10 @@ export class DuckDB {
     if (!this.#started) {
       // The first query may come from a computed(), which must not write signals, nor depend on
       // those that starting reads.
-      const started = untracked(() => this.#boot());
+      // Outside, so that the worker and its listeners are created there.
+      const started = this.#zone.runOutsideAngular(() =>
+        untracked(() => this.#boot()),
+      );
       this.#started = started;
       // Forget a failed start, so that the next query tries again. This runs after #boot() has
       // returned its promise, even when the start failed before its first `await`.
@@ -559,7 +579,9 @@ export class DuckDB {
       storage !== undefined && !instantiate,
     );
     if (init) {
-      const done = runInInjectionContext(this.#injector, () => init(context));
+      const done = this.#zone.run(() =>
+        runInInjectionContext(this.#injector, () => init(context)),
+      );
       await abortable(Promise.resolve(done), signals);
     }
     return started;
