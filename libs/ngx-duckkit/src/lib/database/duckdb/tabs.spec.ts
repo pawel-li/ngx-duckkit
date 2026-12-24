@@ -64,7 +64,7 @@ describe('DuckDB in several tabs', () => {
           workers.push(this);
         }
 
-        postMessage(
+        override postMessage(
           request: { messageId: number; type: string; data: unknown },
           transfer: ArrayBuffer[],
         ): void {
