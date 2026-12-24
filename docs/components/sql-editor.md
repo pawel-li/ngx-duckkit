@@ -1,145 +1,127 @@
 ---
-description: An SQL editor for Angular, connected to DuckDB as a resource.
+description: An SQL editor for Angular that runs its text in DuckDB.
 ---
 
 # SQL editor
 
-`ngx-duckkit-sql-editor` edits SQL with [CodeMirror](https://codemirror.net), runs it in the page's DuckDB, and marks the place of an error.
+An editor with colors, suggestions and marks for mistakes, made with [CodeMirror](https://codemirror.net). `sqlRunner()` connects it to DuckDB.
+
+<Example name="components/sql-editor" live />
+
+**Run**, Ctrl+Enter or Cmd+Enter runs the text that is selected, or all of it.
+
+::: warning
+The text runs as it is. It can do everything that your database allows, `DROP TABLE` too. Run only text from the person who uses the page.
+:::
+
+## Install
 
 ```bash
 npm install ngx-duckkit-sql-editor ngx-duckkit @duckdb/duckdb-wasm
 ```
 
-For the styled component, [set up the styles](/components/#styles).
+Then [set up the styles](/components/#styles).
 
-## Use it
+## sqlRunner() {#sqlrunner}
 
-`sqlRunner()` connects the editor to the database. Its `rows` is a resource, like the one from `sqlResource()`:
+It takes the editor's `run` event, and gives you a resource with the rows.
 
-```ts
-import { sqlRunner } from 'ngx-duckkit-sql-editor';
-import { SqlEditor } from 'ngx-duckkit-sql-editor/ui';
+| Member      | What it gives                                                           |
+| ----------- | ----------------------------------------------------------------------- |
+| `run()`     | Runs the event of the editor, or a text                                 |
+| `rows`      | A resource, as from `sqlResource()`. It is idle until the first `run()` |
+| `columns()` | The [names and types](#columns) of the columns                          |
+| `error()`   | `{ message, position }`, for the `error` input of the editor            |
+| `limited()` | Whether there were more rows than the limit                             |
+| `cancel()`  | [Stops](#cancel) a query                                                |
 
-@Component({
-  selector: 'app-query',
-  imports: [SqlEditor],
-  template: `
-    <dk-sql-editor [(value)]="text" [error]="runner.error()" [running]="runner.rows.isLoading()" (run)="runner.run($event)" />
-    @if (runner.rows.hasValue()) {
-      <p>{{ runner.rows.value().length }} rows</p>
-    }
-  `,
-})
-export class Query {
-  readonly text = signal('SELECT 1 AS n');
-  readonly runner = sqlRunner({ limit: () => 100 });
-}
-```
+It has two options:
 
-The Run button, Ctrl+Enter or Cmd+Enter runs the selection, or everything when nothing is selected.
+- `limit`: a function that gives the most rows to return, so `SELECT *` from a large table does not fill the memory. When the limit changes, the last query runs again, unless it writes.
+- `injector`: only when you call it outside a class field or a constructor.
 
-::: warning
-The text runs as it is, with everything your database allows, `DROP TABLE` included. Only run text from the person using the page.
+A text can have several statements. They run one after the other and stop at the first mistake. You get the rows of the last one.
+
+### Cancel {#cancel}
+
+The Run button is off while a query runs. So give people a button to stop it:
+
+<Example name="components/cancel" live />
+
+After `cancel()`, `rows` is idle, with no value and no error.
+
+It only stops text that reads. Text that writes goes on to its end, so nothing is left half done.
+
+::: details What else cannot be stopped?
+
+- Text with anything else than queries in it, such as `SET` or `EXPLAIN ANALYZE`.
+- Everything between `BEGIN` and `COMMIT`, also a slow `SELECT`.
+- A query that returns an `ENUM` inside a list or a struct, and a `SUMMARIZE` without a `limit`. `rows` is idle at once, but the next run waits until DuckDB is done.
+
+DuckDB works in steps of about 0.1 seconds and stops after one. A step takes longer while it reads a file from the network.
+
 :::
 
-## sqlRunner()
+A new `run()` also stops the one before it, when that one only reads.
 
-| Option     | Purpose                                                                                                                                                          |
-| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `limit`    | A function with the most rows to return, so that `SELECT *` from a huge table does not fill the memory. A new limit runs the last query again, unless it writes. |
-| `injector` | Needed only outside an injection context.                                                                                                                        |
+### Columns {#columns}
 
-| Member      | What it gives                                                                                  |
-| ----------- | ---------------------------------------------------------------------------------------------- |
-| `rows`      | The resource, idle until the first `run()`                                                     |
-| `columns()` | The columns of `rows`, as `{ name, type }`: see below                                          |
-| `error()`   | `{ message, position }`, for the editor's `error` input. The position is in the editor's text. |
-| `limited()` | Whether the result was cut at the limit                                                        |
-| `run()`     | Takes the editor's `run` event, or text. The same text runs again; blank text does nothing.    |
-| `cancel()`  | Stops the last run, if it only reads: see below                                                |
+`columns()` has the name and the type of each column, in the order of the query. It is there for an empty result too, so your table can still show its headers. Use the type to show a date as a date, and not as a number:
 
-Several statements run one after the other, up to the first that fails. The rows are those of the last one.
+<Example name="components/columns" live />
 
-A new `run()` stops one that only reads, and replaces it. Statements that write finish first, so none is left half done.
+These are the types [on the page about results](/guide/results#columns).
 
-Run `BEGIN` and `COMMIT` together. A transaction that the text leaves open is rolled back, with an error that says so.
+### It has a connection of its own {#its-own-connection}
 
-### Cancel
+What people do in the editor does not change the queries of your app:
 
-The Run button is off while a query runs, so add a button that stops it:
+- `USE`, `SET` and temporary tables stay in the editor, for its next run too.
+- A slow query in the editor does not hold up the app.
+- A transaction must end in the text that starts it. If the `COMMIT` is missing, everything is undone, with an error that says so.
 
-```html
-@if (runner.rows.isLoading()) {
-<button (click)="runner.cancel()">Cancel</button>
-}
-```
+::: details Where the two still meet
 
-`rows` is `idle` then, without a value or an error, and the result does not appear later. When nothing runs, `cancel()` does nothing.
+- Both work on the same tables. When both change the same rows at the same time, one of them fails with a conflict.
+- DuckDB has some settings only once, such as `threads` and `memory_limit`. A `SET` for these, a `SET GLOBAL` and some `PRAGMA`s change the whole app.
+- The app waits for a query that returns an `ENUM` inside a list or a struct, or that writes with `RETURNING`.
+- `EXPLAIN` and `PRAGMA` run without the limit, as DuckDB does not allow one there.
 
-- It does nothing either for text that writes, or that has anything else than queries in it, such as `SET` or `EXPLAIN ANALYZE`. All of that runs to its end.
-- That includes every statement between `BEGIN` and `COMMIT`, also a slow `SELECT`.
-- DuckDB works in steps of about 0.1 seconds and stops after one, so the next run starts soon. A step takes longer while it reads a file over the network.
-- A query that returns an `ENUM` inside a list or a struct, and a `SUMMARIZE` without a `limit`, cannot be stopped. `rows` is `idle` at once, but the next run waits until DuckDB is done.
+:::
 
-### Columns
+## dk-sql-editor {#dk-sql-editor}
 
-`columns()` gives the name and type of each column, in the order of the query. They are there for an empty result too, so a table can still show its headers. There are none while `rows` has no result, or when you `set()` rows of your own.
+| Input or output        | What it is for                                                                                                                           |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `[(value)]`            | The text                                                                                                                                 |
+| `(run)`                | `{ text, from }`: what to run, and where it starts in the editor                                                                         |
+| `[error]`              | Shows a message and marks the place                                                                                                      |
+| `running`              | Turns the button and the keys off                                                                                                        |
+| `[completion]`         | Names to suggest: `{ orders: ['id', 'amount'] }`, or [`schema.completion()`](/components/schema-tree#databaseschema) for all your tables |
+| `readOnly`             | Shows the text, but nobody can change it                                                                                                 |
+| `placeholder`, `label` | The text in an empty editor, and its name for screen readers                                                                             |
+| `class`, `[classes]`   | Classes for the editor, and for its parts: `toolbar`, `run`, `editor` and `error`                                                        |
 
-The type says [what the values are in JavaScript](/guide/results#columns), so that a date does not show as a number:
+What you put between the tags goes into the toolbar, before the Run button.
 
-```html
-@for (row of runner.rows.value(); track $index) {
-<tr>
-  @for (column of runner.columns(); track column.name) {
-  <td>{{ column.type === 'date' ? ($any(row[column.name]) | date: 'mediumDate' : 'UTC') : row[column.name] }}</td>
-  }
-</tr>
-}
-```
+## Headless: dkEditor {#headless-dkeditor}
 
-### Its own connection
+`dkEditor` turns your own element into the editor. It takes the font and the colors of that element:
 
-Each `sqlRunner()` has a connection of its own, to the same database:
+<Example name="components/headless-editor" live />
 
-- `USE`, `SET` and temporary tables stay for its next run, and do not change the app's queries. It starts with the settings that `init` made.
-- It does not see temporary tables or variables of the app, nor the app those of the editor.
-- The app's queries also run while a long one runs in the editor. They wait for one that returns an `ENUM` inside a list or a struct, or writes with `RETURNING`.
-- When both change the same rows at the same time, DuckDB rejects one of them with a conflict.
+It has the inputs of `dk-sql-editor`, without `running` and `classes`. And it has more:
 
-Settings that DuckDB has only once, such as `threads` and `memory_limit`, change for the whole app, and so do `SET GLOBAL` and some `PRAGMA`s.
+| Member         | What it does                                                                                                                                         |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `submit()`     | Runs the text, as the keys do                                                                                                                        |
+| `insert(text)` | Puts a text at the cursor, or in place of what is selected                                                                                           |
+| `focus()`      | Moves the cursor into the editor                                                                                                                     |
+| `view()`       | CodeMirror's `EditorView`, for everything else                                                                                                       |
+| `[extensions]` | More [CodeMirror extensions](https://codemirror.net/docs/extensions/). They win over the ones it has. Keep the list in a field, so it stays the same |
 
-`EXPLAIN` and `PRAGMA` run without the limit, as DuckDB does not allow one there.
+The words of the SQL have classes for your colors: `tok-keyword`, `tok-string`, `tok-number`, `tok-typeName` and `tok-comment`.
 
-## dk-sql-editor
+The Tab key leaves the editor, which people who only use a keyboard need. To indent with it, add `keymap.of([indentWithTab])` from CodeMirror to `extensions`.
 
-| Input or output        | Purpose                                                                                          |
-| ---------------------- | ------------------------------------------------------------------------------------------------ |
-| `[(value)]`            | The text                                                                                         |
-| `[completion]`         | Tables and columns to suggest: `{ orders: ['id', 'amount'] }`, or a schema tree's `completion()` |
-| `[error]`              | Shows the message, and marks the place                                                           |
-| `running`              | Turns the button and the key off                                                                 |
-| `readOnly`             | Shows the text without editing                                                                   |
-| `placeholder`, `label` | The text while empty, and the accessible name                                                    |
-| `[classes]`            | Classes for `toolbar`, `run`, `editor` and `error`                                               |
-| `(run)`                | `{ text, from }`: what to run, and where it starts                                               |
-
-Content goes into the toolbar, before the Run button.
-
-## Headless: dkEditor
-
-The directive turns an element into the editor. It takes the font and colors of the element.
-
-```html
-<div dkEditor #editor="dkEditor" [(value)]="text" (run)="runner.run($event)"></div>
-<button (click)="editor.submit()">Go</button>
-```
-
-It has the inputs above except `running` and `classes`, and more:
-
-- `[extensions]`: [CodeMirror extensions](https://codemirror.net/docs/extensions/), which win over the editor's own. Give it a value that stays the same, not a new array on each check.
-- `insert(text)`, `focus()` and `submit()`.
-- `view()`: the CodeMirror `EditorView`, for anything else.
-
-Style the SQL through the classes `tok-keyword`, `tok-string`, `tok-number`, `tok-typeName` and `tok-comment`.
-
-Tab moves the focus out of the editor, as people who use a keyboard expect. To indent with it, pass `keymap.of([indentWithTab])` from CodeMirror as an extension.
+In the styled component, all of this is in `editor()`: `viewChild.required(SqlEditor)` gives you the component, and its `editor()` is the `dkEditor` inside.

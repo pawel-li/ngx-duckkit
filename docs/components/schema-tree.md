@@ -4,81 +4,67 @@ description: A tree of the tables and columns in DuckDB, for Angular.
 
 # Schema tree
 
-`ngx-duckkit-schema-tree` shows what is in the database: databases, schemas, tables, views and columns.
+It shows what is in the database: tables, views and their columns.
+
+<Example name="components/schema-tree" live />
+
+Click a table to see its columns. Point at one to see **Count**, a button that this example adds.
+
+## Install
 
 ```bash
 npm install ngx-duckkit-schema-tree ngx-duckkit @duckdb/duckdb-wasm
 ```
 
-For the styled component, [set up the styles](/components/#styles).
+Then [set up the styles](/components/#styles).
 
-## Use it
+## databaseSchema() {#databaseschema}
 
-```ts
-import { SchemaNode, databaseSchema } from 'ngx-duckkit-schema-tree';
-import { DkSchemaTreeActions, SchemaTree } from 'ngx-duckkit-schema-tree/ui';
+It reads the tables from DuckDB.
 
-@Component({
-  selector: 'app-tables',
-  imports: [SchemaTree, DkSchemaTreeActions],
-  template: `
-    <dk-schema-tree filterable [nodes]="schema.nodes()">
-      <button *dkSchemaTreeActions="let node" (click)="preview(node)">Preview</button>
-      Drop a file to begin.
-    </dk-schema-tree>
-  `,
-})
-export class Tables {
-  readonly schema = databaseSchema();
+| Member                   | What it gives                                                                                                 |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| `nodes()`                | The tree. It stays while it is read again                                                                     |
+| `reload()`               | Reads the tables again                                                                                        |
+| `completion()`           | The names that the [SQL editor](/components/sql-editor#dk-sql-editor) can suggest, for its `completion` input |
+| `isLoading()`, `error()` | As for a resource                                                                                             |
 
-  preview(node: SchemaNode): void {
-    console.log(node.path);
-  }
-}
-```
+DuckDB does not tell when a table is new or gone. Call `reload()` after a query that may change that. After a [crash of the worker](/guide/good-to-know#if-the-worker-fails) it reloads by itself.
 
-DuckDB does not tell when its tables change. Call `schema.reload()` after a query that may change them. After a [worker failure](/guide/good-to-know#if-the-worker-fails) it reloads by itself, once DuckDB runs again.
+Call it in a class field or a constructor, or give it an `injector`.
 
-## databaseSchema()
+### What is in a node
 
-| Member                   | What it gives                                                                                                                                 |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `nodes()`                | The tree. It stays while a reload runs.                                                                                                       |
-| `completion()`           | Names to suggest, as SQL needs them (`far.orders` in an attached database), for the [SQL editor](/components/sql-editor)'s `completion` input |
-| `isLoading()`, `error()` | As for a resource                                                                                                                             |
-| `reload()`               | Reads the database again                                                                                                                      |
+| Field                  | What it is                                                  |
+| ---------------------- | ----------------------------------------------------------- |
+| `kind`                 | `'database'`, `'schema'`, `'table'`, `'view'` or `'column'` |
+| `name`, `children`     | Its name, and what is under it                              |
+| `path`                 | Its full name in parts, for `sqlIdentifier(...node.path)`   |
+| `dataType`, `nullable` | For a column                                                |
+| `rowCount`             | For a table: about how many rows it has                     |
 
-A node has a `kind`, `name`, `children` and `path`; a column also has its `dataType` and `nullable`, and a table its estimated `rowCount`. Use `path` to name the node in SQL, whatever characters are in it:
+## dk-schema-tree {#dk-schema-tree}
 
-```ts
-sql`SELECT * FROM ${sqlIdentifier(...node.path)} LIMIT 10`;
-```
+| Input or output      | What it is for                                                                                                    |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `[nodes]`            | The tree to show                                                                                                  |
+| `filterable`         | Adds a field to search tables and columns                                                                         |
+| `skipSingle`         | Leaves out the database and the schema when there is only one                                                     |
+| `[(selected)]`       | The `id` of the selected node                                                                                     |
+| `[(expansion)]`      | What people opened (`true`) and closed (`false`), by `id`. It is plain data, so you can keep it in `localStorage` |
+| `(activated)`        | Enter or a double click on a node                                                                                 |
+| `label`              | Its name for screen readers                                                                                       |
+| `class`, `[classes]` | Classes for the tree, and for its parts: `filter`, `item`, `icon`, `name`, `detail`, `actions` and `empty`        |
 
-## dk-schema-tree
+- `*dkSchemaTreeActions` puts your buttons at the end of each row.
+- What else you put between the tags shows when there are no tables.
 
-| Input or output | Purpose                                                                                   |
-| --------------- | ----------------------------------------------------------------------------------------- |
-| `[nodes]`       | The tree to show                                                                          |
-| `filterable`    | Adds a field that filters tables and columns                                              |
-| `skipSingle`    | Leaves out the database and the schema when there is only one                             |
-| `[(selected)]`  | The `id` of the selected node                                                             |
-| `[(expansion)]` | What people opened (`true`) and closed (`false`), by `id`: plain data, for `localStorage` |
-| `label`         | The accessible name                                                                       |
-| `[classes]`     | Classes for `filter`, `item`, `icon`, `name`, `detail`, `actions` and `empty`             |
-| `(activated)`   | Enter or a double click on a node                                                         |
+## Headless: dkTree {#headless-dktree}
 
-`*dkSchemaTreeActions` puts buttons at the end of each row. Other content shows when there are no tables.
+The directives know what is open and selected, and they handle [the keys of a tree](https://www.w3.org/WAI/ARIA/apg/patterns/treeview/). You write the rows. They are a flat list:
 
-## Headless: dkTree
+<Example name="components/headless-tree" live />
 
-The directives keep track of what is open and selected, and handle the keys of the [ARIA tree pattern](https://www.w3.org/WAI/ARIA/apg/patterns/treeview/). The items are a flat list, so each can be any element:
+`dkTree` has the inputs `filter`, `selected` and `expansion`, and the output `activated`. Its methods are `select(node)` and `toggle(item)`.
 
-```html
-<div [dkTree]="schema.nodes()" #tree="dkTree" aria-label="Tables">
-  @for (item of tree.items(); track item.node.id) {
-  <div [dkTreeItem]="item" [style.padding-left.rem]="item.level">{{ item.node.name }}</div>
-  }
-</div>
-```
-
-`dkTree` has the inputs `filter`, `selected` and `expansion`, the output `activated`, and `toggle(item)`.
+`skipSingleParents()` leaves out a database and a schema that are alone, as `skipSingle` does.

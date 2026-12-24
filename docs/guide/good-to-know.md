@@ -1,37 +1,51 @@
 ---
-description: Limits and behaviour worth knowing before production.
+description: Limits to know about before you go to production.
 ---
 
 # Good to know
 
-## Browser only
+## It runs only in the browser
 
-DuckDB-WASM runs in a Web Worker. On the server (SSR), `sqlResource()` stays `idle` and holds its default value, and `DuckDB.query()` rejects; the browser runs the queries once the app has loaded there.
+On a server (SSR), `sqlResource()` stays `idle` with its default value, and `DuckDB.query()` fails. The queries run when the app has loaded in the browser.
 
-## One connection
+## Queries run one at a time {#one-connection}
 
-The app's queries share one connection and run one at a time, so a slow query holds up the rest. Only the [SQL editor](/components/sql-editor#its-own-connection) has its own. One that is replaced while it waits never runs. One that already runs cannot be stopped: it finishes in the worker, and its result is dropped. That is so for `sqlResource()` and `DuckDB.query()`, also with a `signal`.
+All queries of your app share one connection. A slow query makes the others wait.
 
-In the SQL editor, a newer run or [`cancel()`](/components/sql-editor#cancel) does stop a query that only reads.
+- A query that still waits is dropped when a newer one replaces it.
+- A query that already runs goes on to its end, and its result is dropped. An abort `signal` does not stop it either.
+
+Only the [SQL editor](/components/sql-editor#its-own-connection) has a connection of its own. There you can also [cancel](/components/sql-editor#cancel) a query.
+
+## Use your own connection for a transaction {#connection-is-shared}
+
+`DuckDB.connection()` gives the connection that all queries share. A `BEGIN`, a `SET` or a `USE` on it changes every query in the app. So open your own, and close it at the end:
+
+<Example name="guide/transaction" />
+
+This is DuckDB-WASM's own connection, so it takes plain text. To send a value, use `connection.prepare()`.
+
+Put settings for the whole app in `init`.
+
+When you run a query on the shared connection yourself, its errors arrive as JSON. `DuckDB.query()` turns them into a readable [`SqlQueryError`](/guide/errors#sqlqueryerror).
 
 ## If the worker fails
 
-When the worker fails with an uncaught error, the queries waiting for it reject with `worker-failed`, `DuckDB.status()` becomes `'error'`, and the next query starts a new worker, loads `tables` and runs `init` again. Tables made after that, uploaded files included, are gone, unless [`opfs()`](/guide/persistence) keeps them. When [tabs share the database](/guide/persistence#tabs), it fails in all of them.
+DuckDB runs in a Web Worker. When that crashes:
 
-## connection() is shared
+1. The queries that wait fail with the code `worker-failed`, and `DuckDB.status()` is `'error'`.
+2. The next query starts a new worker, loads `tables` and runs `init` again.
 
-A `SET`, a `USE` or a transaction on `DuckDB.connection()` applies to every query in the app. Make settings in `init`, and run a transaction on a connection of your own: `await (await duckdb.database()).connect()`, closed when you are done.
+Tables that you made later are gone, uploaded files too. With [`opfs()`](/guide/persistence) they stay. When [tabs share the database](/guide/persistence#tabs), DuckDB crashes for all of them.
 
-Errors on it arrive as JSON (`errors_as_json`), which `SqlQueryError` reads.
+## Do not load too many rows
 
-## Large results
+Each row becomes an object in the page. Hundreds of thousands of them can freeze it. Add things up in SQL, or use a `LIMIT`.
 
-Every row becomes an object on the main thread, so hundreds of thousands of rows can freeze the page. Aggregate in SQL, or add a `LIMIT`.
+## Angular waits for DuckDB
 
-## The app is not stable until DuckDB has started
+`ApplicationRef.whenStable()` waits for the first query, download included. Angular's service worker waits for the same moment, but 30 seconds at most. If it should not wait, register it with `registrationStrategy: 'registerImmediately'`.
 
-`ApplicationRef.whenStable()` waits for the first query, download included. So does the service worker's default registration: pass `registrationStrategy: 'registerImmediately'` if it should not.
+## The data is in memory
 
-## In memory
-
-The database is rebuilt on every page load, unless you [keep it with `opfs()`](/guide/persistence). Do not put an `opfs://` path in `config` yourself: depending on its version, DuckDB-WASM loses the writes at the first reload or at the second.
+The database is made again on every page load, unless you [keep it with `opfs()`](/guide/persistence). Do not put an `opfs://` path in `config` yourself. DuckDB-WASM can lose your data that way.

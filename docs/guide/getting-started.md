@@ -1,102 +1,54 @@
 ---
-description: Install ngx-duckkit and run a first query.
+description: Install ngx-duckkit and run your first query.
 ---
 
 # Getting started
 
-ngx-duckkit runs [DuckDB](https://duckdb.org), a fast analytical database, inside the browser, and gives Angular components its results as a resource. It needs Angular 22.
+ngx-duckkit runs [DuckDB](https://duckdb.org), a fast SQL database, inside the browser. Your components get the rows as a normal Angular resource.
 
-::: warning 0.x
-The API may still change before 1.0.
+You need Angular 22.
+
+::: warning Version 0.x
+The API can still change before 1.0.
 :::
 
-## Install
+## 1. Install
 
 ```bash
 ng add ngx-duckkit
 ```
 
-This adds DuckDB-WASM to your dependencies and `provideDuckDB()` to the app. With `--self-host`, your app also [serves DuckDB's files itself](/guide/self-hosting). Without the Angular CLI, do the same by hand:
+This also installs DuckDB, and adds `provideDuckDB()` to your app. Without the Angular CLI, install both yourself:
 
 ```bash
 npm install ngx-duckkit @duckdb/duckdb-wasm
 ```
 
-DuckDB is imported when the first query runs, so it adds nothing to your initial bundle. Its WebAssembly file (about 36 MB, 8 MB gzipped) downloads then, and the browser caches it.
+Your app does not start slower. DuckDB downloads only when the first query runs, about 8 MB, and the browser keeps it for the next visit.
 
-## Provide the database
+## 2. Add the database
 
-`init` runs once, before the first query. Create your tables there:
+`provideDuckDB()` goes into the providers of your app. Its `init` runs once, before the first query. Create your tables there:
 
-```ts
-// app.config.ts
-import { ApplicationConfig } from '@angular/core';
-import { provideDuckDB } from 'ngx-duckkit';
+<<< ../../apps/demo/src/app/getting-started/app.config.ts
 
-export const appConfig: ApplicationConfig = {
-  providers: [
-    provideDuckDB({
-      init: ({ connection }) =>
-        connection.query(`
-          CREATE TABLE orders AS
-          SELECT i AS id, 'Order ' || i AS product, i * 10 AS amount
-          FROM range(1, 101) t(i)`),
-    }),
-  ],
-};
-```
+This makes 100 sample rows, so you can start without a file. When you have a file or an API, see [Loading data](/guide/loading-data).
 
-This makes 100 sample rows, so you can try it without a file. For your own data, give the table's name and its file instead:
+## 3. Show the rows
 
-```ts
-provideDuckDB({
-  tables: { orders: 'https://example.com/orders.parquet' },
-});
-```
+Press **Live** to run this component in the page:
 
-[Loading data](/guide/loading-data) shows the rest, such as an API behind `HttpClient`.
+<Example name="getting-started/orders" files="app.config.ts" />
 
-## Query it
+Move the slider. The query reads `minAmount()`, so it runs again, in your browser. No request goes to a server.
 
-```ts
-// orders.ts
-import { Component, signal } from '@angular/core';
-import { sqlResource } from 'ngx-duckkit';
+::: tip About the examples
+Every example in these docs has a **Live** tab. The code you read is the code that runs. Most of them query one table, `orders`, with 100,000 made-up rows: `id`, `ordered_on`, `region`, `product`, `quantity` and `amount`.
+:::
 
-interface Order {
-  id: number;
-  product: string;
-  amount: number;
-}
-
-@Component({
-  selector: 'app-orders',
-  template: `
-    <input type="range" max="1000" [value]="minAmount()" #min (input)="minAmount.set(min.valueAsNumber)" />
-
-    @if (orders.hasValue()) {
-      @for (order of orders.value(); track order.id) {
-        <p>{{ order.product }}: {{ order.amount }}</p>
-      }
-    } @else if (orders.error()) {
-      <p>{{ orders.error()?.message }}</p>
-    } @else {
-      <p>Loading…</p>
-    }
-  `,
-})
-export class Orders {
-  readonly minAmount = signal(500);
-
-  readonly orders = sqlResource<Order>(({ sql }) => sql`SELECT * FROM orders WHERE amount >= ${this.minAmount()} ORDER BY amount LIMIT 20`);
-}
-```
-
-Move the slider: the query reads `minAmount()`, so it runs again, in the page, with no request to a server.
-
-## Next
+## Next steps
 
 - [When to use it](/guide/when-to-use): what it is good at, and what it costs.
-- [Writing queries](/guide/queries): lists, optional filters and fragments.
-- [Examples](/examples/revenue-by-region): complete components, each running next to its code.
-- [Live demo](/demo/): filter 100,000 orders, or query them with your own SQL.
+- [Loading data](/guide/loading-data): from a file, your API or SQL.
+- [Writing queries](/guide/queries): filters, sorting, writes and more.
+- [Examples](/examples/revenue-by-region): complete components to copy.

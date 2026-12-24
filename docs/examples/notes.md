@@ -1,16 +1,16 @@
+---
+description: Insert a row, and have the list read the table again.
+---
+
 # Write, then read again
 
-A write goes through `DuckDB.query()` and names the table it changes. The list, which names the same table, reads it again by itself.
+Write with `DuckDB.query()`, and say which table you change. The list then reads it again by itself.
 
-<LiveExample name="notes" />
+<Example name="examples/notes" live />
 
-## The code
+## How it works
 
-<<< ../../apps/demo/src/app/examples/notes.ts
-
-## What to notice
-
-- `INSERT` values are bound like any others.
-- `table('notes')` in the query and `changes: ['notes']` in the write belong together: see [Writing data](/guide/queries#changes).
-- The database lives in memory, so the notes are gone after a page reload.
-- To write several statements in one transaction, use a connection of your own: see [Good to know](/guide/good-to-know).
+- The query names the table with `table('notes')`, and the write with `changes: ['notes']`. See [Writing](/guide/queries#changes).
+- The text of the note goes into the `INSERT` as a value, like in any other query.
+- The database is in memory, so the notes are gone after a reload. [Keep the database](/guide/persistence) to keep them.
+- To write in several steps that belong together, use [a transaction](/guide/good-to-know#connection-is-shared).

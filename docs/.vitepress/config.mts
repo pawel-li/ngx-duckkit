@@ -1,4 +1,6 @@
-import { defineConfig } from 'vitepress';
+import { defineConfig, postcssIsolateStyles } from 'vitepress';
+import { examples } from './examples';
+import { highlighting } from './highlight';
 
 // The site is served from https://pawel-li.github.io/ngx-duckkit/. The live examples in it are
 // apps/demo and apps/workbench, built into public/live and public/workbench.
@@ -11,6 +13,17 @@ export default defineConfig({
   cleanUrls: true,
   lastUpdated: true,
   head: [['link', { rel: 'icon', href: '/ngx-duckkit/favicon.ico' }]],
+  markdown: { ...highlighting, config: (md) => void md.use(examples) },
+  vite: {
+    css: {
+      postcss: {
+        plugins: [
+          // Keeps VitePress's own styles out of the live examples.
+          postcssIsolateStyles({ includeFiles: [/base\.css/, /vp-doc\.css/] }),
+        ],
+      },
+    },
+  },
   themeConfig: {
     nav: [
       { text: 'Guide', link: '/guide/getting-started', activeMatch: '/guide/' },

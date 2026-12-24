@@ -1,25 +1,28 @@
-import {
-  ChangeDetectionStrategy,
-  Component,
-  inject,
-  signal,
-} from '@angular/core';
+import { Component, inject, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
 import { DuckDB, sql, sqlResource } from 'ngx-duckkit';
 
-// The table comes from init: CREATE TABLE notes (id INTEGER, body VARCHAR)
+interface Note {
+  id: number;
+  body: string;
+}
+
 @Component({
   selector: 'app-notes',
+  imports: [FormsModule],
   template: `
-    <input
-      type="text"
-      aria-label="New note"
-      [value]="draft()"
-      #box
-      (input)="draft.set(box.value)"
-    />
-    <button type="button" [disabled]="!draft().trim()" (click)="add()">
-      Add
-    </button>
+    <form (ngSubmit)="add()">
+      <input
+        type="text"
+        name="note"
+        aria-label="New note"
+        placeholder="Write something"
+        [(ngModel)]="draft"
+      />
+      <button type="submit" [disabled]="!draft().trim()">
+        Add
+      </button>
+    </form>
 
     <ul>
       @for (note of notes.value(); track note.id) {
@@ -29,24 +32,28 @@ import { DuckDB, sql, sqlResource } from 'ngx-duckkit';
       }
     </ul>
   `,
-  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class Notes {
+  // #region docs
   readonly #duckdb = inject(DuckDB);
-  protected readonly draft = signal('');
+  readonly draft = signal('');
 
-  protected readonly notes = sqlResource<{ id: number; body: string }>(
-    ({ sql, table }) => sql`SELECT id, body FROM ${table('notes')} ORDER BY id`,
-    { defaultValue: [] },
+  // From init: CREATE TABLE notes (id INTEGER, body VARCHAR)
+  readonly notes = sqlResource<Note>(
+    ({ sql, table }) =>
+      sql`SELECT * FROM ${table('notes')} ORDER BY id`,
   );
 
-  protected async add(): Promise<void> {
+  async add() {
     const body = this.draft().trim();
     this.draft.set('');
     await this.#duckdb.query(
-      sql`INSERT INTO notes SELECT coalesce(max(id), 0) + 1, ${body} FROM notes`,
-      // Every resource that names the table with table() runs again.
+      sql`
+        INSERT INTO notes
+        SELECT coalesce(max(id), 0) + 1, ${body} FROM notes`,
+      // The query above names this table, so it runs again.
       { changes: ['notes'] },
     );
   }
+  // #endregion docs
 }

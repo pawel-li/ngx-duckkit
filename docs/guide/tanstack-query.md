@@ -1,58 +1,33 @@
 ---
-description: Cache query results and share them between components.
+description: Cache the results of your queries, and share them between components.
 ---
 
 # TanStack Query
 
-`sqlResource()` has no cache: each one runs its own query, so two components with the same query run it twice, and coming back to a page runs it again. For results cached by key, shared between components and fetched again after a write, use `DuckDB.query()` as the query function of [TanStack Query](https://tanstack.com/query/latest/docs/framework/angular/overview)'s `injectQuery()`:
+`sqlResource()` has no cache. Two components with the same query run it twice, and so does coming back to a page.
 
-```ts
-readonly #duckdb = inject(DuckDB);
-readonly region = signal('EMEA');
+Do you want to keep results, and share them? Then use `DuckDB.query()` as the query function of [TanStack Query](https://tanstack.com/query/latest/docs/framework/angular/overview). Press **Live**, choose a region, then go back to one you saw. Its rows come from the cache, with the same time as before:
 
-readonly orders = injectQuery(() => ({
-  queryKey: ['orders', this.region()] as const,
-  queryFn: ({ queryKey: [, region], signal }) =>
-    this.#duckdb.query<Order>(sql`SELECT * FROM orders WHERE region = ${region}`, { signal }),
-  // DuckDB runs in the page, not on a server.
-  networkMode: 'always',
-  retry: false,
-  // The table changes only when you change it.
-  staleTime: Infinity,
-}));
+<Example name="guide/tanstack-query" />
 
-// After a write, run every orders query again:
-queryClient.invalidateQueries({ queryKey: ['orders'] });
-```
+## Set these for DuckDB
 
-TanStack Query is made for requests to a server, so set these for DuckDB, per query or in the `QueryClient`'s `defaultOptions`:
+TanStack Query is made for requests to a server. DuckDB is in the page, so change two things, in each query or in the `defaultOptions` of your `QueryClient`:
 
-- `networkMode: 'always'`: otherwise queries wait for a connection while the browser is offline.
-- `retry: false`: otherwise a mistake in the SQL shows only after three more tries, about 7 seconds.
-
-A query key cannot hold a `bigint`: use `String(id)` in the key.
-
-Import `sql` from `ngx-duckkit` for this, and check rows with `parseRows()` if you use a schema.
+- `networkMode: 'always'`. If you leave it out, queries wait while the browser is offline.
+- `retry: false`. If you leave it out, a mistake in your SQL shows only after three more tries, about 7 seconds.
 
 ## Loading newer data
 
-[`DuckDB.refresh()`](/guide/loading-data#loading-newer-data) replaces a table with a new copy from its source. TanStack Query does not see that, nor the [`changes`](/guide/queries#changes) of a write, so invalidate the queries that read the table:
+TanStack Query does not know when [`refresh()`](/guide/loading-data#loading-newer-data) or a [write](/guide/queries#changes) has changed a table. So say which queries to run again:
 
-```ts
-readonly refreshOrders = injectMutation(() => ({
-  mutationFn: () => this.#duckdb.refresh('orders'),
-  onSuccess: () => this.#queryClient.invalidateQueries({ queryKey: ['orders'] }),
-}));
-```
+<Example name="guide/tanstack-refresh" />
 
-If it fails, the table and the cached rows stay as they were, and `refreshOrders.error()` says why.
+- If the refresh fails, the table and the rows in the cache stay as they were. `refreshOrders.error()` says why.
+- While the browser is offline, a mutation waits, which is right for a download. Does your table not come from the network? Then set `networkMode: 'always'` here too.
 
-Offline, a mutation waits for a connection, which suits a download. When the table's loader reads local data, set `networkMode: 'always'` here too.
+## Good to know
 
-## A complete component
-
-Pick a region, then go back to one you saw: its rows appear at once, from the cache.
-
-<LiveExample name="tanstack-orders" />
-
-<<< ../../apps/demo/src/app/demo/tanstack-orders.ts
+- Import `sql` from `ngx-duckkit`.
+- A query key cannot hold a `bigint`. Use `String(id)` in the key.
+- To check rows with a schema, use [`parseRows()`](/api#other-exports) in the query function.
