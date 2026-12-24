@@ -13,7 +13,7 @@ sqlResource(query, schema, options?)
 
 A resource with the rows of a query. See [Writing queries](/guide/queries).
 
-- **`query`** is a function that returns SQL. It runs again when a signal in it changes. It gets `sql`, the [tag](/guide/queries#the-sql-tag), `table()`, which [follows a table](/guide/queries#table), and `chain()`, which [waits for another resource](/guide/queries#using-the-result-of-another-resource). Return `undefined` to run nothing. SQL that never changes needs no function: ``sqlResource(sql`FROM orders`)``.
+- **`query`** is a function that returns SQL. It runs again when a signal in it changes. It gets `sql`, the [tag](/guide/queries#the-sql-tag), `table()`, which [follows a table](/guide/queries#table), and `chain()`, which [waits for another resource](/guide/queries#using-the-result-of-another-resource). Return `undefined` or `null` to run nothing. SQL that never changes needs no function: ``sqlResource(sql`FROM orders`)``.
 - **`schema`** checks the rows and gives them their type. It is a schema from Zod or a similar library, an object with `parse(row)`, or a function. See [Validating rows](/guide/validation).
 
 | Option                  | What it does                                                                                                                              |

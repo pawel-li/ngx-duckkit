@@ -115,7 +115,7 @@ export function sqlResource<T>(
       };
       const next =
         typeof query === 'function'
-          ? toSqlQuery(query({ ...context, sql, table }))
+          ? toSqlQuery(query({ ...context, sql, table }) ?? undefined)
           : fixed;
       const refreshed = lastVersions !== (lastVersions = versions.join());
       if (next && last && sameQuery(next, last)) {

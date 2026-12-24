@@ -94,7 +94,7 @@ While a new query runs, `value()` goes back to `defaultValue`, so a list is empt
 ::: details When exactly does it keep them?
 
 - The first load has no rows to keep, so it gives `defaultValue`.
-- When the function returns `undefined`, the rows are forgotten.
+- When the function returns `undefined` or `null`, the rows are forgotten.
 - After an error, `value()` throws, as without the option. The next load shows the last good rows again.
 - Rows that you put in with `set()` or `update()` count too.
 
@@ -102,7 +102,7 @@ While a new query runs, `value()` goes back to `defaultValue`, so a list is empt
 
 ## Waiting for a value
 
-Return `undefined`, and nothing runs. The resource is `idle` until there is a query:
+Return `undefined` or `null`, and nothing runs. The resource is `idle` until there is a query:
 
 <Example name="guide/wait-for-value" />
 

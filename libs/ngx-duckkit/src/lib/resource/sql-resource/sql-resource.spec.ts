@@ -1,7 +1,9 @@
 import {
   ApplicationRef,
+  EnvironmentInjector,
   Injector,
   PLATFORM_ID,
+  createEnvironmentInjector,
   resource,
   signal,
 } from '@angular/core';
@@ -176,6 +178,47 @@ describe('sqlResource', () => {
     await settle();
     expect(ducks.value()?.map((d) => d.name)).toEqual(['Wood duck']);
   });
+
+  it.each([false, true])(
+    'treats null from the query function as undefined, with keepPrevious: %s',
+    async (keepPrevious) => {
+      const calls = setup();
+      const region = signal<string | null>(null);
+      const ducks = create(() =>
+        sqlResource<Duck>(
+          ({ sql }) => {
+            const r = region();
+            return r ? sql`SELECT * FROM ducks WHERE region = ${r}` : null;
+          },
+          { keepPrevious, defaultValue: [] },
+        ),
+      );
+
+      await settle();
+      expect(ducks.status()).toBe('idle');
+      expect(ducks.error()).toBeUndefined();
+      expect(calls.prepared).toEqual([]);
+
+      region.set('Americas');
+      await settle();
+      expect(ducks.value().map((d) => d.name)).toEqual(['Wood duck']);
+
+      region.set(null);
+      await settle();
+      expect(ducks.status()).toBe('idle');
+      expect(ducks.value()).toEqual([]);
+      expect(calls.prepared).toHaveLength(1);
+
+      // The same query again runs again, and the rows from before null are gone.
+      region.set('Americas');
+      TestBed.tick();
+      expect(ducks.status()).toBe('loading');
+      expect(ducks.value()).toEqual([]);
+      await settle();
+      expect(ducks.value().map((d) => d.name)).toEqual(['Wood duck']);
+      expect(calls.prepared).toHaveLength(2);
+    },
+  );
 
   it('hands the sql tag to the query function, which binds values as parameters', async () => {
     const calls = setup();
@@ -525,6 +568,116 @@ describe('sqlResource', () => {
 
     expect(ducks.status()).toBe('idle');
     expect(ducks.value()).toBeUndefined();
+  });
+
+  it('narrows value() with hasValue(), and gives read-only views', async () => {
+    setup();
+    const ducks = create(() => sqlResource<Duck>(sql`SELECT * FROM ducks`));
+    const view = ducks.asReadonly();
+    expect(ducks.hasValue()).toBe(false);
+    expect(ducks.snapshot()).toEqual({ status: 'loading', value: undefined });
+
+    await settle();
+
+    expectTypeOf(ducks.value()).toEqualTypeOf<Duck[] | undefined>();
+    if (ducks.hasValue()) expectTypeOf(ducks.value()).toEqualTypeOf<Duck[]>();
+    expect(view.value()).toHaveLength(4);
+    expect(ducks.snapshot()).toEqual({
+      status: 'resolved',
+      value: view.value(),
+    });
+  });
+
+  it('throws from value() in the error state, and reload() tries again', async () => {
+    setup();
+    const connection = await TestBed.inject(DuckDB).connection();
+    await connection.query('DROP TABLE IF EXISTS late');
+    const late = create(() => sqlResource(sql`SELECT * FROM late`));
+
+    await settle();
+
+    expect(() => late.value()).toThrow(/late/);
+    expect(late.hasValue()).toBe(false);
+    expect(late.snapshot()).toEqual({ status: 'error', error: late.error() });
+
+    await connection.query('CREATE TABLE late AS SELECT 1 AS a');
+    expect(late.reload()).toBe(true);
+    await settle();
+
+    expect(late.error()).toBeUndefined();
+    expect(late.value()).toEqual([{ a: 1 }]);
+  });
+
+  it('reloads only once it has loaded, not while idle or loading', async () => {
+    const calls = setup();
+    const on = signal(false);
+    const one = create(() =>
+      sqlResource(({ sql }) => (on() ? sql`SELECT ${1} AS a` : undefined)),
+    );
+
+    expect(one.reload()).toBe(false);
+    on.set(true);
+    TestBed.tick();
+    expect(one.reload()).toBe(false);
+    await settle();
+    expect(calls.prepared).toHaveLength(1);
+
+    expect(one.reload()).toBe(true);
+    expect(one.status()).toBe('reloading');
+    expect(one.isLoading()).toBe(true);
+    await settle();
+    expect(calls.prepared).toHaveLength(2);
+  });
+
+  it('holds rows from set() and update() as local, until the next load', async () => {
+    setup();
+    const ducks = create(() =>
+      sqlResource<{ a: number }>(sql`SELECT 1 AS a`, { defaultValue: [] }),
+    );
+
+    // While loading: the rows of the query must not replace these.
+    ducks.set([{ a: 2 }]);
+    await settle();
+    expect(ducks.status()).toBe('local');
+    expect(ducks.value()).toEqual([{ a: 2 }]);
+
+    ducks.update((rows) => [...rows, { a: 3 }]);
+    expect(ducks.value()).toEqual([{ a: 2 }, { a: 3 }]);
+
+    ducks.reload();
+    await settle();
+    expect(ducks.status()).toBe('resolved');
+    expect(ducks.value()).toEqual([{ a: 1 }]);
+  });
+
+  it('does not run a query that is destroyed while it waits its turn', async () => {
+    const calls = setup();
+    await TestBed.inject(DuckDB).connection();
+    const first = create(() => sqlResource(sql`SELECT ${1} AS a`));
+    const second = create(() => sqlResource(sql`SELECT ${2} AS b`));
+    TestBed.tick();
+
+    second.destroy();
+    await settle();
+
+    expect(first.value()).toEqual([{ a: 1 }]);
+    expect(second.status()).toBe('idle');
+    expect(calls.prepared.map((p) => p.params)).toEqual([[1]]);
+  });
+
+  it('is destroyed together with the injector it was given', async () => {
+    setup();
+    const injector = createEnvironmentInjector(
+      [],
+      TestBed.inject(EnvironmentInjector),
+    );
+    const one = sqlResource(sql`SELECT 1 AS a`, { injector });
+    await settle();
+
+    injector.destroy();
+
+    expect(one.status()).toBe('idle');
+    expect(one.value()).toBeUndefined();
   });
 });
 

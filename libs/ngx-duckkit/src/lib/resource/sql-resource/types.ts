@@ -51,8 +51,8 @@ export interface SqlResourceContext extends ResourceParamsContext {
  *
  * - a {@link SqlQuery}, for a query that never changes;
  * - a reactive function that builds the query with the `sql` tag it receives. It runs again
- *   when a signal it reads changes. When it returns `undefined`, the resource goes `idle` and
- *   runs nothing.
+ *   when a signal it reads changes. When it returns `undefined` or `null`, the resource goes `idle`
+ *   and runs nothing.
  *
  * Neither form takes a string, so a value can never be pasted
  * into SQL text by mistake. To run text built at run time, such as a query typed into an SQL
@@ -60,4 +60,4 @@ export interface SqlResourceContext extends ResourceParamsContext {
  */
 export type SqlResourceQuery =
   | SqlQueryInit
-  | ((context: SqlResourceContext) => SqlQuery | undefined);
+  | ((context: SqlResourceContext) => SqlQuery | null | undefined);
