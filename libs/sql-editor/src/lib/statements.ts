@@ -108,7 +108,7 @@ export function withoutLimitText(
   position: number,
 ): string {
   const own = message.replace(/\) LIMIT \d+"$/, '"');
-  const count = (bracket: string) => statement.text.split(bracket).length;
+  const count = (bracket: string) => statement.code.split(bracket).length;
   return position < statement.text.length || count(')') > count('(')
     ? own
     : own.replace(/at or near "\)"$/, 'at end of input');
