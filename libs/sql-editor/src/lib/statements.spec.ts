@@ -1,5 +1,10 @@
 import { BlockingConnection, startBlockingDuckDB } from '@ngx-duckkit/testing';
-import { limitRows, splitStatements, withoutLimit } from './statements';
+import {
+  limitRows,
+  splitStatements,
+  withoutLimit,
+  withoutLimitText,
+} from './statements';
 
 const texts = (text: string) => splitStatements(text).map((s) => s.text);
 
@@ -33,6 +38,41 @@ describe('splitStatements', () => {
       '/* a /* b */ ; c */ SELECT 1; SELECT 2',
       ['SELECT 1', 'SELECT 2'],
     ],
+    [
+      'in a string after a comment with an apostrophe',
+      "/* don't */ DELETE FROM a WHERE b = 'x; y'",
+      ["DELETE FROM a WHERE b = 'x; y'"],
+    ],
+    [
+      'in a quoted name after a comment with a quote',
+      '/* 5" */ SELECT 1; SELECT 2 AS "a;b"',
+      ['SELECT 1', 'SELECT 2 AS "a;b"'],
+    ],
+    [
+      'in dollar quotes after a comment with them',
+      '/* $$ */ SELECT 1; SELECT $$a;b$$',
+      ['SELECT 1', 'SELECT $$a;b$$'],
+    ],
+    [
+      'in a string after an apostrophe in a comment inside a comment',
+      "/* a /* it's */ b */ SELECT 'x;y'; SELECT 2",
+      ["SELECT 'x;y'", 'SELECT 2'],
+    ],
+    [
+      'after two comments with an apostrophe each',
+      "/* it's */ SELECT 1; /* it's */ SELECT 2",
+      ['SELECT 1', 'SELECT 2'],
+    ],
+    [
+      'around dashes in a comment',
+      '/* -- */ SELECT 1; SELECT 2',
+      ['SELECT 1', 'SELECT 2'],
+    ],
+    [
+      'after the start of a comment in a string',
+      "SELECT '/*'; SELECT '*/'",
+      ["SELECT '/*'", "SELECT '*/'"],
+    ],
     ['in an unclosed string', "SELECT 'a; SELECT 2", ["SELECT 'a; SELECT 2"]],
     ['with nothing in it', ' ;\n-- x\n; /* y', []],
     ['empty', '', []],
@@ -55,6 +95,8 @@ describe('splitStatements', () => {
     ['CREATE TABLE a AS SELECT 1', false],
     ['EXPLAIN SELECT 1', false],
     ["SELECT 'delete'", true],
+    ["/* don't */ SELECT 'a'", true],
+    ["/* it's */ WITH a AS (SELECT 'b') INSERT INTO c FROM a", false],
   ])('%s: reads is %s', (text, reads) => {
     expect(splitStatements(text)[0].reads).toBe(reads);
   });
@@ -101,4 +143,24 @@ describe('limitRows', () => {
     expect(withoutLimit(statement, 0)).toBe(0);
     expect(withoutLimit(statement, text.length)).toBe(11);
   });
+
+  it.each([
+    ["SELECT 'a", 7, `near "'a) LIMIT 6"`, `near "'a"`],
+    // Only the last one was added.
+    [
+      "SELECT 'a) LIMIT 6",
+      7,
+      `near "'a) LIMIT 6) LIMIT 6"`,
+      `near "'a) LIMIT 6"`,
+    ],
+    ['SELECT 1 +', 10, 'error at or near ")"', 'error at end of input'],
+    ['SELECT 1)', 9, 'error at or near ")"', 'error at or near ")"'],
+    ['SELECT ) + 1', 7, 'error at or near ")"', 'error at or near ")"'],
+  ])(
+    'takes what was added out of the message for %s',
+    (text, position, message, own) => {
+      const [statement] = splitStatements(text);
+      expect(withoutLimitText(statement, message, position)).toBe(own);
+    },
+  );
 });

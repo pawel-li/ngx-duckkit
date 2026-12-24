@@ -62,6 +62,8 @@ const PAD_ROWS = ', null_padding = true, parallel = false';
 interface SniffedCsv {
   readonly delimiter: string;
   readonly skipped: number;
+  /** Whether the table has a line with the names of its columns. */
+  readonly header: boolean;
   /** The name of the first column. */
   readonly first: string;
   readonly columns: number;
@@ -166,7 +168,7 @@ export function fileImports(options: FileImportsOptions = {}): FileImports {
     const sniff = async (options: string) => {
       const [found] = await duckdb.query<SniffedCsv>(
         toSqlQuery(
-          `SELECT Delimiter AS delimiter, SkipRows::DOUBLE AS skipped, Columns[1].name AS first, len(Columns)::DOUBLE AS columns FROM sniff_csv('${path}'${options})`,
+          `SELECT Delimiter AS delimiter, SkipRows::DOUBLE AS skipped, HasHeader AS header, Columns[1].name AS first, len(Columns)::DOUBLE AS columns FROM sniff_csv('${path}'${options})`,
         ),
       );
       return found;
@@ -176,11 +178,19 @@ export function fileImports(options: FileImportsOptions = {}): FileImports {
       if (found.columns > 1 && found.skipped === 0) return false;
       const padded = await sniff(PAD_ROWS);
       if (padded.columns < 2) return false;
-      // A title above the table has no delimiter in it; a row has.
-      const skipped = start.split(/\r\n|\n|\r/, found.skipped);
-      return [...skipped, found.columns === 1 ? found.first : ''].some((line) =>
-        line.includes(padded.delimiter),
-      );
+      const { delimiter } = padded;
+      if (found.columns === 1 && found.first.includes(delimiter)) return true;
+      // A title above the table has no delimiter in it, or only as punctuation; a row has.
+      const lines = start.split(/\r\n|\n|\r/, found.skipped + 1);
+      const first = lines[found.skipped] ?? '';
+      const mayBeTitle = found.header && separates(first, delimiter);
+      return lines
+        .slice(0, found.skipped)
+        .some((line) =>
+          mayBeTitle
+            ? separates(line, delimiter)
+            : unquoted(line).includes(delimiter),
+        );
     } catch {
       // Reading it says what is wrong.
       return false;
@@ -190,8 +200,9 @@ export function fileImports(options: FileImportsOptions = {}): FileImports {
   async function nameFor(file: File): Promise<string> {
     const name = tableNameFor(file.name);
     if (onConflict === 'replace') return name;
+    // Not those of other databases. A temporary table hides one with the same name.
     const taken = await duckdb.query<{ name: string }>(
-      sql`SELECT table_name AS name FROM information_schema.tables WHERE lower(table_schema) = lower(${schema})`,
+      sql`SELECT table_name AS name FROM information_schema.tables WHERE lower(table_schema) = lower(${schema}) AND table_catalog IN (current_database(), 'temp')`,
     );
     return freeName(
       name,
@@ -227,4 +238,15 @@ export function fileImports(options: FileImportsOptions = {}): FileImports {
       );
     },
   };
+}
+
+/** The line without its quoted parts, in which a delimiter is text. */
+function unquoted(line: string): string {
+  return line.replace(/"(?:[^"]|"")*"/g, '');
+}
+
+/** Whether the line has a delimiter that is not punctuation, as in `Sales, 2026`. */
+function separates(line: string, delimiter: string): boolean {
+  const [, ...after] = unquoted(line).split(delimiter);
+  return after.some((text) => !/^\s/.test(text));
 }

@@ -27,15 +27,17 @@ export interface SqlStatement {
 
 function mask(text: string): string {
   let masked = '';
-  for (const { 0: part, index } of text.matchAll(OPAQUE)) {
-    // Inside a block comment that is already masked.
-    if (index < masked.length) continue;
+  const opaque = new RegExp(OPAQUE);
+  for (let match; (match = opaque.exec(text)); ) {
+    const { 0: part, index } = match;
     const comment = part.startsWith('/*');
     const end = comment ? commentEnd(text, index) : index + part.length;
     const blank = comment || part.startsWith('--');
     masked +=
       text.slice(masked.length, index) +
       (blank ? ' ' : '_').repeat(end - index);
+    // Past the whole block comment: a quote in it opens no string.
+    opaque.lastIndex = end;
   }
   return masked + text.slice(masked.length);
 }
@@ -92,15 +94,19 @@ export function withoutLimit(
 }
 
 /**
- * DuckDB's message for a statement that ends too early, without the bracket that
- * {@link limitRows} puts after it. One that closes more brackets than it opens is to blame itself.
+ * DuckDB's message for an error at `position` in the statement, without what {@link limitRows} puts
+ * after it: DuckDB quotes that as the end of a string that is not closed, and blames its bracket
+ * for a statement that ends too early. One that closes more brackets than it opens is to blame
+ * itself.
  */
-export function withoutLimitBracket(
+export function withoutLimitText(
   statement: SqlStatement,
   message: string,
+  position: number,
 ): string {
+  const own = message.replace(/\) LIMIT \d+"$/, '"');
   const count = (bracket: string) => statement.text.split(bracket).length;
-  return count(')') > count('(')
-    ? message
-    : message.replace(/at or near "\)"$/, 'at end of input');
+  return position < statement.text.length || count(')') > count('(')
+    ? own
+    : own.replace(/at or near "\)"$/, 'at end of input');
 }
