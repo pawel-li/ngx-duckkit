@@ -10,7 +10,8 @@ export type SqlRow = Record<string, unknown>;
  * - `'number'`: plain numbers, which work in templates, `JSON.stringify` and NgRx state. A value
  *   beyond `Number.MAX_SAFE_INTEGER` (2^53 - 1), as `hash()` and snowflake-style ids give, is a
  *   `SqlResultError` rather than a rounded number. Cast such a column to `VARCHAR` in SQL.
- * - `'bigint'`: exact `bigint` values.
+ * - `'bigint'`: exact `bigint` values, however small. `JSON.stringify` and Angular's number pipes
+ *   throw on them.
  */
 export type BigIntMode = 'number' | 'bigint';
 
@@ -19,7 +20,7 @@ export type BigIntMode = 'number' | 'bigint';
  * which the result does not always tell: a `UUID` and an `ENUM` are a `'string'`.
  *
  * - `'date'`, `'timestamp'` and `'timestamptz'`: milliseconds since the epoch.
- * - `'time'`: milliseconds since midnight.
+ * - `'time'`: milliseconds since midnight. A `TIMETZ` has lost its offset.
  * - `'list'`: an array. `'struct'` and `'map'`: an object.
  * - `'blob'`: a `Uint8Array`.
  * - `'other'`: anything else, such as a `UNION`, whose values differ in type.
