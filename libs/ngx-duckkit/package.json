@@ -1,6 +1,6 @@
 {
   "name": "ngx-duckkit",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "description": "Query DuckDB in the browser from Angular: an in-browser SQL database behind a signal-based resource.",
   "keywords": [
     "angular",
@@ -28,6 +28,14 @@
     "@angular/common": "^22.0.0",
     "@angular/core": "^22.0.0",
     "@duckdb/duckdb-wasm": "^1.29.0 || ^1.33.1-dev0"
+  },
+  "ng-update": {
+    "packageGroup": [
+      "ngx-duckkit",
+      "ngx-duckkit-sql-editor",
+      "ngx-duckkit-schema-tree",
+      "ngx-duckkit-upload"
+    ]
   },
   "sideEffects": false,
   "publishConfig": {

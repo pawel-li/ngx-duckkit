@@ -1,3 +1,4 @@
+import { BigIntMode } from '../../core/rows/types';
 import { TaskQueue } from '../../core/tasks/tasks';
 import { DuckDBInitContext } from '../instantiate/types';
 import { StartedTables } from '../tables/types';
@@ -8,4 +9,6 @@ export interface DuckDBSession extends DuckDBInitContext, StartedTables {
   readonly queue: TaskQueue;
   /** Aborts when the worker fails; `undefined` for a database `instantiateDuckDB()` did not start. */
   readonly failure: AbortSignal | undefined;
+  /** How to return 64-bit integers. */
+  readonly bigint: BigIntMode | undefined;
 }

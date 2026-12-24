@@ -8,7 +8,7 @@ The backlog of the enterprise hardening of `ngx-duckkit`, one row per item. Read
 - Agents run in small waves on parts of the code that do not overlap. Their branches are reviewed and merged into `feat/hardening` one at a time, in the order of the IDs, each after lint, tests and build are green here.
 - Only the integrator edits this file.
 
-**Base:** `9be97f1` on `refactor/leaner-core`, which is `main` (`05cd6db`) + PR 19 (`feat/local-first`) + the first two commits of the restructuring. Both land on `main` separately; this branch follows them.
+**Base:** `refactor/leaner-core` at `12d1820`, which is `main` (`05cd6db`) + PR 19 with version 0.4.0 (`feat/local-first`) + the restructuring of the core and the editor. This branch began at its `9be97f1`, and merged the rest after #2. Both land on `main` separately; this branch follows them.
 
 **Names:** the backlog says `provideDuckDb`; the API is `provideDuckDB`, and stays so.
 
@@ -23,13 +23,13 @@ The backlog of the enterprise hardening of `ngx-duckkit`, one row per item. Read
 | #5 | Testing harness | TODO | | `provideDuckDBTesting()` runs a real DuckDB in Node, without a worker. **Gap:** no way to test without WASM: stub queries, check values, flush rows, hold on loading, fail. |
 | #6 | Secondary entry points | ALREADY_SOLVED | base | Stricter than asked: separate npm packages (`ngx-duckkit`, `-sql-editor`, `-schema-tree`, `-upload`), each with a headless entry and `/ui`, plus `ngx-duckkit/testing`. CodeMirror is a peer dependency of `ngx-duckkit-sql-editor` only; lint checks the dependencies. |
 | #7 | Imperative query layer | TODO | | `DuckDB.query()` returns a promise, takes a `signal`, and works outside an injection context. **Gap:** no schema in `query()`, no `exec()`, no docs for resolvers, guards, `switchMap`. |
-| #8 | Table readiness & invalidation | TODO | | Solved: queries wait for `tables` and `init`; `changes` + `table()` refresh per table, uploads included. **Gap:** writes in the SQL editor tell nobody. Waits for the restructuring of the editor's connection. |
+| #8 | Table readiness & invalidation | TODO | | Solved: queries wait for `tables` and `init`; `changes` + `table()` refresh per table, uploads included. **Gap:** writes in the SQL editor tell nobody. |
 | #9 | Prepared-statement traps & composition | TODO | | **Gaps, all reproduced:** numbers are bound as `DOUBLE` (wrong results, slow filters); more than 1 MB of values breaks DuckDB until a reload; a large `bigint` in a list finds its neighbour; more than about 100,000 values crash the tag; no `Uint8Array`; no `sql.join`, `sql.literal`. `sqlIdentifier()`, `toSqlQuery()` and empty lists exist. |
 | #10 | `ResourceRef` fidelity | TODO | | Solved: a real `ResourceRef`, `undefined` is idle, `keepPrevious` tested across errors and idle. **Gap:** `null` from the query function throws. |
 | #11 | Streaming files & OOM cleanup | TODO | | **Gaps:** the upload reads whole files with `arrayBuffer()`; no helper for tables and files that live as long as a component. |
 | #12 | Lazy boot & engine status | TODO | | Solved: lazy start, `status()` and `error()` apart from `isLoading()`, `database()` to preload. **Gap:** no download progress. The start that hangs is under #3. |
 | #13 | Single-threaded by default | TODO | | Solved: the default bundles have no `coi`. **Gap:** the opt-in to threads and its COOP/COEP needs are not documented, and `selfHostedBundles()` cannot give them. |
-| #14 | Superseding, serialization, timeout | TODO | | Solved: latest wins, one queue, cancel in the editor. **Gap:** no `timeout`, and nothing stops or replaces a worker that is stuck. Waits for the restructuring. |
+| #14 | Superseding, serialization, timeout | TODO | | Solved: latest wins, one queue, cancel in the editor. **Gap:** no `timeout`, and nothing stops or replaces a worker that is stuck. |
 | #15 | Authenticated loading through `HttpClient` | TODO | | `fromHttp()` runs through interceptors. **Gap:** no download progress. |
 | #16 | Large results & validation cost | TODO | | Rows come from Arrow's buffers, about ten times faster since PR 20. **Gap:** a schema always checks every row; no Arrow result from `DuckDB`. |
 | #17 | Dirty CSV & European locales | TODO | | **Gap:** no reader options in `tables`, `fromHttp()` or the upload; `2,50` stays text; one `n/a` fails the import; an empty file replaces a good table. |

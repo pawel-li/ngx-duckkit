@@ -7,6 +7,7 @@ import { TestBed } from '@angular/core/testing';
 import { textOf } from '../../../testing/files';
 import { KeptDuckDB, keepDuckDB } from '../../../testing/node-duckdb';
 import { fakeBrowser } from '../../../testing/tabs';
+import { tableToRows } from '../../core/rows/rows';
 import { sql, toSqlQuery } from '../../core/sql/sql';
 import { SqlQueryError } from '../errors/errors';
 import { DuckDBTableFile } from '../files/types';
@@ -193,6 +194,32 @@ describe('DuckDB in several tabs', () => {
       expect(init).toHaveBeenCalledTimes(4);
     });
 
+    it('refresh a table that is too old once, for all of them', async () => {
+      const source = vi.fn(async () => csv('id,item', '1,duck'));
+      const options = { tables: { orders: { source, maxAge: 60_000 } } };
+      const earlier = openTab(options);
+      await earlier.query('UPDATE ngx_duckkit.loads SET loaded_at = 0');
+      earlier.close();
+
+      let answer!: (file: DuckDBTableFile) => void;
+      source.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+      const tabs = [openTab(options), openTab(options)];
+      // Both have seen how old it is before the first of them has the new rows.
+      await Promise.all(tabs.map(({ duckdb }) => duckdb.database()));
+      await until(() => expect(source).toHaveBeenCalledTimes(2));
+      answer(csv('id,item', '1,swan'));
+
+      for (const { changes, items } of tabs) {
+        await until(() => expect(changes()).toBe(1));
+        await expect(items()).resolves.toEqual(['swan']);
+      }
+      // Its turn comes after that of the second tab, which has nothing left to do.
+      await browser
+        .openTab()
+        .locks.request('ngx-duckkit:app.db:refresh:orders', () => undefined);
+      expect(source).toHaveBeenCalledTimes(2);
+    });
+
     it('run init one after another', async () => {
       const log: string[] = [];
       const init = (tab: string) => async () => {
@@ -266,18 +293,17 @@ describe('DuckDB in several tabs', () => {
       ).resolves.toBeInstanceOf(SqlQueryError);
     });
 
-    it('can each run SQL of people on a connection apart', async () => {
+    it('can each read in steps, on a connection of its own', async () => {
       const [host, guest] = await openTabs(2);
       await guest.query('CREATE TABLE t AS SELECT i FROM range(5000) t(i)');
       for (const { duckdb } of [host, guest]) {
-        const { query, close } = duckdb.separateConnection();
-        const result = await query(
-          toSqlQuery(`SELECT i, 'a'::ENUM('a', 'b') AS e FROM t ORDER BY i`),
-        );
-        expect(result.rows).toHaveLength(5000);
-        expect(result.rows[4999]).toEqual({ i: 4999, e: 'a' });
-        expect(result.columns.map(({ name }) => name)).toEqual(['i', 'e']);
-        close();
+        const connection = await (await duckdb.database()).connect();
+        const rows: unknown[] = [];
+        for await (const batch of await connection.send('FROM t ORDER BY i'))
+          rows.push(...tableToRows(batch));
+        expect(rows).toHaveLength(5000);
+        expect(rows[4999]).toEqual({ i: 4999 });
+        await connection.close();
       }
     });
 
@@ -493,21 +519,29 @@ describe('DuckDB in several tabs', () => {
       await expect(third.items()).resolves.toEqual([]);
     });
 
-    it('a write that was under way says that it may be done', async () => {
-      const [host, writer, other] = await openTabs(3);
-      hold = /^INSERT/;
-      const writing = failure(
-        writer.query(`INSERT INTO orders VALUES (1, 'duck')`, 'orders'),
-      );
-      await held();
-      host.close();
-      await expect(writing).resolves.toMatchObject(CLOSED);
-      // So what shows the table looks again.
-      for (const tab of [writer, other])
-        await until(() => expect(tab.changes()).toBe(1));
-      await expect(writer.items()).resolves.toEqual([]);
-      expect(writer.duckdb.status()).toBe('ready');
-    });
+    it.each([
+      `INSERT INTO orders VALUES (1, 'duck')`,
+      // These start as a query that only reads, and must not run twice.
+      `WITH one AS (SELECT 1, 'duck') INSERT INTO orders FROM one`,
+      `SELECT 1; TRUNCATE orders`,
+      // This says so at once, however many comments there are to look past.
+      `${'/* a */'.repeat(34)} INSERT INTO orders VALUES (1, 'duck')`,
+    ])(
+      'a write that was under way says that it may be done: %s',
+      async (text) => {
+        const [host, writer, other] = await openTabs(3);
+        hold = /orders/;
+        const writing = failure(writer.query(text, 'orders'));
+        await held();
+        host.close();
+        await expect(writing).resolves.toMatchObject(CLOSED);
+        // So what shows the table looks again.
+        for (const tab of [writer, other])
+          await until(() => expect(tab.changes()).toBe(1));
+        await expect(writer.items()).resolves.toEqual([]);
+        expect(writer.duckdb.status()).toBe('ready');
+      },
+    );
 
     it('a write that had not begun runs once', async () => {
       const [host, guest] = await openTabs(2);
@@ -543,26 +577,6 @@ describe('DuckDB in several tabs', () => {
       });
       await expect(reading).resolves.toEqual([]);
       await expect(guest.items()).resolves.toEqual([]);
-    });
-
-    it('a transaction of people does not go on without its start', async () => {
-      const [host, guest] = await openTabs(2);
-      const { query } = guest.duckdb.separateConnection();
-      const run = (text: string) => query(toSqlQuery(text));
-      await run('BEGIN');
-      await run(`INSERT INTO orders VALUES (1, 'duck')`);
-      host.close();
-      await expect(guest.items()).resolves.toEqual([]);
-      await expect(
-        failure(run(`INSERT INTO orders VALUES (2, 'pond')`)),
-      ).resolves.toMatchObject({
-        code: 'tab-closed',
-        message: expect.stringContaining('begin it again'),
-        cause: expect.objectContaining(CLOSED),
-      });
-      // It says so once.
-      await run(`INSERT INTO orders VALUES (3, 'swan')`);
-      await expect(guest.items()).resolves.toEqual(['swan']);
     });
 
     it('a refresh starts over in the next one', async () => {

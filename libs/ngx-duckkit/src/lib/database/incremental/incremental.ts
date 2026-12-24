@@ -125,7 +125,7 @@ function mergeInto(
 ): string {
   const isKey = new Set(keys.map(foldCase));
   const names = columns.map(({ name }) => quoted(name));
-  // The keys are the same, and an index on them would take setting them for a second row.
+  // The keys are the same, and to set a column with an index, DuckDB writes the whole row again.
   const others = columns
     .filter(({ name }) => !isKey.has(foldCase(name)))
     .map(({ name }) => quoted(name));

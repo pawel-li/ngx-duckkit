@@ -6,6 +6,7 @@ import type {
 import { asyncDuckDB } from '../../testing/src/lib/async-duckdb';
 import { duckdbDistFiles, locateDuckDB } from '../../testing/src/lib/engine';
 import type { BlockingDuckDB } from '../../testing/src/lib/types';
+import { WORKER_FAILURES } from '../lib/database/instantiate/constants';
 
 /*
  * What this repository's own specs use, not published: the engine and the wrapper behind
@@ -98,6 +99,13 @@ export function nodeDuckDB(blocking: BlockingDuckDB): {
     },
   };
   return { db: Object.assign({}, db, spies), calls };
+}
+
+/** Has the library take a database for one whose worker fails once a test aborts this. */
+export function workerFailure(db: AsyncDuckDB): AbortController {
+  const failure = new AbortController();
+  WORKER_FAILURES.set(db, failure.signal);
+  return failure;
 }
 
 /** Gives a thread of Node what DuckDB's worker script expects of a Web Worker. */

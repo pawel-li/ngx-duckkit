@@ -14,6 +14,8 @@ Three small packages, for apps where people bring their own data and write their
 
 Take one, two or all three. Together they make an [SQL workbench](/demo/).
 
+Each one needs the same version of `ngx-duckkit`. `ng update ngx-duckkit` updates all that you have.
+
 ## Choose how to use them
 
 1. **Styled.** Import the component from `/ui`. It looks good right away, and takes the colors of your Tailwind theme.

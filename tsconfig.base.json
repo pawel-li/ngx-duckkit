@@ -5,15 +5,19 @@
     "sourceMap": true,
     "declaration": false,
     "moduleResolution": "bundler",
-    "emitDecoratorMetadata": true,
     "experimentalDecorators": true,
     "importHelpers": true,
-    "target": "es2015",
-    "module": "esnext",
+    "target": "es2022",
+    "module": "preserve",
     "lib": ["es2022", "dom"],
     "skipLibCheck": true,
     "skipDefaultLibCheck": true,
-    "strict": false,
+    "strict": true,
+    "noImplicitOverride": true,
+    "noPropertyAccessFromIndexSignature": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
+    "isolatedModules": true,
     "paths": {
       "ngx-duckkit": ["./libs/ngx-duckkit/src/index.ts"],
       "ngx-duckkit/testing": ["./libs/ngx-duckkit/testing/src/index.ts"],
@@ -25,6 +29,12 @@
       "ngx-duckkit-upload/ui": ["./libs/upload/ui/src/index.ts"],
       "@ngx-duckkit/testing": ["./libs/ngx-duckkit/src/testing/node-duckdb.ts"]
     }
+  },
+  "angularCompilerOptions": {
+    "enableI18nLegacyMessageIdFormat": false,
+    "strictInjectionParameters": true,
+    "strictInputAccessModifiers": true,
+    "strictTemplates": true
   },
   "exclude": ["node_modules", "tmp"]
 }

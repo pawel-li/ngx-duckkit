@@ -1,6 +1,6 @@
 {
   "name": "ngx-duckkit-upload",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "description": "Drop CSV, Parquet and JSON files into DuckDB tables from Angular: a headless dropzone and importer, with a Tailwind component to use or copy.",
   "keywords": [
     "angular",
@@ -23,8 +23,16 @@
   },
   "peerDependencies": {
     "@angular/core": "^22.0.0",
-    "ngx-duckkit": "^0.3.2",
+    "ngx-duckkit": "0.4.0",
     "tailwind-merge": "^3.0.0"
+  },
+  "ng-update": {
+    "packageGroup": [
+      "ngx-duckkit",
+      "ngx-duckkit-sql-editor",
+      "ngx-duckkit-schema-tree",
+      "ngx-duckkit-upload"
+    ]
   },
   "sideEffects": false,
   "publishConfig": {
