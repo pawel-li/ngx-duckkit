@@ -11,6 +11,7 @@ import {
   DUCKKIT_ERROR_CODE,
   DuckDBStartError,
   DuckkitError,
+  parseRows,
   toSqlQuery,
 } from 'ngx-duckkit';
 import type {
@@ -19,6 +20,9 @@ import type {
   RefreshOptions,
   SqlQueryInit,
   SqlRow,
+  SqlRowParser,
+  SqlRowSchema,
+  StandardSchemaV1,
 } from 'ngx-duckkit';
 import { describeMatch, matches } from './describe';
 import {
@@ -66,10 +70,22 @@ export class DuckDBStub
 
   async query<T = SqlRow>(
     input: SqlQueryInit,
-    { signal, changes }: QueryOptions = {},
+    parserOrOptions?: SqlRowParser<T> | QueryOptions,
+    parserOptions?: QueryOptions,
   ): Promise<T[]> {
-    const request = new TestRequest(this, toSqlQuery(input), changes);
-    return (await this.#wait(request, signal)) as T[];
+    const [parser, options] = isParser<T>(parserOrOptions)
+      ? [parserOrOptions, parserOptions]
+      : [undefined, parserOrOptions];
+    const request = new TestRequest(this, toSqlQuery(input), options?.changes);
+    const rows = (await this.#wait(request, options?.signal)) as SqlRow[];
+    return parser ? parseRows(rows, parser, request.query) : (rows as T[]);
+  }
+
+  async exec(
+    input: SqlQueryInit,
+    { signal, changes }: QueryOptions = {},
+  ): Promise<void> {
+    await this.#wait(new TestRequest(this, toSqlQuery(input), changes), signal);
   }
 
   async toFile(
@@ -268,6 +284,18 @@ function list(calls: readonly TestCall[]): string {
 function noDuckDB(): Error {
   return new Error(
     '[ngx-duckkit] provideDuckDBStub() has no DuckDB for database(), connection() or the SQL editor. Use provideDuckDBTesting() for this test, which runs a real one.',
+  );
+}
+
+/** Whether an argument is a schema or a function, and not the options. Copied from the core. */
+function isParser<T>(value: unknown): value is SqlRowParser<T> {
+  const schema = value as
+    | Partial<SqlRowSchema<T> & StandardSchemaV1<unknown, T>>
+    | undefined;
+  return (
+    typeof value === 'function' ||
+    typeof schema?.['~standard']?.validate === 'function' ||
+    typeof schema?.parse === 'function'
   );
 }
 

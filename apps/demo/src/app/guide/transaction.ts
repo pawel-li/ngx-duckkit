@@ -1,4 +1,4 @@
-import { Component, inject } from '@angular/core';
+import { Component, inject, signal } from '@angular/core';
 import { DuckDB, sql, sqlResource } from 'ngx-duckkit';
 
 interface Pond {
@@ -18,14 +18,28 @@ interface Pond {
     </ul>
 
     <div>
-      <button type="button" (click)="move()">Move one duck</button>
-      <button type="button" (click)="move(true)">
+      <button type="button" (click)="press()">Move one duck</button>
+      <button type="button" (click)="press(true)">
         Move one, but fail in the middle
       </button>
     </div>
+    @if (problem(); as text) {
+      <p role="alert">{{ text }}</p>
+    }
   `,
 })
 export class Transaction {
+  readonly problem = signal('');
+
+  async press(fail = false) {
+    this.problem.set('');
+    try {
+      await this.move(fail);
+    } catch (error) {
+      this.problem.set((error as Error).message);
+    }
+  }
+
   // #region docs
   readonly #duckdb = inject(DuckDB);
 
@@ -42,8 +56,11 @@ export class Transaction {
       await connection.query(`
         UPDATE ponds SET ducks = ducks + 1 WHERE name = 'South'`);
       await connection.query('COMMIT');
-    } catch {
-      await connection.query('ROLLBACK');
+    } catch (error) {
+      // It fails after a COMMIT that failed, as nothing is open then.
+      await connection.query('ROLLBACK').catch(() => undefined);
+      // The caller has to know that nothing was saved.
+      throw error;
     } finally {
       await connection.close();
     }

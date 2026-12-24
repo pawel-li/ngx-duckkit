@@ -3,8 +3,9 @@ import {
   plainStandardSchema,
 } from '../../../testing/schemas';
 import { SqlRow } from '../rows/types';
+import { sql } from '../sql/sql';
 import { SqlRowValidationError } from './errors';
-import { isStandardSchema, parseRows } from './schema';
+import { isParser, isStandardSchema, parseRows } from './schema';
 import { StandardSchemaV1Result } from './types';
 
 const rows: SqlRow[] = [{ n: 1 }, { n: 2 }, { n: 3 }];
@@ -103,6 +104,33 @@ describe('parseRows', () => {
     });
   });
 
+  it('names the query in the error when it gets it, also after an async check', async () => {
+    const query = sql`SELECT n FROM numbers`;
+    const check = doubled(1);
+    const thrown = (parse: () => unknown) =>
+      Promise.resolve()
+        .then(parse)
+        .catch((error: unknown) => error);
+
+    const errors = [
+      await thrown(() => parseRows(rows, plainStandardSchema(check), query)),
+      await thrown(() =>
+        parseRows(
+          rows,
+          plainStandardSchema(async (value) => check(value)),
+          query,
+        ),
+      ),
+    ];
+    for (const error of errors) {
+      expect(error).toBeInstanceOf(SqlRowValidationError);
+      expect((error as SqlRowValidationError).query).toBe(query);
+    }
+    expect(
+      await thrown(() => parseRows(rows, plainStandardSchema(check))),
+    ).toHaveProperty('query', undefined);
+  });
+
   it('lists every issue of the row, with key and symbol path segments', () => {
     const schema = plainStandardSchema(() => ({
       issues: [
@@ -151,6 +179,30 @@ describe('isStandardSchema', () => {
       { '~standard': {} },
     ]) {
       expect(isStandardSchema(value)).toBe(false);
+    }
+  });
+});
+
+describe('isParser', () => {
+  it('accepts a function, a Standard Schema, and an object with a parse method', () => {
+    for (const parser of [
+      () => 1,
+      { parse: () => 1 },
+      plainStandardSchema(doubled(1)),
+      callableStandardSchema(doubled(1)),
+    ]) {
+      expect(isParser(parser)).toBe(true);
+    }
+  });
+
+  it('rejects options, and nothing', () => {
+    for (const options of [
+      undefined,
+      {},
+      { signal: new AbortController().signal, changes: ['orders'] },
+      { defaultValue: [], parse: undefined },
+    ]) {
+      expect(isParser(options)).toBe(false);
     }
   });
 });

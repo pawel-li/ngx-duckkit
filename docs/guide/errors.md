@@ -61,7 +61,7 @@ DuckDB ran the query, but its result cannot become rows. `columns` names the col
 
 ## SqlRowValidationError
 
-A row does not match your schema: `row-invalid`. It has `issues` and `index`. See [Validating rows](/guide/validation#when-a-row-is-wrong).
+A row does not match your schema: `row-invalid`. It has `issues`, `index` and `query`. See [Validating rows](/guide/validation#when-a-row-is-wrong).
 
 ## Other errors
 

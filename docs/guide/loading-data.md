@@ -75,7 +75,7 @@ What you load is a copy. `refresh()` gets one of your `tables` again, and replac
 - If the new file is an empty list, `[]`, the table loses its rows and keeps its columns.
 - A table that `init` made from this one stays as it is.
 
-For a table that is not in `tables`, run `CREATE OR REPLACE TABLE` with `DuckDB.query()`, and name it in [`changes`](/guide/queries#changes). Does your SQL read a URL? Then change the URL each time, for example with `?v=2` at its end. DuckDB keeps the file of a URL, and does not ask the server again.
+For a table that is not in `tables`, run `CREATE OR REPLACE TABLE` with `DuckDB.exec()`, and name it in [`changes`](/guide/queries#changes). Does your SQL read a URL? Then change the URL each time, for example with `?v=2` at its end. DuckDB keeps the file of a URL, and does not ask the server again.
 
 TanStack Query needs [one more step](/guide/tanstack-query#loading-newer-data).
 

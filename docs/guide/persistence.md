@@ -64,7 +64,7 @@ A new version of your app needs one more column? Add it in `init`: `ALTER TABLE 
 
 ## When a write is kept
 
-A write is safe when the promise of `DuckDB.query()` resolves. If the page closes in the middle of a write, DuckDB keeps all of it or nothing.
+A write is safe when the promise of `DuckDB.exec()` resolves. If the page closes in the middle of a write, DuckDB keeps all of it or nothing.
 
 Each write goes to the file by itself, so many small writes are slow. Put them in one `INSERT`, or in [one transaction](/guide/good-to-know#connection-is-shared).
 
@@ -95,7 +95,7 @@ If the tab that runs DuckDB closes, queries that read start again by themselves.
 
 ```ts
 const save = () =>
-  duckdb.query(
+  duckdb.exec(
     // The second time, it replaces the row with this `id`.
     sql`INSERT OR REPLACE INTO notes VALUES (${id}, ${body})`,
     { changes: ['notes'] },

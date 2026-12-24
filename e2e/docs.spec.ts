@@ -206,6 +206,26 @@ const CHECKS: Record<string, (live: Locator) => Promise<void>> = {
     await live.getByRole('button', { name: 'Done' }).first().click();
     await expect(items(live)).toHaveCount(2);
   },
+  'guide/resolver': async (live) => {
+    await press(live, 'Open order 2');
+    await expect(live.getByText('Order 2: Duck pond $373.61')).toBeVisible();
+  },
+  'guide/guard': async (live) => {
+    await press(live, 'Open order 2');
+    await expect(live.getByText('Order 2 opens.')).toBeVisible();
+    await press(live, 'Open order 3');
+    await expect(live.getByText('Order 3 does not open')).toBeVisible();
+  },
+  'guide/switch-map': async (live) => {
+    await expect(items(live)).toHaveCount(5);
+    await live.getByRole('searchbox').fill('no such product');
+    await expect(items(live)).toHaveText(['No orders']);
+  },
+  'guide/store-write': async (live) => {
+    await live.getByLabel('New task').fill("Count the ducks' eggs");
+    await press(live, 'Add');
+    await expect(items(live).last()).toHaveText("Count the ducks' eggs");
+  },
 
   'guide/validate-rows': async (live) => {
     await expect(items(live)).toHaveCount(3);
@@ -264,8 +284,10 @@ const CHECKS: Record<string, (live: Locator) => Promise<void>> = {
   'guide/transaction': async (live) => {
     await expect(items(live)).toHaveText(['North 12 ducks', 'South 3 ducks']);
     await press(live, 'Move one, but fail in the middle');
+    await expect(alert(live)).toHaveText('Something went wrong');
     await press(live, 'Move one duck');
     await expect(items(live)).toHaveText(['North 11 ducks', 'South 4 ducks']);
+    await expect(alert(live)).toHaveCount(0);
   },
 
   'guide/ngrx-store': (live) =>

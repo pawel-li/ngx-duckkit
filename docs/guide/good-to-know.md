@@ -6,7 +6,7 @@ description: Limits to know about before you go to production.
 
 ## It runs only in the browser
 
-On a server (SSR), `sqlResource()` stays `idle` with its default value, and `DuckDB.query()` fails. The queries run when the app has loaded in the browser.
+On a server (SSR), `sqlResource()` stays `idle` with its default value, and `DuckDB.query()` fails. The queries run when the app has loaded in the browser. So a route whose resolver or guard needs DuckDB cannot render on the server: give it `RenderMode.Client` in your server routes.
 
 Zone.js is not needed. With it, DuckDB starts and runs queries outside Angular's zone, so the worker's messages do not run change detection. `init`, table loaders and `changes` run inside.
 
@@ -21,9 +21,11 @@ Only the [SQL editor](/components/sql-editor#its-own-connection) has a connectio
 
 ## Use your own connection for a transaction {#connection-is-shared}
 
-`DuckDB.connection()` gives the connection that all queries share. A `BEGIN`, a `SET` or a `USE` on it changes every query in the app. So open your own, and close it at the end:
+`DuckDB.connection()` gives the connection that all queries share, and `exec()` runs on it too. A `BEGIN`, a `SET` or a `USE` on it changes every query in the app. So open your own, and close it at the end:
 
 <Example name="guide/transaction" />
+
+When a step fails, `ROLLBACK` undoes those before it, and `move()` throws the error again. Then its caller knows that nothing was saved.
 
 This is DuckDB-WASM's own connection, so it takes plain text. To send a value, use `connection.prepare()`.
 

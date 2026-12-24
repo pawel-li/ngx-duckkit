@@ -114,6 +114,18 @@ describe('DuckDB and NgZone', () => {
     expect(inside()).toBe(true);
   });
 
+  it('checks rows with a schema in the zone of the caller, as it is code of the app', async () => {
+    const { db } = nodeDuckDB(blocking);
+    const { duckdb } = setup({ instantiate: async () => db });
+    const query = () =>
+      duckdb.query(sql`SELECT ${1} AS a`, () => note('schema'));
+
+    await query();
+    await trackingZone.runOutsideAngular(query);
+
+    expect(ran['schema']).toEqual([true, false]);
+  });
+
   it('runs init, table loaders, changes and HttpClient inside, with inject()', async () => {
     const { db } = nodeDuckDB(blocking);
     const http = {

@@ -8,12 +8,8 @@ import {
 } from '@angular/core';
 import { DuckDB } from '../../database/duckdb/duckdb';
 import { SqlRow } from '../../core/rows/types';
-import { isStandardSchema, parseRows } from '../../core/schema/schema';
-import {
-  SqlRowParser,
-  SqlRowSchema,
-  StandardSchemaV1,
-} from '../../core/schema/types';
+import { isParser, parseRows } from '../../core/schema/schema';
+import { SqlRowParser, StandardSchemaV1 } from '../../core/schema/types';
 import { sameQuery, sql, sqlIdentifier, toSqlQuery } from '../../core/sql/sql';
 import { SqlQuery } from '../../core/sql/types';
 import { keepPreviousResource } from '../keep-previous/keep-previous';
@@ -130,7 +126,7 @@ export function sqlResource<T>(
     },
     loader: async ({ params, abortSignal }) => {
       const rows = await duckdb.query(params, { signal: abortSignal });
-      return parser ? parseRows(rows, parser) : (rows as T[]);
+      return parser ? parseRows(rows, parser, params) : (rows as T[]);
     },
     defaultValue: options.defaultValue,
     // Angular also compares the default value, which may be `undefined`; `equal` only sees rows.
@@ -146,16 +142,4 @@ export function sqlResource<T>(
   return options.keepPrevious
     ? keepPreviousResource(resourceOptions)
     : resource(resourceOptions);
-}
-
-/**
- * Whether `sqlResource()`'s second argument is a row parser rather than the options: a
- * function, a Standard Schema, or an object with a `parse` method, which options never have.
- */
-function isParser<T>(value: unknown): value is SqlRowParser<T> {
-  return (
-    typeof value === 'function' ||
-    isStandardSchema(value) ||
-    typeof (value as Partial<SqlRowSchema<T>> | undefined)?.parse === 'function'
-  );
 }

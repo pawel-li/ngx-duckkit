@@ -61,14 +61,14 @@ export class Orders {
 }
 ```
 
-`sqlResource()` returns a regular Angular `ResourceRef`, as `httpResource()` does.
+`sqlResource()` returns a regular Angular `ResourceRef`, as `httpResource()` does. In a resolver, a guard, RxJS or a method of a store, `inject(DuckDB)` gives you `query()` and `exec()`, which return promises. See [Outside a component](https://pawel-li.github.io/ngx-duckkit/guide/queries#outside-a-component).
 
 ## Data that changes
 
 Name a table with `table('orders')` in a query, and the query runs again by itself when that table changes:
 
 - after `inject(DuckDB).refresh('orders')`, which [loads it again](https://pawel-li.github.io/ngx-duckkit/guide/loading-data#loading-newer-data), or gets [only the rows that changed](https://pawel-li.github.io/ngx-duckkit/guide/loading-data#incremental)
-- after a write that names it: ``query(sql`DELETE …`, { changes: ['orders'] })``. See [Writing](https://pawel-li.github.io/ngx-duckkit/guide/queries#changes)
+- after a write that names it: ``exec(sql`DELETE …`, { changes: ['orders'] })``. See [Writing](https://pawel-li.github.io/ngx-duckkit/guide/queries#changes)
 
 ## Data that stays
 

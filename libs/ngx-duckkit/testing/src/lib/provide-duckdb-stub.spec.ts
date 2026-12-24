@@ -181,10 +181,10 @@ describe('provideDuckDBStub() with a component', () => {
     stub.expectOne('orders').flush(emea);
     await fixture.whenStable();
 
-    const write = duckdb.query(sql`DELETE FROM orders WHERE id = ${1}`, {
+    const write = duckdb.exec(sql`DELETE FROM orders WHERE id = ${1}`, {
       changes: ['orders'],
     });
-    stub.expectOne('DELETE').flush([]);
+    stub.expectOne('DELETE').flush();
     await write;
     TestBed.tick();
     stub.expectOne('SELECT').flush([emea[1]]);
@@ -312,6 +312,51 @@ describe('provideDuckDBStub() with DuckDB itself', () => {
     expect(write.changes).toEqual(['orders', 'log']);
   });
 
+  it('gives nothing for exec(), whatever the test answers', async () => {
+    const { stub, duckdb } = setup();
+    const remove = sql`DELETE FROM orders WHERE id = ${1} RETURNING *`;
+    const done = duckdb.exec(remove, { changes: ['orders'] });
+    const request = stub.expectOne(remove);
+    expect(request).toMatchObject({ changes: ['orders'], file: undefined });
+    request.flush();
+    await expect(done).resolves.toBeUndefined();
+    expect(duckdb.tableVersion('orders')).toBe(1);
+
+    const again = duckdb.exec(remove);
+    stub.expectOne(remove).flush([emea[0]]);
+    await expect(again).resolves.toBeUndefined();
+
+    const failed = duckdb.exec(remove, { changes: ['orders'] });
+    stub.expectOne(remove).error('Catalog Error: There is no table orders!');
+    await expect(failed).rejects.toBeInstanceOf(SqlQueryError);
+    expect(duckdb.tableVersion('orders')).toBe(1);
+  });
+
+  it('has the schema of query() check the rows of the test', async () => {
+    const { stub, duckdb } = setup();
+    const query = sql`FROM orders WHERE region = ${'EMEA'}`;
+    const schema = plainStandardSchema<number>((row) =>
+      typeof (row as Order).id === 'number'
+        ? { value: (row as Order).id }
+        : { issues: [{ message: 'not a number', path: ['id'] }] },
+    );
+    const ids = duckdb.query(query, schema, { changes: ['log'] });
+    const request = stub.expectOne(query);
+    expect(request.changes).toEqual(['log']);
+    request.flush(emea);
+    expectTypeOf(ids).toEqualTypeOf<Promise<number[]>>();
+    await expect(ids).resolves.toEqual([1, 3]);
+
+    const wrong = caught(duckdb.query(query, schema));
+    stub.expectOne(query).flush([emea[0], { id: '3', region: 'EMEA' }]);
+    const error = await wrong;
+    expect(error).toBeInstanceOf(SqlRowValidationError);
+    expect(error).toMatchObject({
+      index: 1,
+      query: { text: 'FROM orders WHERE region = ?', params: ['EMEA'] },
+    });
+  });
+
   it('gives the contents of a file for toFile()', async () => {
     const { stub, duckdb } = setup();
     const saved = duckdb.toFile(sql`FROM orders LIMIT ${1}`, 'orders.csv');
@@ -333,14 +378,15 @@ describe('provideDuckDBStub() with DuckDB itself', () => {
     const file = duckdb.toFile(sql`FROM orders`, 'orders.csv');
     const rows = duckdb.query(sql`FROM regions`);
     const [first, second] = stub.match(/./);
-    expect(thrown(() => first.flush([]))).toBe(
-      '[ngx-duckkit] Cannot answer toFile("orders.csv"): FROM orders: flush() takes the contents of the file, such as its text.',
-    );
+    for (const answer of [() => first.flush([]), () => first.flush()])
+      expect(thrown(answer)).toBe(
+        '[ngx-duckkit] Cannot answer toFile("orders.csv"): FROM orders: flush() takes the contents of the file, such as its text.',
+      );
     expect(thrown(() => second.flush('id'))).toBe(
       '[ngx-duckkit] Cannot answer FROM regions: flush() takes an array of rows.',
     );
     first.flush('id');
-    second.flush([]);
+    second.flush();
     await expect(file).resolves.toBeInstanceOf(File);
     await expect(rows).resolves.toEqual([]);
   });
@@ -354,14 +400,19 @@ describe('provideDuckDBStub() with DuckDB itself', () => {
 
     const controller = new AbortController();
     const { signal } = controller;
-    const rows = duckdb.query(sql`FROM b`, { signal });
-    const file = duckdb.toFile(sql`FROM c`, 'c.csv', { signal });
-    const [first, second] = stub.match(/./);
+    const calls = [
+      duckdb.query(sql`FROM b`, { signal }),
+      duckdb.query(sql`FROM b`, (row) => row, { signal }),
+      duckdb.exec(sql`DELETE FROM b`, { signal }),
+      duckdb.toFile(sql`FROM c`, 'c.csv', { signal }),
+    ];
+    const requests = stub.match(/./);
     const reason = new Error('Not needed any more');
     controller.abort(reason);
-    expect(first.cancelled && second.cancelled).toBe(true);
-    await expect(rows).rejects.toBe(reason);
-    await expect(file).rejects.toBe(reason);
+    expect(requests.map((request) => request.cancelled)).toEqual(
+      calls.map(() => true),
+    );
+    for (const call of calls) await expect(call).rejects.toBe(reason);
   });
 
   it('refreshes any table, with its options', async () => {
@@ -819,6 +870,7 @@ describe('when the injector is destroyed', () => {
     expect(stub.expectRefresh('orders').cancelled).toBe(true);
     for (const call of [
       duckdb.query(sql`SELECT 1`),
+      duckdb.exec(sql`SELECT 1`),
       duckdb.toFile(sql`SELECT 1`, 'one.csv'),
       duckdb.refresh('orders'),
     ])

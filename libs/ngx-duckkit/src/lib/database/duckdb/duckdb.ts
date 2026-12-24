@@ -21,7 +21,9 @@ import {
 } from '../../core/errors/errors';
 import { SqlResultError } from '../../core/rows/errors';
 import { tableToRows } from '../../core/rows/rows';
-import { ArrowTable, SqlRow } from '../../core/rows/types';
+import { ArrowTable, BigIntMode, SqlRow } from '../../core/rows/types';
+import { isParser, parseRows } from '../../core/schema/schema';
+import { SqlRowParser, StandardSchemaV1 } from '../../core/schema/types';
 import { toSqlQuery } from '../../core/sql/sql';
 import { SqlParam, SqlQuery, SqlQueryInit } from '../../core/sql/types';
 import { TaskQueue, abortable, throwIfAborted } from '../../core/tasks/tasks';
@@ -141,14 +143,44 @@ export class DuckDB {
     });
   }
 
+  // Standard Schemas come before other parsers, as they do for sqlResource().
+  /**
+   * Runs a query and checks its rows with a schema: a Standard Schema, such as one from Zod,
+   * Valibot or ArkType. The rows get the type of its output, as in `sqlResource()`.
+   *
+   * Rejects with a `SqlRowValidationError`, which names the query, for the first row that does not
+   * match. DuckDB has run the query by then, so what it wrote stays. In all else it is as without a
+   * schema.
+   *
+   * @example
+   * ```ts
+   * const [order] = await duckdb.query(sql`SELECT * FROM orders WHERE id = ${id}`, OrderSchema);
+   * ```
+   */
+  query<T>(
+    input: SqlQueryInit,
+    schema: StandardSchemaV1<unknown, T>,
+    options?: QueryOptions,
+  ): Promise<T[]>;
+  /**
+   * Runs a query and gives each row to a function, or to an object with a `parse(row)` method. What
+   * they return takes the place of the row, and what they throw is passed on.
+   */
+  query<T>(
+    input: SqlQueryInit,
+    parse: SqlRowParser<T>,
+    options?: QueryOptions,
+  ): Promise<T[]>;
   /**
    * Runs a query and returns its rows as plain objects.
    *
+   * It needs no injection context, so once you have `DuckDB` you can call it anywhere: after an
+   * `await` in a resolver or a guard, in RxJS, in a method of a store.
+   *
    * Takes a query from the `sql` tag, whose values are sent as prepared-statement parameters.
    * Plain text does not compile, as values may be pasted into it: pass text you trust as a
-   * whole through `toSqlQuery()`. The row
-   * type is not checked; pass the rows to `parseRows()` to validate them, as `sqlResource()`
-   * does with a schema.
+   * whole through `toSqlQuery()`. The row type is not checked, unless you pass a schema as the
+   * second argument.
    *
    * Rejects with a {@link SqlQueryError} when DuckDB rejects the query, a `SqlResultError`
    * when its result cannot be turned into rows, a `DuckDBStartError` when DuckDB did not
@@ -163,15 +195,56 @@ export class DuckDB {
    *
    * @example
    * ```ts
-   * await duckdb.query(sql`DELETE FROM orders WHERE id = ${id}`, { changes: ['orders'] });
+   * const [{ n }] = await duckdb.query<{ n: number }>(sql`SELECT count(*) AS n FROM orders`);
    * ```
    */
-  async query<T = SqlRow>(
+  query<T = SqlRow>(input: SqlQueryInit, options?: QueryOptions): Promise<T[]>;
+  async query<T>(
     input: SqlQueryInit,
-    options: QueryOptions = {},
+    parserOrOptions?: SqlRowParser<T> | QueryOptions,
+    parserOptions?: QueryOptions,
   ): Promise<T[]> {
-    const { signal, changes = [] } = options;
+    const [parser, options] = isParser<T>(parserOrOptions)
+      ? [parserOrOptions, parserOptions]
+      : [undefined, parserOrOptions];
     const query = toSqlQuery(input);
+    const rows = await this.#runInTurn(query, tableToRows, options);
+    if (!parser) return rows as T[];
+    // Async checks may go on for long after DuckDB is done.
+    return abortable(Promise.resolve(parseRows(rows, parser, query)), [
+      options?.signal,
+      this.#destroyed.signal,
+    ]);
+  }
+
+  /**
+   * Runs SQL for what it does, and gives no rows: a write, a `CREATE TABLE`, or a script of several
+   * statements. It takes its turn, aborts and rejects as `query()` does. As it leaves the result
+   * alone, one that cannot become rows is no error.
+   *
+   * A script is not one transaction. When a statement fails, DuckDB keeps what those before it did,
+   * and runs none after it. With a syntax error anywhere, it runs none at all. If the script had a
+   * `BEGIN`, that stays open, and every later query of the app is in it: for all or nothing, use a
+   * connection of your own, from `database()`.
+   *
+   * DuckDB takes values for one statement at a time. So a script with `${…}` rejects, and runs
+   * nothing.
+   *
+   * @example
+   * ```ts
+   * await duckdb.exec(sql`DELETE FROM orders WHERE id = ${id}`, { changes: ['orders'] });
+   * ```
+   */
+  async exec(input: SqlQueryInit, options?: QueryOptions): Promise<void> {
+    await this.#runInTurn(toSqlQuery(input), () => undefined, options);
+  }
+
+  /** Runs a query when it has its turn, tells of its `changes`, and gives what `read` makes of the result. */
+  #runInTurn<T>(
+    query: SqlQuery,
+    read: (table: ArrowTable, bigint?: BigIntMode) => T,
+    { signal, changes = [] }: QueryOptions = {},
+  ): Promise<T> {
     signal?.throwIfAborted();
 
     return this.withSession(query, signal, async (session, begun) => {
@@ -195,7 +268,7 @@ export class DuckDB {
           throw new SqlQueryError(query, cause);
         }
       }, signals);
-      return tableToRows(table, bigint) as T[];
+      return read(table, bigint);
     });
   }
 

@@ -47,7 +47,7 @@ export class Notes {
   async add() {
     const body = this.draft().trim();
     this.draft.set('');
-    await this.#duckdb.query(
+    await this.#duckdb.exec(
       sql`
         INSERT INTO notes
         SELECT coalesce(max(id), 0) + 1, ${body} FROM notes`,

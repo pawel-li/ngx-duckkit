@@ -86,7 +86,7 @@ export abstract class TestCall {
   }
 }
 
-/** A call to `DuckDB.query()` or, with the name of a file, to `DuckDB.toFile()`. */
+/** A call to `DuckDB.query()` or `DuckDB.exec()` or, with the name of a file, to `DuckDB.toFile()`. */
 export class TestRequest extends TestCall implements DuckDBTestRequest {
   constructor(
     host: StubHost,
@@ -97,7 +97,7 @@ export class TestRequest extends TestCall implements DuckDBTestRequest {
     super(host, changes);
   }
 
-  flush(answer: readonly object[] | BlobPart): void {
+  flush(answer: readonly object[] | BlobPart = []): void {
     this.assertWaiting();
     const rows = Array.isArray(answer);
     if (rows === (this.file !== undefined))

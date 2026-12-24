@@ -52,7 +52,7 @@ export interface DuckDBOptions extends InstantiateDuckDBOptions {
 /** Where the database is in starting up. */
 export type DuckDBStatus = 'idle' | 'loading' | 'ready' | 'error';
 
-/** Options for {@link DuckDB.query}. */
+/** Options for {@link DuckDB.query} and {@link DuckDB.exec}. */
 export interface QueryOptions {
   /** Rejects the returned promise with the signal's reason once it aborts. */
   readonly signal?: AbortSignal;

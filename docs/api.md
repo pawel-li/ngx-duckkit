@@ -55,17 +55,19 @@ In `tables`, an object in place of a source can have these:
 
 ## DuckDB {#duckdb}
 
-Inject it to write, to run a query once, or to use the DuckDB-WASM API.
+Inject it to write, to run a query once, or to use the DuckDB-WASM API. After that, you can call it [anywhere](/guide/queries#outside-a-component).
 
-| Member                       | What it gives                                                                                                                                                                                                                                                                |
-| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `query<Row>(sql, options)`   | A promise of the rows. It fails with one of the [errors](/guide/errors). With `{ signal }` you can stop waiting for it, but DuckDB [goes on](/guide/good-to-know#one-connection). With `{ changes: ['orders'] }` you say which tables it [writes to](/guide/queries#changes) |
-| `toFile(sql, name, options)` | A promise of the rows as a `File`: CSV, Parquet or JSON, by the end of the name. Takes a `signal` too. See [Saving rows as a file](/guide/results#to-file)                                                                                                                   |
-| `refresh(table, options)`    | Loads one of your `tables` again, and replaces it. See [Loading newer data](/guide/loading-data#loading-newer-data). A table with `incremental()` gets [only what changed](/guide/loading-data#incremental), unless you add `{ full: true }`                                 |
-| `status()`                   | `'idle'`, `'loading'`, `'ready'` or `'error'`                                                                                                                                                                                                                                |
-| `error()`                    | Why the status is `'error'`. The next query tries again                                                                                                                                                                                                                      |
-| `database()`                 | A promise of DuckDB-WASM's `AsyncDuckDB`, to register files or insert Arrow tables                                                                                                                                                                                           |
-| `connection()`               | A promise of the connection that all queries share. See [Good to know](/guide/good-to-know#connection-is-shared)                                                                                                                                                             |
+| Member                        | What it gives                                                                                                                                                                                                                                                                |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `query<Row>(sql, options)`    | A promise of the rows. It fails with one of the [errors](/guide/errors). With `{ signal }` you can stop waiting for it, but DuckDB [goes on](/guide/good-to-know#one-connection). With `{ changes: ['orders'] }` you say which tables it [writes to](/guide/queries#changes) |
+| `query(sql, schema, options)` | The same, and the [schema](#sql-resource) checks the rows and gives them their type, as in `sqlResource()`. A wrong row fails with a [`SqlRowValidationError`](/guide/errors#sqlrowvalidationerror)                                                                          |
+| `exec(sql, options)`          | Runs a write or [several statements](/guide/queries#several-statements). Its promise gives no rows. It takes the same options as `query()`, and fails in the same way                                                                                                        |
+| `toFile(sql, name, options)`  | A promise of the rows as a `File`: CSV, Parquet or JSON, by the end of the name. Takes a `signal` too. See [Saving rows as a file](/guide/results#to-file)                                                                                                                   |
+| `refresh(table, options)`     | Loads one of your `tables` again, and replaces it. See [Loading newer data](/guide/loading-data#loading-newer-data). A table with `incremental()` gets [only what changed](/guide/loading-data#incremental), unless you add `{ full: true }`                                 |
+| `status()`                    | `'idle'`, `'loading'`, `'ready'` or `'error'`                                                                                                                                                                                                                                |
+| `error()`                     | Why the status is `'error'`. The next query tries again                                                                                                                                                                                                                      |
+| `database()`                  | A promise of DuckDB-WASM's `AsyncDuckDB`, to register files or insert Arrow tables                                                                                                                                                                                           |
+| `connection()`                | A promise of the connection that all queries share. See [Good to know](/guide/good-to-know#connection-is-shared)                                                                                                                                                             |
 
 `database()` also starts DuckDB, so call it early to have it ready for the first query.
 
@@ -90,11 +92,11 @@ Inject it to write, to run a query once, or to use the DuckDB-WASM API.
 
 ## Rows {#other-exports}
 
-| Export                           | What it does                                                                                                 |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `parseRows(rows, schema)`        | Checks rows from `DuckDB.query()`, as `sqlResource()` does. Gives a promise when the schema has async checks |
-| `tableToRows(table, bigint?)`    | Makes plain rows from an Arrow table of DuckDB-WASM                                                          |
-| `tableToColumns(table, bigint?)` | The names and types of its columns. See [Results](/guide/results#columns)                                    |
+| Export                            | What it does                                                                                                                                                                         |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `parseRows(rows, schema, query?)` | Checks rows from a connection of your own, as `sqlResource()` and `DuckDB.query()` do. Gives a promise when the schema has async checks. Its error names the `query` if you give one |
+| `tableToRows(table, bigint?)`     | Makes plain rows from an Arrow table of DuckDB-WASM                                                                                                                                  |
+| `tableToColumns(table, bigint?)`  | The names and types of its columns. See [Results](/guide/results#columns)                                                                                                            |
 
 ## Errors
 
@@ -141,7 +143,7 @@ What `expectOne()` and `match()` give has these:
 | `file`          | The name of the file, for `toFile()`                                                                                                         |
 | `changes`       | The tables that the query says it [writes to](/guide/queries#changes)                                                                        |
 | `cancelled`     | Whether nobody waits for it any more, as when a newer query replaced it                                                                      |
-| `flush(answer)` | Answers with rows, or with what is in the file for `toFile()`                                                                                |
+| `flush(answer)` | Answers with rows, or with what is in the file for `toFile()`. For `exec()`, leave it out                                                    |
 | `error(reason)` | Answers with an error: the message of DuckDB, an object with `kind`, `message` and other fields of a `SqlQueryError`, or an `Error` of yours |
 
 ## Types

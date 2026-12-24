@@ -29,7 +29,7 @@ export type DuckDBRequestMatch =
 
 /**
  * A query that waits for the test to answer it, with `flush()` or `error()`: one of a
- * `sqlResource()`, of `DuckDB.query()` or of `DuckDB.toFile()`.
+ * `sqlResource()`, of `DuckDB.query()`, of `DuckDB.exec()` or of `DuckDB.toFile()`.
  */
 export interface DuckDBTestRequest {
   /** The query, with its values in `query.params`. */
@@ -42,9 +42,10 @@ export interface DuckDBTestRequest {
   readonly cancelled: boolean;
   /**
    * Answers with rows, or with the contents of the file for `toFile()`. The rows are given as they
-   * are: nothing checks that the SQL would give them.
+   * are: nothing checks that the SQL would give them. Leave them out for `exec()`, which gives
+   * none, and for a query that finds nothing.
    */
-  flush(answer: readonly object[] | BlobPart): void;
+  flush(answer?: readonly object[] | BlobPart): void;
   /**
    * Answers with an error. Text is what DuckDB says, such as `'Catalog Error: Table with name …'`,
    * and gives a `SqlQueryError`. So does an object, for the fields that text does not have. An

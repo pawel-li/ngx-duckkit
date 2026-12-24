@@ -7,11 +7,18 @@ import {
   provideDuckDB,
   SqlQuery,
   SqlQueryError,
+  SqlRow,
+  SqlRowParser,
+  SqlRowValidationError,
   toSqlQuery,
 } from 'ngx-duckkit';
 import { WORKER_FAILURES } from '../../../src/lib/database/instantiate/constants';
 import { textOf } from '../../../src/testing/files';
 import { nodeDuckDB } from '../../../src/testing/node-duckdb';
+import {
+  callableStandardSchema,
+  plainStandardSchema,
+} from '../../../src/testing/schemas';
 import { takeEngine } from './engine';
 import { provideDuckDBStub } from './provide-duckdb-stub';
 import { provideDuckDBTesting } from './provide-duckdb-testing';
@@ -106,6 +113,7 @@ describe('the stub and a real DuckDB', () => {
 
   it.each<[string, (duckdb: DuckDB, query: SqlQuery) => Promise<unknown>]>([
     ['query()', (duckdb, query) => duckdb.query(query)],
+    ['exec()', (duckdb, query) => duckdb.exec(query)],
     ['toFile()', (duckdb, query) => duckdb.toFile(query, 'orders.csv')],
   ])('reject %s with the same SqlQueryError', async (_, run) => {
     // Letters of two and four bytes, and a line, before the place.
@@ -132,6 +140,51 @@ describe('the stub and a real DuckDB', () => {
     expect(error).toBeInstanceOf(SqlQueryError);
     expect(fieldsOf(error)).toEqual(fieldsOf(real));
   });
+
+  it('check rows with the same parsers, and say which row is wrong', () =>
+    both(orders, async ({ duckdb, answer, see }) => {
+      const label = (row: unknown) => ({ value: (row as SqlRow)['region'] });
+      const parsers: Record<string, SqlRowParser<unknown>> = {
+        function: (row) => row['id'],
+        parse: {
+          parse(row: SqlRow) {
+            return this === parsers['parse'] && row['region'];
+          },
+        },
+        plain: plainStandardSchema(label),
+        // Both a function and a Standard Schema: the schema comes first.
+        callable: callableStandardSchema((row) => ({ value: [label(row)] })),
+        async: plainStandardSchema(async (row) => label(row)),
+        wrong: plainStandardSchema(() => ({
+          issues: [{ message: 'no', path: ['id'] }],
+        })),
+      };
+      for (const [name, parser] of Object.entries(parsers)) {
+        const query = duckdb.query(toSqlQuery('FROM orders'), parser, {
+          changes: ['orders'],
+        });
+        const done = query.catch((error: SqlRowValidationError) => [
+          fieldsOf(error),
+          error.index,
+          error.issues,
+          error instanceof SqlRowValidationError,
+        ]);
+        answer((stub) =>
+          stub.expectOne('orders').flush([{ id: 1, region: 'EMEA' }]),
+        );
+        see(name, await done, duckdb.tableVersion('orders'));
+      }
+    }));
+
+  it('give nothing for exec(), and say that a table changed', () =>
+    both(orders, async ({ duckdb, answer, see }) => {
+      const write = duckdb.exec(
+        toSqlQuery(`INSERT INTO orders VALUES (2, 'APAC') RETURNING id`),
+        { changes: ['orders'] },
+      );
+      answer((stub) => stub.expectOne('INSERT').flush([{ id: 2 }]));
+      see(await write, duckdb.tableVersion('orders'));
+    }));
 
   it('say after the same writes that a table changed', () =>
     both(orders, async ({ duckdb, answer, see }) => {

@@ -91,7 +91,57 @@ A resource is for reading. To write, inject `DuckDB`, and say in `changes` which
 - If the write fails, nothing runs again.
 - Without `changes`, resources keep their old rows, because DuckDB does not say which tables a query changed. Then call `reload()` on each of them.
 
-`query()` gives a promise of the rows, so you can also run a query once with it. It fails with one of the [errors](/guide/errors). Here you import `sql` from `ngx-duckkit`.
+`exec()` gives a promise, which resolves when DuckDB is done. It fails with one of the [errors](/guide/errors). Here you import `sql` from `ngx-duckkit`.
+
+### Several statements {#several-statements}
+
+`exec()` also takes a text with several statements, separated by `;`. They run one after the other, but not as one transaction:
+
+- When one fails, DuckDB keeps what those before it did, and does not run those after it. Resources that follow `changes` run again then too.
+- With a syntax error anywhere, it runs none of them.
+- They cannot have values: DuckDB takes those for one statement at a time. With a `${…}` in the text, `exec()` fails, and runs nothing.
+- Do not write `BEGIN` in it. When a statement fails, the transaction stays open, and every later query of your app is in it. For all or nothing, use [a connection of your own](/guide/good-to-know#connection-is-shared).
+
+## Outside a component {#outside-a-component}
+
+For a route, a stream or a store, `DuckDB` gives you promises:
+
+- `query()` runs a query once, and gives its rows.
+- `exec()` runs a write, and gives nothing.
+
+Get `DuckDB` with `inject()`, like any other service. From then on you can call both anywhere, also after an `await`.
+
+### In a resolver {#resolver}
+
+A [schema](/guide/validation) after the query checks the rows and gives them their type, as in `sqlResource()`:
+
+<Example name="guide/resolver" />
+
+- The route opens when the rows are there. The first time, that includes the download of DuckDB.
+- When the query fails, or a row is wrong, so does the navigation.
+- You need no schema. Then say what a row is: `query<Order>(…)`.
+
+### In a guard {#guard}
+
+<Example name="guide/guard" />
+
+This only decides what people see, and protects nothing. All rows of the table are in their browser already.
+
+### With RxJS {#rxjs}
+
+`switchMap()` drops the older query when a newer one comes. Abort its `signal` then, so that DuckDB does not run it for nothing:
+
+<Example name="guide/switch-map" />
+
+- A query that runs already [goes on to its end](/guide/good-to-know#one-connection), and the newer one waits for it.
+- An error ends the stream. To go on after one, add `catchError()` after `from(rows)`, inside `switchMap()`.
+- For rows on a page, `sqlResource()` does all this for you. See [Search with pages](/examples/order-search).
+
+### In a store {#store}
+
+Write in a method of an [NgRx SignalStore](/guide/ngrx). The list in the store follows the table, so it shows the new task:
+
+<Example name="guide/store-write" />
 
 ## One filter for several queries
 

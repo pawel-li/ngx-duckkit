@@ -19,6 +19,7 @@ The resource goes into the `error` state with a `SqlRowValidationError`. So wron
 - `index`: the first row that is wrong
 - `issues`: what the schema found
 - `message`: both, in one line
+- `query`: the query that gave the row, as `{ text, params }`
 
 To see one, press **Live** and tick the box.
 
@@ -48,4 +49,4 @@ An empty value in SQL arrives as `null`. The key is always there.
 
 It is the same in an NgRx SignalStore: see [NgRx store with Zod](/examples/ngrx-zod).
 
-For rows from `DuckDB.query()`, use [`parseRows()`](/api#other-exports).
+`DuckDB.query()` takes a schema as its second argument too: see [In a resolver](/guide/queries#resolver). For rows from a connection of your own, use [`parseRows()`](/api#other-exports).

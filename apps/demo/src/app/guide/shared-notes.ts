@@ -75,7 +75,7 @@ export class SharedNotes {
   async add() {
     const body = this.draft().trim();
     this.draft.set('');
-    await this.#duckdb.query(
+    await this.#duckdb.exec(
       sql`INSERT INTO notes VALUES (${body})`,
       // The query above runs again, in every tab.
       { changes: ['notes'] },
