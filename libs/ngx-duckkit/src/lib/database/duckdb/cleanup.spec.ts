@@ -6,6 +6,9 @@ import { selfHostedBundles } from '../instantiate/instantiate';
 import { DuckDB, provideDuckDB } from './duckdb';
 import { DuckDBOptions } from './types';
 
+// Some of the tests start a real DuckDB, which takes seconds on a busy machine.
+vi.setConfig({ testTimeout: 30_000 });
+
 describe('the worker that provideDuckDB() starts', () => {
   let kept: KeptDuckDB;
   /** Every worker that was started, in order, with how often it was ended. */

@@ -27,6 +27,9 @@ import { selfHostedBundles } from '../instantiate/instantiate';
 import { DuckDB, provideDuckDB } from './duckdb';
 import { DuckDBOptions } from './types';
 
+// Some of the tests start a real DuckDB, which takes seconds on a busy machine.
+vi.setConfig({ testTimeout: 30_000 });
+
 /*
  * zone.js is not installed. This NgZone notes where code runs as Zone.js would: through
  * AsyncLocalStorage, what resumes after an `await` is still inside or outside.
