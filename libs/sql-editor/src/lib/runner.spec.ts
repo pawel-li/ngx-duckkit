@@ -363,6 +363,18 @@ describe('sqlRunner', () => {
     expect(runner.error()?.message).toContain('near ")"');
   });
 
+  it('never runs what is in a comment, also after a comment with a quote', async () => {
+    const runner = create(() => 10);
+    runner.run("INSERT INTO ducks VALUES ('Teal')");
+    await settled();
+    runner.run("/* don't */ SELECT 1 AS n -- old; DROP TABLE ducks");
+    await settled();
+    expect(runner.rows.value()).toEqual([{ n: 1 }]);
+    runner.run('FROM ducks');
+    await settled();
+    expect(runner.rows.value()).toEqual([{ name: 'Teal' }]);
+  });
+
   it('gives an error for a limit that is not a whole number', async () => {
     const runner = create(() => 1.5);
     runner.run('SELECT 1');
