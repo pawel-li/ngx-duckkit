@@ -524,6 +524,8 @@ describe('DuckDB in several tabs', () => {
       // These start as a query that only reads, and must not run twice.
       `WITH one AS (SELECT 1, 'duck') INSERT INTO orders FROM one`,
       `SELECT 1; TRUNCATE orders`,
+      // This says so at once, however many comments there are to look past.
+      `${'/* a */'.repeat(34)} INSERT INTO orders VALUES (1, 'duck')`,
     ])(
       'a write that was under way says that it may be done: %s',
       async (text) => {
