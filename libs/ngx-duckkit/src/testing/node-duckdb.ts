@@ -93,6 +93,10 @@ export function nodeDuckDB(blocking: BlockingDuckDB): {
       calls.files.add(name);
       return db.registerFileBuffer(name, buffer);
     },
+    registerFileHandle: (name, handle, protocol, directIO) => {
+      calls.files.add(name);
+      return db.registerFileHandle(name, handle, protocol, directIO);
+    },
     dropFile: (name) => {
       calls.files.delete(name);
       return db.dropFile(name);

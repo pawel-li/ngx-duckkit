@@ -1,7 +1,13 @@
 import { ApplicationRef, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { nodeDuckDB, startBlockingDuckDB } from '@ngx-duckkit/testing';
-import { DuckDB, provideDuckDB, sql, sqlIdentifier } from 'ngx-duckkit';
+import {
+  DuckDB,
+  provideDuckDB,
+  sql,
+  sqlIdentifier,
+  tableResource,
+} from 'ngx-duckkit';
 import { databaseSchema } from './database-schema';
 import { SchemaNode } from './types';
 
@@ -91,6 +97,25 @@ describe('databaseSchema', () => {
       '  schema main',
       '    table loads',
       '      column i INTEGER',
+    ]);
+  });
+
+  it('leaves out the tables of components, which have no name to write', async () => {
+    await run('CREATE TEMP TABLE ducks AS SELECT 1 AS id');
+    const [table, view] = [false, true].map((view) =>
+      TestBed.runInInjectionContext(() =>
+        tableResource(({ sql }) => sql`FROM ducks`, { view }),
+      ),
+    );
+    await settled();
+    expect([table.hasValue(), view.hasValue()]).toEqual([true, true]);
+    const schema = create();
+    await settled();
+    expect(outline(schema.nodes())).toEqual([
+      'database temp',
+      '  schema main',
+      '    table ducks',
+      '      column id INTEGER',
     ]);
   });
 

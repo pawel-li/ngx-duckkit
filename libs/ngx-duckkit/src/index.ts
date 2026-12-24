@@ -7,6 +7,13 @@ export type {
   SqlResourceOptions,
   SqlResourceQuery,
 } from './lib/resource/sql-resource/types';
+export { tableResource } from './lib/resource/table-resource/table-resource';
+export type {
+  TableResourceData,
+  TableResourceOptions,
+  TableResourceRef,
+  TableResourceSource,
+} from './lib/resource/table-resource/types';
 
 // database: DuckDB-WASM inside Angular.
 export { DuckDB, provideDuckDB } from './lib/database/duckdb/duckdb';

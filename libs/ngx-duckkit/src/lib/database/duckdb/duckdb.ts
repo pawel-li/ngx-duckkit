@@ -523,7 +523,7 @@ export class DuckDB {
       for (const table of started.old) void this.#refreshOld(table, signals);
       const { bigint } = this.#options;
       const queue = new TaskQueue();
-      return { ...context, ...started, queue, failure, bigint };
+      return { ...context, ...started, queue, failure, destroyed, bigint };
     } catch (error) {
       if (db) await this.#release(db, connecting);
       throw error;
@@ -584,7 +584,12 @@ function missingProvider(): never {
   );
 }
 
-async function run(
+/**
+ * Runs a query on a connection, with its values as parameters.
+ *
+ * @internal
+ */
+export async function run(
   connection: AsyncDuckDBConnection,
   query: SqlQuery,
   signals: AbortSignals,

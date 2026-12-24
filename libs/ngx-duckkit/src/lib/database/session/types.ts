@@ -9,6 +9,8 @@ export interface DuckDBSession extends DuckDBInitContext, StartedTables {
   readonly queue: TaskQueue;
   /** Aborts when the worker fails; `undefined` for a database `instantiateDuckDB()` did not start. */
   readonly failure: AbortSignal | undefined;
+  /** Aborts when the injector of `DuckDB` is destroyed, which also closes the connection. */
+  readonly destroyed: AbortSignal;
   /** How to return 64-bit integers. */
   readonly bigint: BigIntMode | undefined;
 }

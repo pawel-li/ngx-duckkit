@@ -56,7 +56,8 @@ It gives you:
 
 - The tables are gone after a reload, unless you [keep the database](/guide/persistence).
 - When a new file replaces the table `sales`, resources that use [`table('sales')`](/guide/queries#table) run again.
-- A file is in memory twice for a moment: once as a file and once as a table.
+- DuckDB reads a file part by part, from where it is. So only the table takes memory.
+- An empty file is an `'error'`, and the table that it would replace stays.
 - When a row in a CSV file is shorter than the others, its missing columns are `NULL`.
 - DuckDB gets its Parquet and JSON readers from `extensions.duckdb.org`, or from [your own site](/guide/self-hosting#extensions), when it first needs them. CSV needs no download.
 

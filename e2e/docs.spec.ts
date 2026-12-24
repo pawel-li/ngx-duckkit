@@ -208,6 +208,20 @@ const CHECKS: Record<string, (live: Locator) => Promise<void>> = {
     await changes(live.getByRole('list'), () => choose(live, '3'));
     await expect(live.getByText('Chen works in APAC')).toBeVisible();
   },
+  'guide/picked-file': async (live) => {
+    const open = (name: string, text: string) =>
+      live.getByLabel('Data file').setInputFiles(asFiles([{ name, text }]));
+    await open('ducks.csv', 'duck,price\nTeal,7.25\nMallard,12.5');
+    await expect(rows(live)).toHaveText([
+      /Column/,
+      /duck\s*VARCHAR\s*Mallard\s*Teal/,
+      /price\s*DOUBLE\s*7.25\s*12.5/,
+    ]);
+    await open('empty.csv', '');
+    await expect(alert(live)).toContainText('the file is empty');
+    await open('ponds.csv', 'pond\n1\n2');
+    await expect(rows(live)).toHaveText([/Column/, /pond\s*BIGINT\s*1\s*2/]);
+  },
   'guide/remove': async (live) => {
     await expect(items(live)).toHaveCount(3);
     await live.getByRole('button', { name: 'Done' }).first().click();

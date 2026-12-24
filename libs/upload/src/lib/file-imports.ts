@@ -58,6 +58,12 @@ export interface FileImports {
 /** Fills short rows with `NULL`. DuckDB cannot do that in parallel when a value has two lines. */
 const PAD_ROWS = ', null_padding = true, parallel = false';
 
+/**
+ * `DuckDBDataProtocol.BROWSER_FILEREADER`, without importing DuckDB-WASM into the app's first
+ * bundle.
+ */
+const BROWSER_FILEREADER = 2;
+
 /** What DuckDB makes of a CSV file. */
 interface SniffedCsv {
   readonly delimiter: string;
@@ -82,8 +88,7 @@ const queues = new WeakMap<DuckDB, Promise<unknown>>();
  * Turns files into DuckDB tables. The files stay in the browser. Call it where you can call
  * `inject()`.
  *
- * Each file is read into memory once, copied into a table and let go of, so a file can take
- * twice its size for a moment.
+ * DuckDB reads a file part by part, from where it is, so that only the table takes memory.
  *
  * @example
  * ```ts
@@ -134,21 +139,23 @@ export function fileImports(options: FileImportsOptions = {}): FileImports {
       );
     }
 
+    // DuckDB would make a table of it, with a column that nobody has written.
+    if (!file.size) throw new Error('The file is empty.');
+
     // Our own name, never the file's: it goes into the SQL text. Nor one that another tab may
     // give, when the tabs share a database.
     const path = `ngx-duckkit-upload-${Math.random().toString(36).slice(2)}${extension}`;
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    // Before the bytes go to the worker.
-    const start = new TextDecoder().decode(bytes.subarray(0, 65_536));
     const db = await duckdb.database();
     // Neither this nor dropFile() is waited for: a worker that crashes never answers them, while
     // the queries reject. It takes what it is sent in order, so the queries find the file.
-    db.registerFileBuffer(path, bytes).catch(() => undefined);
+    db.registerFileHandle(path, file, BROWSER_FILEREADER, true).catch(
+      () => undefined,
+    );
     try {
       const table = await nameFor(file);
       const target = sqlIdentifier(schema, table);
       const options =
-        reader === 'read_csv' && (await isUneven(path, start)) ? PAD_ROWS : '';
+        reader === 'read_csv' && (await isUneven(path, file)) ? PAD_ROWS : '';
       await duckdb.query(
         sql`${toSqlQuery(onConflict === 'replace' ? 'CREATE OR REPLACE TABLE' : 'CREATE TABLE')} ${target} AS FROM ${sqlIdentifier(reader)}(${toSqlQuery(`'${path}'${options}`)})`,
         // For the resources that show the table it replaces.
@@ -167,7 +174,7 @@ export function fileImports(options: FileImportsOptions = {}): FileImports {
    * Whether DuckDB would misread a CSV file whose rows are not all as long. It takes the longest
    * run of even rows for the table, and leaves out what is before it, or it sees one column.
    */
-  async function isUneven(path: string, start: string): Promise<boolean> {
+  async function isUneven(path: string, file: File): Promise<boolean> {
     const sniff = async (options: string) => {
       const [found] = await duckdb.query<SniffedCsv>(
         toSqlQuery(
@@ -183,8 +190,11 @@ export function fileImports(options: FileImportsOptions = {}): FileImports {
       if (padded.columns < 2) return false;
       const { delimiter } = padded;
       if (found.columns === 1 && found.first.includes(delimiter)) return true;
+      const start = await file.slice(0, 65_536).arrayBuffer();
       // A title above the table has no delimiter in it, or only as punctuation; a row has.
-      const lines = start.split(/\r\n|\n|\r/, found.skipped + 1);
+      const lines = new TextDecoder()
+        .decode(start)
+        .split(/\r\n|\n|\r/, found.skipped + 1);
       const first = lines[found.skipped] ?? '';
       const mayBeTitle = found.header && separates(first, delimiter);
       return lines

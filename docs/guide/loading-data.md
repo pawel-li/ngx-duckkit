@@ -8,13 +8,13 @@ Give `provideDuckDB()` the names of your tables, and where each one comes from. 
 
 <Example name="guide/load-tables" />
 
-| Your data is               | Use                                  |
-| -------------------------- | ------------------------------------ |
-| a file with a URL          | [the URL](#from-a-file-on-a-server)  |
-| behind your own API        | [`fromHttp()`](#from-your-own-api)   |
-| somewhere else             | [a function](#from-anywhere-else)    |
-| a table made from others   | [`init`](#with-your-own-sql)         |
-| a file that the user picks | [this example](/examples/csv-viewer) |
+| Your data is               | Use                                 |
+| -------------------------- | ----------------------------------- |
+| a file with a URL          | [the URL](#from-a-file-on-a-server) |
+| behind your own API        | [`fromHttp()`](#from-your-own-api)  |
+| somewhere else             | [a function](#from-anywhere-else)   |
+| a table made from others   | [`init`](#with-your-own-sql)        |
+| a file that the user picks | [`tableResource()`](#picked-files)  |
 
 ## From a file on a server
 
@@ -61,6 +61,32 @@ Write a function that returns the bytes of a file and their format:
 ::: warning Use the `connection` that `init` gets
 `DuckDB.query()` waits for `init` to end. If `init` waits for `DuckDB.query()`, both wait forever.
 :::
+
+## From a file that the user picks {#picked-files}
+
+`tableResource()` makes a table of a file, and drops it when the component is gone. `chain()` takes the table into a query, which [waits for it](/guide/queries#using-the-result-of-another-resource):
+
+<Example name="guide/picked-file" />
+
+- The end of the file's name says what the file is, as for a URL. For another name, add the format: `tableResource(() => this.file(), { format: 'csv' })`.
+- For the next file there is a new table, and the query runs again. While there is no file, both are `idle`.
+- Each table has a name of its own, which you never see. So you can use the component twice on a page.
+- When DuckDB cannot read the file, `table.error()` says why, and the query fails too. `table.reload()` tries again.
+
+The function can also return SQL. Then a slow query runs once, and faster ones read its rows. If it names a table with [`table()`](/guide/queries#table), it runs again when that table changes.
+
+### Large Parquet files {#views}
+
+With `{ view: true }`, DuckDB does not load the file. Each query reads only the parts that it needs. So the first one is fast, and the file does not have to fit into memory. Use this for Parquet: of a CSV or JSON file, each query would read everything again.
+
+If the file changes on the disk, the queries fail until people pick it again.
+
+### What it is not for {#temporary}
+
+- **To keep the data.** The table is a temporary one: it is gone after a reload, also with [`opfs()`](/guide/persistence). The [file upload](/components/upload) makes tables that stay.
+- **To show it elsewhere.** Only the queries of this page find the table. The [SQL editor](/components/sql-editor#its-own-connection), the schema tree and other tabs do not.
+- **To set how DuckDB reads the file**, such as the separator or the types. Then write the SQL yourself, as in [this example](/examples/csv-viewer).
+- **To give memory back to the browser.** When a table is gone, DuckDB uses its memory for the next one. The browser gets it back when DuckDB stops.
 
 ## Loading newer data
 

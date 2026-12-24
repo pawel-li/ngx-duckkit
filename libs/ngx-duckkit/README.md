@@ -70,6 +70,18 @@ Name a table with `table('orders')` in a query, and the query runs again by itse
 - after `inject(DuckDB).refresh('orders')`, which [loads it again](https://pawel-li.github.io/ngx-duckkit/guide/loading-data#loading-newer-data), or gets [only the rows that changed](https://pawel-li.github.io/ngx-duckkit/guide/loading-data#incremental)
 - after a write that names it: ``exec(sql`DELETE …`, { changes: ['orders'] })``. See [Writing](https://pawel-li.github.io/ngx-duckkit/guide/queries#changes)
 
+## Files that people pick
+
+`tableResource()` makes a table of a file for as long as the component lives, and `chain()` takes it into a query:
+
+```ts
+readonly file = signal<File | undefined>(undefined);
+readonly table = tableResource(() => this.file());
+readonly rows = sqlResource(({ sql, chain }) => sql`FROM ${chain(this.table)} LIMIT 100`);
+```
+
+It reads CSV, Parquet and JSON, and can also hold the rows of a slow query. [More on files](https://pawel-li.github.io/ngx-duckkit/guide/loading-data#picked-files)
+
 ## Data that stays
 
 `opfs('app.db')` keeps the database in the browser [after a reload](https://pawel-li.github.io/ngx-duckkit/guide/persistence), for one tab at a time, or for [all tabs together](https://pawel-li.github.io/ngx-duckkit/guide/persistence#tabs). It needs DuckDB 2, a pre-release. To take rows out, `toFile()` [saves them](https://pawel-li.github.io/ngx-duckkit/guide/results#to-file) as CSV, Parquet or JSON.

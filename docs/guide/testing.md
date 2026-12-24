@@ -33,6 +33,12 @@ To test one query, call `TestBed.inject(DuckDB).query()` and compare the rows.
 
 <Example name="guide/load-tables" files="load-tables.spec.ts load-tables.ts" />
 
+## Test a file that people pick
+
+A `File` works as in the browser, for [`tableResource()`](/guide/loading-data#picked-files) and for the [file upload](/components/upload):
+
+<Example name="guide/picked-file" files="picked-file.spec.ts picked-file.ts" />
+
 ## A new database for each test
 
 Every `TestBed` gets an empty database. It loads `tables` and runs `init` for it. Nothing goes from one test to the next.

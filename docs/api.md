@@ -25,6 +25,24 @@ A resource with the rows of a query. See [Writing queries](/guide/queries).
 
 A plain string does not compile, because someone may have put values into it. For a text that you trust as a whole, use [`toSqlQuery()`](#sql).
 
+## tableResource() {#table-resource}
+
+```ts
+tableResource(source, options?)
+```
+
+A resource with a table that is dropped when the component is gone. See [From a file that the user picks](/guide/loading-data#picked-files).
+
+- **`source`** is a function that returns a `File`, or SQL for a table of its rows. It runs again when a signal in it changes, and gets `sql`, `table()` and `chain()`, as the function of `sqlResource()` does. Return `undefined` or `null` for no table.
+- **`value()`** is the name of the table, for the `sql` tag. Another resource takes it with `chain()`.
+- **`reload()`** makes the table again, for example after an error.
+
+| Option                  | What it does                                                                                                                                                  |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `view`                  | `true` makes a view, for a [large Parquet file](/guide/loading-data#views). It loads nothing, and each query reads what it needs. `false` if you leave it out |
+| `format`                | `'csv'`, `'tsv'`, `'parquet'`, `'json'`, `'jsonl'` or `'ndjson'`, when the name of the file does not end with it                                              |
+| `injector`, `debugName` | The same as for Angular's `resource()`                                                                                                                        |
+
 ## provideDuckDB() {#provide-duckdb}
 
 Adds a database to your app, or to one route and its children. It starts with the first query, and stops when the app is destroyed. All options can be left out.
@@ -155,6 +173,7 @@ What `expectOne()` and `match()` give has these:
 | For             | Types                                                                                                                                                                                                             |
 | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `sqlResource()` | `SqlResourceQuery`, `SqlResourceContext`, `SqlResourceOptions`                                                                                                                                                    |
+| Table resources | `TableResourceSource`, `TableResourceData`, `TableResourceOptions`, `TableResourceRef`                                                                                                                            |
 | SQL             | `SqlTag`, `SqlQuery`, `SqlQueryInit`, `SqlInput`, `SqlParam`, `SqlValue`                                                                                                                                          |
 | Rows            | `SqlRow`, `SqlColumn`, `SqlColumnType`, `BigIntMode`, `ArrowTable`                                                                                                                                                |
 | Schemas         | `SqlRowParser`, `SqlRowSchema`, `StandardSchemaV1`, `StandardSchemaV1Issue`                                                                                                                                       |

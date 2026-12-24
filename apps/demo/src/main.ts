@@ -59,6 +59,7 @@ const EXAMPLES: Record<string, () => Promise<object>> = {
   'guide/optional-filters': () => import('./app/guide/optional-filters'),
   'guide/parse-function': () => import('./app/guide/parse-function'),
   'guide/picked-date': () => import('./app/guide/picked-date'),
+  'guide/picked-file': () => import('./app/guide/picked-file'),
   'guide/remove': () => import('./app/guide/remove'),
   'guide/resolver': () => import('./app/guide/resolver'),
   'guide/save-file': () => import('./app/guide/save-file'),

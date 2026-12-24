@@ -40,7 +40,7 @@ DuckDB runs in a Web Worker. When that crashes:
 1. The queries that wait fail with the code `worker-failed`, and `DuckDB.status()` is `'error'`.
 2. The next query starts a new worker, loads `tables` and runs `init` again.
 
-Tables that you made later are gone, uploaded files too. With [`opfs()`](/guide/persistence) they stay. When [tabs share the database](/guide/persistence#tabs), DuckDB crashes for all of them.
+Tables that you made later are gone, uploaded files too. With [`opfs()`](/guide/persistence) they stay. Those of [`tableResource()`](/guide/loading-data#picked-files) are made again. When [tabs share the database](/guide/persistence#tabs), DuckDB crashes for all of them.
 
 ## Do not load too many rows
 

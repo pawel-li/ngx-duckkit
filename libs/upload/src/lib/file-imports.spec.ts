@@ -1,8 +1,14 @@
 import { ApplicationRef } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { nodeDuckDB, startBlockingDuckDB } from '@ngx-duckkit/testing';
 import {
+  nodeDuckDB,
+  startBlockingDuckDB,
+  workerFailure,
+} from '@ngx-duckkit/testing';
+import {
+  DUCKKIT_ERROR_CODE,
   DuckDB,
+  DuckkitError,
   provideDuckDB,
   sql,
   sqlIdentifier,
@@ -27,11 +33,11 @@ const csv = (name: string, rows: number) =>
 
 describe('fileImports', () => {
   let calls: ReturnType<typeof nodeDuckDB>['calls'];
+  let db: ReturnType<typeof nodeDuckDB>['db'];
   beforeEach(async () => {
-    const node = nodeDuckDB(await startBlockingDuckDB());
-    calls = node.calls;
+    ({ calls, db } = nodeDuckDB(await startBlockingDuckDB()));
     TestBed.configureTestingModule({
-      providers: [provideDuckDB({ instantiate: async () => node.db })],
+      providers: [provideDuckDB({ instantiate: async () => db })],
     });
   });
 
@@ -48,6 +54,33 @@ describe('fileImports', () => {
     expect((await read('ducks'))[1]).toEqual({ id: 1, name: 'duck 1' });
     expect(calls.files.size).toBe(0);
   });
+
+  it('gives DuckDB the file to read from, not its bytes', async () => {
+    const handle = vi.spyOn(db, 'registerFileHandle');
+    const buffer = vi.spyOn(db, 'registerFileBuffer');
+    const file = csv('ducks.csv', 3);
+    const [done] = await create().add([file]);
+    expect(done).toMatchObject({ status: 'done', rowCount: 3 });
+    // BROWSER_FILEREADER, and past the cache of DuckDB-WASM.
+    expect(handle.mock.calls).toEqual([[expect.any(String), file, 2, true]]);
+    expect(buffer).not.toHaveBeenCalled();
+  });
+
+  it.each(['csv', 'tsv', 'parquet', 'json', 'jsonl', 'ndjson'])(
+    'reads .%s files',
+    async (extension) => {
+      const file = await TestBed.inject(DuckDB).toFile(
+        sql`SELECT i::INTEGER AS id, 'duck ' || i AS name FROM range(3) t(i)`,
+        `ducks.${extension}`,
+      );
+      const [done] = await create().add([file]);
+      expect(done.error).toBeUndefined();
+      expect(done).toMatchObject({ table: 'ducks', rowCount: 3 });
+      expect((await read('ducks'))[2]).toEqual({ id: 2, name: 'duck 2' });
+      expect(calls.files.size).toBe(0);
+    },
+    60_000,
+  );
 
   it('reads tab-separated files', async () => {
     await create().add([new File(['a\tb\n1\t2\n'], 'x.tsv')]);
@@ -168,6 +201,15 @@ describe('fileImports', () => {
     expect(await read('ducks')).toHaveLength(2);
   });
 
+  it('refuses an empty file, and keeps the table that it would replace', async () => {
+    const files = create({ onConflict: 'replace' });
+    await files.add([csv('ducks.csv', 2)]);
+    const [empty] = await files.add([new File([], 'ducks.csv')]);
+    expect(empty.status).toBe('error');
+    expect(empty.error?.message).toBe('The file is empty.');
+    expect(await read('ducks')).toHaveLength(2);
+  });
+
   it('has the resources follow that show the table it replaces', async () => {
     const files = create({ onConflict: 'replace' });
     await files.add([csv('ducks.csv', 1)]);
@@ -213,6 +255,38 @@ describe('fileImports', () => {
     expect(done[1].error?.message).toContain('Cannot read .png');
     expect(done[2].error?.message).toContain('without an extension');
     expect(calls.files.size).toBe(0);
+  });
+
+  it('reports the file whose worker crashed, which answers nothing any more', async () => {
+    let crashed = false;
+    const unlessCrashed =
+      <A extends unknown[], T>(call: (...args: A) => Promise<T>) =>
+      (...args: A) =>
+        crashed ? new Promise<T>(() => undefined) : call(...args);
+    const crash = async () => void (crashed = true);
+    const connect = db.connect.bind(db);
+    Object.assign(db, {
+      connect: async () => {
+        const connection = await connect();
+        return {
+          ...connection,
+          query: unlessCrashed((text: string) => connection.query(text)),
+          prepare: unlessCrashed((text: string) => connection.prepare(text)),
+        };
+      },
+      registerFileBuffer: unlessCrashed(crash),
+      registerFileHandle: unlessCrashed(crash),
+      dropFile: unlessCrashed(db.dropFile.bind(db)),
+    });
+    const failure = workerFailure(db);
+    const adding = create().add([csv('ducks.csv', 1)]);
+    await vi.waitUntil(() => crashed);
+    failure.abort(
+      new DuckkitError(DUCKKIT_ERROR_CODE.WORKER_FAILED, 'It crashed.'),
+    );
+    const [done] = await adding;
+    expect(done.status).toBe('error');
+    expect(done.error).toMatchObject({ code: 'worker-failed' });
   });
 
   it('keeps hostile file names out of the SQL', async () => {

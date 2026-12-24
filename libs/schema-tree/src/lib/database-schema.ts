@@ -32,7 +32,8 @@ export interface DatabaseSchema {
 /**
  * Every table and view people made, a row per column. One without columns to show has one row.
  * The count is a `DOUBLE`, which stays a number with `bigint: 'bigint'`. `ngx_duckkit` is where
- * `DuckDB` keeps when it loaded the app's tables.
+ * `DuckDB` keeps when it loaded the app's tables. Those of `tableResource()` start with
+ * `ngx-duckkit-`: they have a new name each time, and only the queries of the app find them.
  */
 const SCHEMA_QUERY = sql`
   SELECT
@@ -56,6 +57,7 @@ const SCHEMA_QUERY = sql`
     ON c.database_name = t.database_name
     AND c.schema_name = t.schema_name
     AND c.table_name = t.name
+  WHERE NOT starts_with(t.name, 'ngx-duckkit-')
   ORDER BY t.database_name, t.schema_name, t.name, c.column_index`;
 
 /**
