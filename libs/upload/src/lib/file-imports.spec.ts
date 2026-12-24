@@ -84,6 +84,16 @@ describe('fileImports', () => {
     expect(second).toMatchObject({ status: 'done', table: 'ducks_2' });
   });
 
+  it('takes a name that only another database has, but not one of a temporary table', async () => {
+    const connection = await TestBed.inject(DuckDB).connection();
+    await connection.query(`
+      ATTACH ':memory:' AS other; CREATE TABLE other.ducks (i INTEGER);
+      CREATE TEMP TABLE geese (i INTEGER)`);
+    const done = await create().add([csv('ducks.csv', 1), csv('geese.csv', 2)]);
+    expect(done.map((f) => f.table)).toEqual(['ducks', 'geese_2']);
+    expect(await read('ducks')).toHaveLength(1);
+  });
+
   it.each([
     [
       'a short row',

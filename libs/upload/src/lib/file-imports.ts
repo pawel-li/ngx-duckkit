@@ -200,8 +200,9 @@ export function fileImports(options: FileImportsOptions = {}): FileImports {
   async function nameFor(file: File): Promise<string> {
     const name = tableNameFor(file.name);
     if (onConflict === 'replace') return name;
+    // Not those of other databases. A temporary table hides one with the same name.
     const taken = await duckdb.query<{ name: string }>(
-      sql`SELECT table_name AS name FROM information_schema.tables WHERE lower(table_schema) = lower(${schema})`,
+      sql`SELECT table_name AS name FROM information_schema.tables WHERE lower(table_schema) = lower(${schema}) AND table_catalog IN (current_database(), 'temp')`,
     );
     return freeName(
       name,
