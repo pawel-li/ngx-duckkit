@@ -3,15 +3,31 @@ import {
   duckdbDistFiles,
   startBlockingDuckDB,
 } from '../../../testing/node-duckdb';
-import { TimeUnit, Type } from 'apache-arrow';
 import {
+  DataType,
+  DateMillisecond,
+  DateUnit,
+  Float16,
+  LargeUtf8,
+  Null,
+  Precision,
+  Table,
+  TimestampMillisecond,
+  TimestampSecond,
+  TimeUnit,
+  Type,
+  vectorFromArray,
+} from 'apache-arrow';
+import {
+  ARROW_DATE_UNIT,
+  ARROW_HALF_PRECISION,
   ARROW_PLAIN_TYPE_ID,
   ARROW_TIME_UNIT,
   ARROW_TYPE_ID,
 } from './constants';
 import { SqlResultError } from './errors';
 import { tableToColumns, tableToRows } from './rows';
-import { SqlColumnType, SqlRow } from './types';
+import { ArrowTable, SqlColumnType, SqlRow } from './types';
 
 // Runs real DuckDB, so the conversions are checked against the Arrow tables it really returns.
 describe('tableToRows', () => {
@@ -292,6 +308,185 @@ describe('tableToRows', () => {
       });
   });
 
+  describe('reading from the buffers of Arrow', () => {
+    /** The same table without its buffers, so that each value goes through Arrow's own `get()`. */
+    const byArrow = (table: ArrowTable): ArrowTable => ({
+      numRows: table.numRows,
+      schema: table.schema,
+      getChildAt: (c) => {
+        const vector = table.getChildAt(c);
+        return vector && { get: (r) => vector.get(r) };
+      },
+    });
+
+    // Each with every fifth value NULL, in more than one batch of 2,048 rows.
+    const values = {
+      TINYINT: `(i % 200 - 100)::TINYINT`,
+      UTINYINT: `(i % 200)::UTINYINT`,
+      SMALLINT: `(i - 2500)::SMALLINT`,
+      USMALLINT: `i::USMALLINT`,
+      INTEGER: `(i - 2500)::INTEGER * 400000`,
+      UINTEGER: `(4294967295 - i)::UINTEGER`,
+      BIGINT: `(i - 2500) * 3602879701896`,
+      UBIGINT: `(i * 1801439850948)::UBIGINT`,
+      HUGEINT: `((i - 2500) * 3602879701896)::HUGEINT`,
+      UHUGEINT: `(i * 1801439850948)::UHUGEINT`,
+      FLOAT: `(i / 7)::FLOAT`,
+      DOUBLE: `(i - 2500) / 7`,
+      'DOUBLE, not finite': `['nan'::DOUBLE, 'inf'::DOUBLE, '-inf'::DOUBLE][1 + i % 3]`,
+      'DECIMAL(4,1)': `((i - 2500) / 8)::DECIMAL(4,1)`,
+      'DECIMAL(10,2)': `((i - 2500) * 12345.67)::DECIMAL(10,2)`,
+      'DECIMAL(18,3)': `((i - 2500) * 1000000000.123)::DECIMAL(18,3)`,
+      'DECIMAL(38,2)': `((i - 2500) * 1234567890123.45)::DECIMAL(38,2)`,
+      'DECIMAL(38,10), more than 64 bits': `(i - 2500)::DECIMAL(38,10) * 1000000000000000`,
+      'DECIMAL(38,30), a scale that no number is exact for': `((i - 2500) / 7)::DECIMAL(38,30)`,
+      'DECIMAL(10,0)': `(i - 2500)::DECIMAL(10,0)`,
+      BOOLEAN: `i % 3 = 0`,
+      DATE: `DATE '1960-01-01' + i::INTEGER * 11`,
+      'DATE, the first and the last': `DATE '1970-01-01' + (i % 2 * 200000000 - 100000000)::INTEGER`,
+      TIMESTAMP: `TIMESTAMP '1969-12-31 23:59:59.998' + to_microseconds(i)`,
+      'TIMESTAMP, long ago': `TIMESTAMP '0001-01-01 12:34:56.789' + to_days(i::INTEGER)`,
+      TIMESTAMP_S: `(TIMESTAMP '2026-01-01' + to_seconds(i))::TIMESTAMP_S`,
+      TIMESTAMP_MS: `(TIMESTAMP '2026-01-01' + to_milliseconds(i))::TIMESTAMP_MS`,
+      TIMESTAMP_NS: `(TIMESTAMP '2026-01-01' + to_microseconds(i))::TIMESTAMP_NS`,
+      TIMESTAMPTZ: `(TIMESTAMP '2026-01-01' + to_microseconds(i * 7))::TIMESTAMPTZ`,
+      TIME: `TIME '00:00:00' + to_microseconds(i * 12345)`,
+      VARCHAR: `'duck ' || i`,
+      'VARCHAR, empty': `''`,
+      'VARCHAR, some empty': `repeat('x', (i % 3)::INTEGER)`,
+      'VARCHAR, not only ASCII': `['Gdańsk', 'zażółć', '鸭子', '🦆', 'duck'][1 + i % 5] || i`,
+      'VARCHAR, one that is not ASCII in the first batch': `CASE i WHEN 6 THEN 'ż' ELSE 'z' || i END`,
+      'VARCHAR, with a byte order mark': `chr(65279) || i`,
+      'VARCHAR, with a zero': `'a' || chr(0) || i`,
+      'VARCHAR, long': `repeat('duck ', 40) || i`,
+      ENUM: `('d' || (i % 3))::ENUM ('d0', 'd1', 'd2')`,
+      UUID: `(lpad(i::VARCHAR, 8, '0') || '-d5e5-4aa7-b8ce-cefe41c7568a')::UUID`,
+      BLOB: `('duck ' || i)::BLOB`,
+      LIST: `[i, NULL, i + 1]`,
+      'LIST, of any length': `list_transform(range(i % 4), lambda n : 'duck ' || (n + i))`,
+      'LIST, of lists': `[[i], [], NULL, [i, NULL]]`,
+      'LIST, of structs': `[{'a': i, 'b': [i::DECIMAL(10,2) / 8]}, NULL]`,
+      'LIST, of a type read one by one': `[('duck ' || i)::BLOB]`,
+      'LIST, of an ARRAY': `[[i, i + 1]::BIGINT[2]]`,
+      STRUCT: `{'a': i, 'b': 'x', 'c': CASE WHEN i % 3 > 0 THEN i / 7 END}`,
+      'STRUCT, of structs': `{'a': {'b': {'c': DATE '2026-01-01' + i::INTEGER}}, 'd': i % 2 = 0}`,
+      'STRUCT, with a field named __proto__': `{'__proto__': i, 'b': 'x'}`,
+      'STRUCT, with a type read one by one': `{'a': i, 'b': TIME '01:02:03', 'c': MAP {'a': i}}`,
+      MAP: `MAP {'a': i}`,
+    };
+
+    it.each(Object.entries(values))(
+      'gives the same as Arrow does: %s',
+      (_, value) => {
+        const table = connection.query(
+          `SELECT CASE WHEN i % 5 = 0 THEN NULL ELSE ${value} END AS v, ${value} AS w FROM range(5000) t(i)`,
+        ) as unknown as Table;
+        expect(table.batches.length).toBeGreaterThan(1);
+
+        for (const bigint of ['number', 'bigint'] as const) {
+          const all = tableToRows(table, bigint);
+          expect(all).toEqual(tableToRows(byArrow(table), bigint));
+          expect(all[5]['v']).toBeNull();
+          expect(all[6]['v']).not.toBeNull();
+
+          // Whose bitmaps start in the middle of a byte.
+          expect(tableToRows(table.slice(2045, 2060), bigint)).toEqual(
+            all.slice(2045, 2060),
+          );
+        }
+      },
+    );
+
+    it('does not ask Arrow for each value of the types that most results have', () => {
+      const table = connection.query(
+        `SELECT 1 AS a, 2::BIGINT AS b, 3::HUGEINT AS c, 1.5::DOUBLE AS d, 1.25::DECIMAL(10,2) AS e, 'x' AS f,
+           true AS g, DATE '2026-01-01' AS h, TIMESTAMP '2026-01-01' AS i, 'y'::ENUM ('x', 'y') AS j,
+           [1, NULL] AS k, {'a': [{'b': 1}]} AS l, NULL::INTEGER AS m`,
+      );
+      const get = vi.fn(() => null);
+
+      const [row] = tableToRows({
+        numRows: table.numRows,
+        schema: table.schema,
+        getChildAt: (c) => ({ data: table.getChildAt(c)?.data, get }),
+      });
+
+      expect(row).toEqual({
+        ...{ a: 1, b: 2, c: 3, d: 1.5, e: 1.25, f: 'x', g: true },
+        ...{ h: Date.UTC(2026, 0), i: Date.UTC(2026, 0), j: 'y' },
+        ...{ k: [1, null], l: { a: [{ b: 1 }] }, m: null },
+      });
+      expect(get).not.toHaveBeenCalled();
+    });
+
+    // tableToRows() takes any table of Arrow, such as one that a server sent.
+    it.each<[string, DataType, unknown[]]>([
+      ['Float16', new Float16(), [1.5, null, -2]],
+      ['Date64', new DateMillisecond(), [Date.UTC(2026, 0, 1), null]],
+      ['LargeUtf8', new LargeUtf8(), ['duck', null, 'Gdańsk']],
+      ['Timestamp, in seconds', new TimestampSecond(), [1_767_225_600_000]],
+      ['Timestamp, in milliseconds', new TimestampMillisecond(), [1.7e12, 1]],
+      ['Null', new Null(), [null, null]],
+    ])(
+      'reads what DuckDB does not return, but Arrow has: %s',
+      (_, type, all) => {
+        const table = new Table({ v: vectorFromArray(all, type) });
+
+        expect(tableToRows(table)).toEqual(all.map((v) => ({ v })));
+      },
+    );
+
+    it('reads many columns with a type of their own, in their order', () => {
+      const table = connection.query(
+        `SELECT ${Object.values(values)
+          .map((value, c) => `${value} AS "${c}"`)
+          .join(', ')} FROM range(3) t(i)`,
+      );
+
+      expect(tableToRows(table)).toEqual(tableToRows(byArrow(table)));
+      expect(tableToRows(table)[2]).toMatchObject({ 4: -999_200_000 });
+    });
+
+    it('still says what is wrong with one value, in any batch', () => {
+      for (const [value, problem] of [
+        ['9007199254740993', /holds 9007199254740993/],
+        ['[1, 9007199254740993]', /holds 9007199254740993/],
+        [`{'a': 1, 'b': [9007199254740993]}`, /holds 9007199254740993/],
+        [`'infinity'::DATE`, /outside the range/],
+        [`'infinity'::TIMESTAMP`, /cannot be read/],
+      ] as const) {
+        for (const row of [7, 4999])
+          expect(
+            thrown(
+              `SELECT i AS a, CASE WHEN i = ${row} THEN ${value} END AS b FROM range(5000) t(i)`,
+            ),
+          ).toMatchObject({
+            code: 'unsupported-type',
+            columns: ['b'],
+            message: expect.stringMatching(problem),
+          });
+      }
+    });
+
+    it('keeps a field named __proto__ as an ordinary property', () => {
+      const [{ s }] = rows(
+        `SELECT {'__proto__': {'polluted': 1}, 'b': 2} AS s`,
+      );
+
+      expect(Object.keys(s as SqlRow)).toEqual(['__proto__', 'b']);
+      expect(Object.getPrototypeOf(s)).toBe(Object.prototype);
+      expect((s as SqlRow)['polluted']).toBeUndefined();
+    });
+
+    it('gives each row lists and structs of its own', () => {
+      const [a, b] = rows(`SELECT [1, 2] AS l, {'a': 1} AS s FROM range(2)`);
+
+      (a['l'] as number[]).push(3);
+      (a['s'] as SqlRow)['a'] = 2;
+      expect(b).toEqual({ l: [1, 2], s: { a: 1 } });
+    });
+  });
+
   it('keeps a column, struct field or map key named __proto__ as an ordinary property', () => {
     const [row] = rows(
       `SELECT 1 AS "__proto__", {'__proto__': 2} AS struct, MAP {'__proto__': 3} AS map`,
@@ -450,5 +645,15 @@ describe('ARROW_TIME_UNIT', () => {
       MICROSECOND: TimeUnit.MICROSECOND,
       NANOSECOND: TimeUnit.NANOSECOND,
     });
+  });
+});
+
+describe('ARROW_DATE_UNIT and ARROW_HALF_PRECISION', () => {
+  it('match the enums of apache-arrow', () => {
+    expect(ARROW_DATE_UNIT).toEqual({
+      DAY: DateUnit.DAY,
+      MILLISECOND: DateUnit.MILLISECOND,
+    });
+    expect(ARROW_HALF_PRECISION).toBe(Precision.HALF);
   });
 });
