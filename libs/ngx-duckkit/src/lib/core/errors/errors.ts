@@ -1,4 +1,4 @@
-import { DUCKKIT_ERROR } from './constants';
+import { DUCKKIT_ERROR, DUCKKIT_ERROR_CODE } from './constants';
 import { DuckkitErrorCode } from './types';
 
 /**
@@ -6,7 +6,7 @@ import { DuckkitErrorCode } from './types';
  * add what is needed to handle it, such as the query and DuckDB's position for a
  * `SqlQueryError`. Messages are for people and may change: check `code` or the class instead.
  *
- * It is thrown as it is only for `no-provider`, `destroyed`, `worker-failed`,
+ * It is thrown as it is only for `no-provider`, `destroyed`, `worker-failed`, `tab-closed`,
  * `unknown-table` and `refresh-failed`.
  */
 export class DuckkitError<
@@ -53,4 +53,15 @@ export function isDuckkitError(value: unknown): value is DuckkitError {
 export function messageOf(thrown: unknown): string {
   const message = (thrown as { message?: unknown } | null | undefined)?.message;
   return typeof message === 'string' ? message : String(thrown);
+}
+
+/**
+ * Whether something failed because the tab that ran a shared database has closed. The next one
+ * that needs DuckDB runs it, so it may work there.
+ */
+export function isTabClosed(thrown: unknown): boolean {
+  return (
+    isDuckkitError(thrown) &&
+    (thrown.code === DUCKKIT_ERROR_CODE.TAB_CLOSED || isTabClosed(thrown.cause))
+  );
 }

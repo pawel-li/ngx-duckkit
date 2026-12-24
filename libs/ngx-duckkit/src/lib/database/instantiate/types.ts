@@ -5,6 +5,7 @@ import type {
   Logger,
 } from '@duckdb/duckdb-wasm';
 import { DUCKKIT_ERROR_CODE } from '../../core/errors/constants';
+import type { DatabaseTabs } from '../tabs/tabs';
 
 /** Options for {@link instantiateDuckDB}. */
 export interface InstantiateDuckDBOptions {
@@ -32,6 +33,8 @@ export interface InstantiateDuckDBOptions {
 export interface DuckDBStorage {
   /** @internal Opens the database there, on a worker that has just started. */
   open(db: AsyncDuckDB, config: DuckDBConfig): Promise<void>;
+  /** @internal There when the tabs of the app share the database, so that one opens it for all. */
+  readonly tabs?: DatabaseTabs;
 }
 
 /** The codes of a `DuckDBStartError`. */

@@ -92,19 +92,42 @@ const STOCK: Source = {
   rows: ['Smew 3', 'Gadwall 20'],
 };
 const SOURCES = [PRICES, STOCK];
+/** The table that gets only the rows that changed. */
+const ORDERS = {
+  table: 'orders',
+  rows: ['Teal 7.25', 'Eider 11', 'Smew 30'],
+};
 
 const CHANGED = 'name,price\nPintail,5\nEider,11\nWigeon,40\n';
 const CHANGED_ROWS = ['Pintail 5', 'Eider 11', 'Wigeon 40'];
 
 const field = (page: Page, name: string) => page.getByTestId(name);
-const rows = (page: Page, { table }: Source) =>
+const rows = (page: Page, { table }: Pick<Source, 'table'>) =>
   page.getByRole('list', { name: table }).getByRole('listitem');
-const refresh = (page: Page, { table }: Source) =>
+const refresh = (page: Page, { table }: Pick<Source, 'table'>) =>
   page.getByRole('button', { name: `Refresh ${table}` }).click();
 const changeOnServer = (page: Page, { path }: Source, body = CHANGED) =>
   page.route(`**${path}`, (route) =>
     route.fulfill({ contentType: 'text/csv', body }),
   );
+
+/**
+ * Has the server give `answers`, one after another, for what changed in `orders`: a file, or a
+ * status. Notes since when the page asks.
+ */
+async function changeOrders(page: Page, ...answers: (string | number)[]) {
+  const asked: (string | null)[] = [];
+  await page.route('**/data/orders.csv?since=*', (route) => {
+    asked.push(new URL(route.request().url()).searchParams.get('since'));
+    const answer = answers.shift() ?? '';
+    return route.fulfill(
+      typeof answer === 'number'
+        ? { status: answer }
+        : { contentType: 'text/csv', body: answer },
+    );
+  });
+  return asked;
+}
 
 async function refreshed(page: Page) {
   await expect(field(page, 'refreshing')).toHaveText('false');
@@ -257,6 +280,65 @@ for (const source of SOURCES) {
   });
 }
 
+test('gets only the rows that changed, and merges them into the table', async ({
+  page,
+}) => {
+  await open(page);
+  await expect(rows(page, ORDERS)).toHaveText(ORDERS.rows);
+  const asked = await changeOrders(
+    page,
+    'id,name,price,version,gone\n2,Eider,12,4,false\n4,Wigeon,40,5,false\n3,Smew,30,6,true\n',
+    '',
+    503,
+    'id,name,price,version,gone\n1,Teal,8,7,false\n',
+  );
+  const changed = ['Teal 7.25', 'Eider 12', 'Wigeon 40'];
+
+  await refresh(page, ORDERS);
+  await expect(rows(page, ORDERS)).toHaveText(changed);
+  await refreshed(page);
+  // Nothing new.
+  await refresh(page, ORDERS);
+  await refreshed(page);
+  await expect(rows(page, ORDERS)).toHaveText(changed);
+  // The server fails, so the next time it asks for the same.
+  await refresh(page, ORDERS);
+  await expect(field(page, 'code')).toHaveText('refresh-failed');
+  await expect(rows(page, ORDERS)).toHaveText(changed);
+  await refresh(page, ORDERS);
+  await expect(rows(page, ORDERS)).toHaveText([
+    'Teal 8',
+    'Eider 12',
+    'Wigeon 40',
+  ]);
+  await refreshed(page);
+  expect(asked).toEqual(['3', '6', '6', '6']);
+
+  await page.getByRole('button', { name: 'Load all orders' }).click();
+  await expect(rows(page, ORDERS)).toHaveText(ORDERS.rows);
+  await refreshed(page);
+  expect(asked).toHaveLength(4);
+  await expect(field(page, 'starts')).toHaveText('1');
+});
+
+test('shows what a query with changes writes', async ({ page }) => {
+  await open(page);
+  await expect(rows(page, ORDERS)).toHaveText(ORDERS.rows);
+  const halve = page.getByRole('button', { name: 'Halve' });
+  await halve.click();
+  await expect(rows(page, ORDERS)).toHaveText([
+    'Teal 3.625',
+    'Eider 5.5',
+    'Smew 15',
+  ]);
+  await halve.click();
+  await expect(rows(page, ORDERS)).toHaveText([
+    'Teal 1.8125',
+    'Eider 2.75',
+    'Smew 7.5',
+  ]);
+});
+
 test.describe('in OPFS', () => {
   // Before the test asks for its page, which starts a browser.
   test.beforeEach(() =>
@@ -297,4 +379,81 @@ test.describe('in OPFS', () => {
       expect(downloads).toBe(0);
     });
   }
+
+  test('refreshes a table that is older than its maxAge on the next visit', async ({
+    pageOnDisk: page,
+    browserName,
+  }, { testId, retry }) => {
+    test.setTimeout(120_000);
+    const file = `${browserName}-${testId}-${retry}-${Date.now()}.db`;
+    const asked = await changeOrders(
+      page,
+      'id,name,price,version,gone\n2,Eider,12,4,false\n',
+      503,
+      'id,name,price,version,gone\n4,Wigeon,40,5,false\n',
+    );
+    await open(page, `/?refresh&maxAge=0&file=${file}`);
+    await expect(rows(page, ORDERS)).toHaveText(ORDERS.rows);
+    // It has just loaded.
+    expect(asked).toEqual([]);
+
+    const changed = ['Teal 7.25', 'Eider 12', 'Smew 30'];
+    await page.reload();
+    await expect(rows(page, ORDERS)).toHaveText(changed);
+    // The server fails this time, which leaves the app as it was.
+    await page.reload();
+    await expect.poll(() => asked).toEqual(['3', '4']);
+    await started(page);
+    await expect(rows(page, ORDERS)).toHaveText(changed);
+    await page.reload();
+    await expect(rows(page, ORDERS)).toHaveText([...changed, 'Wigeon 40']);
+    expect(asked).toEqual(['3', '4', '4']);
+
+    // Not one that is young enough.
+    await page.goto(`/?refresh&maxAge=3600000&file=${file}`);
+    await started(page);
+    await expect(rows(page, ORDERS)).toHaveText([...changed, 'Wigeon 40']);
+    expect(asked).toHaveLength(3);
+  });
+
+  test('shows the new rows in all tabs that share the database', async ({
+    pageOnDisk: page,
+    browserName,
+  }, { testId, retry }) => {
+    test.setTimeout(120_000);
+    const file = `${browserName}-${testId}-${retry}-${Date.now()}.db`;
+    const url = `/?refresh&shared&file=${file}`;
+    const other = await page.context().newPage();
+    await open(page, url);
+    await open(other, url);
+    expect(other.workers()).toHaveLength(0);
+
+    await changeOnServer(other, STOCK);
+    await refresh(other, STOCK);
+    for (const tab of [page, other])
+      await expect(rows(tab, STOCK)).toHaveText(CHANGED_ROWS);
+
+    // Each asks for what changed since any of them did.
+    const [first, second] = [
+      await changeOrders(
+        page,
+        'id,name,price,version,gone\n2,Eider,12,4,false\n',
+      ),
+      await changeOrders(
+        other,
+        'id,name,price,version,gone\n3,Smew,30,5,true\n',
+      ),
+    ];
+    await refresh(page, ORDERS);
+    for (const tab of [page, other])
+      await expect(rows(tab, ORDERS)).toHaveText([
+        'Teal 7.25',
+        'Eider 12',
+        'Smew 30',
+      ]);
+    await refresh(other, ORDERS);
+    for (const tab of [page, other])
+      await expect(rows(tab, ORDERS)).toHaveText(['Teal 7.25', 'Eider 12']);
+    expect([first, second]).toEqual([['3'], ['4']]);
+  });
 });

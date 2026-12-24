@@ -1,0 +1,656 @@
+import {
+  EnvironmentInjector,
+  ErrorHandler,
+  createEnvironmentInjector,
+} from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { KeptDuckDB, keepDuckDB } from '../../../testing/node-duckdb';
+import { fakeBrowser } from '../../../testing/tabs';
+import { sql, toSqlQuery } from '../../core/sql/sql';
+import { selfHostedBundles } from '../instantiate/instantiate';
+import { DuckDBTableFile } from '../tables/types';
+import { DatabaseTabs } from '../tabs/tabs';
+import { DuckDB, provideDuckDB } from './duckdb';
+import { SqlQueryError } from './errors';
+import { DuckDBOptions } from './types';
+
+// Each test waits for DuckDB, which takes seconds on a busy machine.
+vi.setConfig({ testTimeout: 60_000 });
+
+const csv = (...lines: string[]): DuckDBTableFile => ({
+  data: new TextEncoder().encode(`${lines.join('\n')}\n`),
+  format: 'csv',
+});
+const ORDERS = 'CREATE TABLE IF NOT EXISTS orders (id INTEGER, item VARCHAR)';
+const CLOSED = {
+  name: 'DuckkitError',
+  code: 'tab-closed',
+  message: expect.stringContaining('A write may be done, or not.'),
+};
+
+describe('DuckDB in several tabs', () => {
+  let kept: KeptDuckDB;
+  beforeAll(() => {
+    kept = keepDuckDB();
+  });
+  afterAll(() => kept.end());
+
+  let browser: ReturnType<typeof fakeBrowser>;
+  let open: Set<EnvironmentInjector>;
+  /** The workers that tabs have started, the last one at the end. */
+  let workers: HeldWorker[];
+  /** Which queries the workers hold back, so that DuckDB never gets them. */
+  let hold: RegExp | undefined;
+  let visible: DocumentVisibilityState;
+
+  interface HeldWorker extends EventTarget {
+    readonly held: string[];
+  }
+
+  beforeEach(async () => {
+    await kept.reset();
+    browser = fakeBrowser();
+    open = new Set();
+    workers = [];
+    hold = undefined;
+    visible = 'hidden';
+    vi.stubGlobal(
+      'Worker',
+      class extends kept.Worker implements HeldWorker {
+        readonly held: string[] = [];
+
+        constructor(url: string) {
+          super(url);
+          workers.push(this);
+        }
+
+        postMessage(
+          request: { messageId: number; type: string; data: unknown },
+          transfer: ArrayBuffer[],
+        ): void {
+          const text = Array.isArray(request.data) ? request.data[1] : '';
+          if (hold?.test(String(text))) this.held.push(text);
+          else super.postMessage(request, transfer);
+        }
+      },
+    );
+    vi.spyOn(document, 'visibilityState', 'get').mockImplementation(
+      () => visible,
+    );
+  });
+
+  afterEach(() => {
+    for (const page of open) page.destroy();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  /** Opens the app in a tab. */
+  function openTab(options: DuckDBOptions = {}, fake = browser.openTab()) {
+    const errors: unknown[] = [];
+    const page = createEnvironmentInjector(
+      [
+        provideDuckDB({
+          bundles: selfHostedBundles(),
+          storage: {
+            open: async () => undefined,
+            tabs: new DatabaseTabs('app.db', fake),
+          },
+          init: ({ connection }) => connection.query(ORDERS),
+          ...options,
+        }),
+        {
+          provide: ErrorHandler,
+          useValue: { handleError: (error: unknown) => errors.push(error) },
+        },
+      ],
+      TestBed.inject(EnvironmentInjector),
+    );
+    open.add(page);
+    const duckdb = page.get(DuckDB);
+    const close = () => {
+      open.delete(page);
+      page.destroy();
+    };
+    return {
+      fake,
+      duckdb,
+      /** What went to Angular's `ErrorHandler`. */
+      errors,
+      query: (text: string, ...changes: string[]) =>
+        duckdb.query(toSqlQuery(text), { changes }),
+      items: async () =>
+        (await duckdb.query(sql`SELECT item FROM orders ORDER BY id`)).map(
+          ({ item }) => item,
+        ),
+      /** How often the tab was told that the table changed. */
+      changes: (table = 'orders') => duckdb.tableVersion(table),
+      close,
+      crash: () => {
+        fake.crash();
+        close();
+      },
+    };
+  }
+
+  type Tab = ReturnType<typeof openTab>;
+
+  /** Opens tabs that have all started, the first of which runs DuckDB. */
+  async function openTabs(count: number, options?: DuckDBOptions) {
+    const tabs: Tab[] = [];
+    for (let i = 0; i < count; i++) {
+      const tab = openTab(options);
+      await tab.duckdb.database();
+      tabs.push(tab);
+    }
+    expect(workers).toHaveLength(1);
+    return tabs;
+  }
+
+  /** Waits until the last worker holds back a query, and lets those that follow through. */
+  async function held() {
+    await until(() => expect(workers[workers.length - 1].held).toHaveLength(1));
+    hold = undefined;
+  }
+
+  const until = (check: () => void) => vi.waitFor(check, 20_000);
+
+  /** What a promise rejects with. */
+  const failure = (promise: Promise<unknown>) =>
+    promise.then(
+      () => {
+        throw new Error('It did not fail.');
+      },
+      (error: unknown) => error,
+    );
+
+  describe('that are open together', () => {
+    it('use one DuckDB, and see what the others write', async () => {
+      const [a, b, c] = await openTabs(3);
+      await a.query(`INSERT INTO orders VALUES (1, 'duck')`);
+      await b.query(`INSERT INTO orders VALUES (2, 'pond')`);
+      await c.query(`UPDATE orders SET item = 'swan' WHERE id = 1`);
+      for (const { items, duckdb } of [a, b, c]) {
+        await expect(items()).resolves.toEqual(['swan', 'pond']);
+        expect(duckdb.status()).toBe('ready');
+      }
+    });
+
+    it('load the tables once, also when all start at the same time', async () => {
+      const source = vi.fn(async () => csv('id,item', '1,duck'));
+      const init = vi.fn();
+      const tabs = Array.from({ length: 4 }, () =>
+        openTab({ tables: { orders: source }, init }),
+      );
+      await expect(
+        Promise.all(tabs.map(({ items }) => items())),
+      ).resolves.toEqual(tabs.map(() => ['duck']));
+      expect(source).toHaveBeenCalledTimes(1);
+      expect(workers).toHaveLength(1);
+      // For the settings of its own connection.
+      expect(init).toHaveBeenCalledTimes(4);
+    });
+
+    it('run init one after another', async () => {
+      const log: string[] = [];
+      const init = (tab: string) => async () => {
+        log.push(`${tab} starts`);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        log.push(`${tab} ends`);
+      };
+      await Promise.all(
+        ['a', 'b', 'c'].map((tab) =>
+          openTab({ init: init(tab) }).duckdb.database(),
+        ),
+      );
+      expect(log).toHaveLength(6);
+      for (let i = 0; i < 6; i += 2)
+        expect(log[i + 1]).toBe(log[i].replace('starts', 'ends'));
+    });
+
+    it('have settings, temporary tables and transactions of their own', async () => {
+      const [a, b] = await openTabs(2);
+      await a.query(`SET SESSION default_null_order = 'nulls_first'`);
+      await a.query('CREATE TEMP TABLE mine AS SELECT 1 AS id');
+      await a.query('BEGIN');
+      await a.query(`INSERT INTO orders VALUES (1, 'duck')`);
+
+      const setting = `SELECT value FROM duckdb_settings() WHERE name = 'default_null_order'`;
+      const [mine] = await a.query(setting);
+      const [theirs] = await b.query(setting);
+      expect(mine).not.toEqual(theirs);
+      await expect(failure(b.query('FROM mine'))).resolves.toMatchObject({
+        kind: 'Catalog',
+      });
+      await expect(b.items()).resolves.toEqual([]);
+      await a.query('COMMIT');
+      await expect(b.items()).resolves.toEqual(['duck']);
+    });
+
+    it('get errors, values and files as from a DuckDB of their own', async () => {
+      const [, guest] = await openTabs(2);
+      const { duckdb } = guest;
+      const error = await failure(guest.query('SELECT itm FROM orders'));
+      expect(error).toBeInstanceOf(SqlQueryError);
+      expect(error).toMatchObject({
+        position: 7,
+        candidates: expect.arrayContaining(['item']),
+      });
+
+      const [row] = await duckdb.query(
+        sql`SELECT ${'Żuraw'} AS name, ${7} AS n, ${true} AS yes, [1, 2] AS list, 12.34::DECIMAL(9, 2) AS price`,
+      );
+      expect(row).toEqual({
+        name: 'Żuraw',
+        n: 7,
+        yes: true,
+        list: [1, 2],
+        price: 12.34,
+      });
+      const rows = await guest.query('SELECT i FROM range(50000) t(i)');
+      expect(rows).toHaveLength(50_000);
+      expect(rows[49_999]).toEqual({ i: 49_999 });
+
+      const file = await duckdb.toFile(sql`SELECT 1 AS id`, 'orders.csv');
+      await expect(file.text()).resolves.toBe('id\n1\n');
+
+      const db = await duckdb.database();
+      const bytes = new TextEncoder().encode('id\n5\n');
+      await db.registerFileBuffer('own.csv', bytes);
+      await expect(guest.query(`FROM 'own.csv'`)).resolves.toEqual([{ id: 5 }]);
+      await db.dropFiles();
+      await expect(
+        failure(guest.query(`FROM 'own.csv'`)),
+      ).resolves.toBeInstanceOf(SqlQueryError);
+    });
+
+    it('can each run SQL of people on a connection apart', async () => {
+      const [host, guest] = await openTabs(2);
+      await guest.query('CREATE TABLE t AS SELECT i FROM range(5000) t(i)');
+      for (const { duckdb } of [host, guest]) {
+        const { query, close } = duckdb.separateConnection();
+        const result = await query(
+          toSqlQuery(`SELECT i, 'a'::ENUM('a', 'b') AS e FROM t ORDER BY i`),
+        );
+        expect(result.rows).toHaveLength(5000);
+        expect(result.rows[4999]).toEqual({ i: 4999, e: 'a' });
+        expect(result.columns.map(({ name }) => name)).toEqual(['i', 'e']);
+        close();
+      }
+    });
+
+    it('do not mind one that closes', async () => {
+      const [host, guest, other] = await openTabs(3);
+      await guest.query('BEGIN');
+      await guest.query(`INSERT INTO orders VALUES (1, 'lost')`);
+      guest.close();
+      await other.query(`INSERT INTO orders VALUES (2, 'duck')`);
+      await expect(host.items()).resolves.toEqual(['duck']);
+      expect(workers).toHaveLength(1);
+    });
+
+    it('do not mind one whose init fails', async () => {
+      const [host] = await openTabs(1);
+      const failing = openTab({
+        init: ({ connection }) => connection.query('SELECT nothing'),
+      });
+      await expect(failure(failing.items())).resolves.toMatchObject({
+        code: 'start-failed',
+      });
+      expect(failing.duckdb.status()).toBe('error');
+      await expect(host.items()).resolves.toEqual([]);
+      expect(host.duckdb.status()).toBe('ready');
+    });
+  });
+
+  describe('follow the changes of each other', () => {
+    it('after a query with changes', async () => {
+      const [a, b, c] = await openTabs(3);
+      await b.query(`INSERT INTO orders VALUES (1, 'duck')`, 'orders');
+      for (const tab of [a, b, c])
+        await until(() => expect(tab.changes()).toBe(1));
+      // DuckDB does not mind the case of a name.
+      await a.query(`DELETE FROM orders`, 'ORDERS', 'totals');
+      for (const tab of [a, b, c])
+        await until(() => {
+          expect(tab.changes()).toBe(2);
+          expect(tab.changes('totals')).toBe(1);
+        });
+    });
+
+    it('not after one that fails, or names no table', async () => {
+      const [a, b] = await openTabs(2);
+      await failure(a.query(`INSERT INTO nowhere VALUES (1)`, 'orders'));
+      await a.query(`INSERT INTO orders VALUES (1, 'duck')`);
+      await a.query('SELECT 1', 'last');
+      await until(() => expect(b.changes('last')).toBe(1));
+      expect([a.changes(), b.changes()]).toEqual([0, 0]);
+    });
+
+    it('after one that fails half way', async () => {
+      const [a, b] = await openTabs(2);
+      await failure(
+        a.query(`DELETE FROM orders; SELECT nothing FROM orders`, 'orders'),
+      );
+      await until(() => expect(b.changes()).toBe(1));
+      expect(a.changes()).toBe(1);
+    });
+
+    it('after a write whose tab closed before it said how it went', async () => {
+      const [host, guest, other] = await openTabs(3);
+      hold = /^INSERT/;
+      const writing = failure(
+        guest.query(`INSERT INTO orders VALUES (1, 'duck')`, 'orders'),
+      );
+      await held();
+      expect(other.changes()).toBe(0);
+      guest.close();
+      await expect(writing).resolves.toMatchObject({ code: 'destroyed' });
+      for (const tab of [host, other])
+        await until(() => expect(tab.changes()).toBe(1));
+    });
+
+    it('after refresh(), which gets a file once', async () => {
+      const files = [csv('id,item', '1,duck'), csv('id,item', '1,swan')];
+      const source = vi.fn(async () => files.shift() ?? csv('id,item'));
+      const [a, b] = await openTabs(2, { tables: { orders: source } });
+      await b.duckdb.refresh('orders');
+      for (const tab of [a, b]) {
+        await until(() => expect(tab.changes()).toBe(1));
+        await expect(tab.items()).resolves.toEqual(['swan']);
+      }
+      expect(source).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('refresh a table', () => {
+    it('one at a time', async () => {
+      let running = 0;
+      let most = 0;
+      let calls = 0;
+      const source = async () => {
+        most = Math.max(most, ++running);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        running--;
+        return csv('id,item', `1,${++calls}`);
+      };
+      const tabs = await openTabs(3, { tables: { orders: source } });
+      await Promise.all(tabs.map(({ duckdb }) => duckdb.refresh('orders')));
+      expect(calls).toBe(4);
+      expect(most).toBe(1);
+      for (const { items } of tabs) await expect(items()).resolves.toEqual([4]);
+    });
+
+    it('with what changed since any of them did', async () => {
+      const asked: string[] = [];
+      const files = [
+        csv('id,item,version', '1,swan,2'),
+        csv('id,item,version', '2,pond,3'),
+      ];
+      const [a, b] = await openTabs(2, {
+        tables: {
+          orders: {
+            source: async () => csv('id,item,version', '1,duck,1'),
+            incremental: {
+              key: 'id',
+              version: 'version',
+              changes: (since) => {
+                asked.push(since);
+                return async () => files.shift() ?? csv('id,item,version');
+              },
+            },
+          },
+        },
+      });
+      await a.duckdb.refresh('orders');
+      await b.duckdb.refresh('orders');
+      expect(asked).toEqual(['1', '2']);
+      await expect(a.items()).resolves.toEqual(['swan', 'pond']);
+      await until(() => expect(a.changes()).toBe(2));
+      await until(() => expect(b.changes()).toBe(2));
+    });
+
+    it('that is too old once, whichever of them does it', async () => {
+      vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2026, 11, 24) });
+      try {
+        let calls = 0;
+        const tables = {
+          orders: {
+            source: async () => csv('id,item', `1,${++calls}`),
+            maxAge: 60_000,
+          },
+        };
+        const [first] = await openTabs(1, { tables });
+        first.close();
+        vi.setSystemTime(Date.UTC(2026, 11, 25));
+
+        const tabs = Array.from({ length: 3 }, () => openTab({ tables }));
+        await Promise.all(tabs.map(({ duckdb }) => duckdb.database()));
+        // It has its turn after the others.
+        await tabs[0].duckdb.refresh('orders');
+        expect(calls).toBe(3);
+        for (const { items, errors } of tabs) {
+          await expect(items()).resolves.toEqual([3]);
+          expect(errors).toEqual([]);
+        }
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
+  describe('when the one that runs DuckDB goes', () => {
+    const goes: [string, (tab: Tab) => void][] = [
+      ['closes', (tab) => tab.close()],
+      ['crashes', (tab) => tab.crash()],
+    ];
+
+    it.each(goes)(
+      'and %s, the next one has all that was written',
+      async (_, go) => {
+        const [host, a, b] = await openTabs(3);
+        await a.query(`INSERT INTO orders VALUES (1, 'duck')`);
+        go(host);
+        await expect(b.items()).resolves.toEqual(['duck']);
+        await a.query(`INSERT INTO orders VALUES (2, 'pond')`);
+        await expect(b.items()).resolves.toEqual(['duck', 'pond']);
+        expect(workers).toHaveLength(2);
+        for (const { duckdb, errors } of [a, b]) {
+          expect(duckdb.status()).toBe('ready');
+          expect(duckdb.error()).toBeUndefined();
+          expect(errors).toEqual([]);
+        }
+      },
+    );
+
+    it.each(goes)('and %s, a query that reads runs again', async (_, go) => {
+      const [host, guest] = await openTabs(2);
+      await guest.query(`INSERT INTO orders VALUES (1, 'duck')`);
+      hold = /^(?:SELECT item|COPY)/;
+      const reading = guest.items();
+      const saving = guest.duckdb.toFile(sql`FROM orders`, 'orders.csv');
+      await held();
+      go(host);
+      await expect(reading).resolves.toEqual(['duck']);
+      await expect((await saving).text()).resolves.toBe('id,item\n1,duck\n');
+    });
+
+    it('reads only twice, as the query may be to blame', async () => {
+      const [first, second, third] = await openTabs(3);
+      hold = /^SELECT item/;
+      const reading = failure(third.items());
+      await held();
+      hold = /^SELECT item/;
+      // So that the second one starts DuckDB by itself, before the third.
+      visible = 'visible';
+      first.close();
+      await until(() => expect(workers).toHaveLength(2));
+      await held();
+      second.close();
+      await expect(reading).resolves.toMatchObject(CLOSED);
+      await expect(third.items()).resolves.toEqual([]);
+    });
+
+    it('a write that was under way says that it may be done', async () => {
+      const [host, writer, other] = await openTabs(3);
+      hold = /^INSERT/;
+      const writing = failure(
+        writer.query(`INSERT INTO orders VALUES (1, 'duck')`, 'orders'),
+      );
+      await held();
+      host.close();
+      await expect(writing).resolves.toMatchObject(CLOSED);
+      // So what shows the table looks again.
+      for (const tab of [writer, other])
+        await until(() => expect(tab.changes()).toBe(1));
+      await expect(writer.items()).resolves.toEqual([]);
+      expect(writer.duckdb.status()).toBe('ready');
+    });
+
+    it('a write that had not begun runs once', async () => {
+      const [host, guest] = await openTabs(2);
+      hold = /^SELECT item/;
+      const reading = guest.items();
+      const writing = guest.query(
+        `INSERT INTO orders VALUES (1, 'duck')`,
+        'orders',
+      );
+      await held();
+      host.close();
+      await writing;
+      await reading;
+      await expect(guest.items()).resolves.toEqual(['duck']);
+      expect(guest.changes()).toBe(1);
+    });
+
+    it('one that had not begun, and is cancelled, does not run', async () => {
+      const [host, guest] = await openTabs(2);
+      hold = /^SELECT item/;
+      const reading = guest.items();
+      const stop = new AbortController();
+      const writing = failure(
+        guest.duckdb.query(sql`INSERT INTO orders VALUES (1, 'duck')`, {
+          signal: stop.signal,
+        }),
+      );
+      await held();
+      stop.abort(new Error('changed my mind'));
+      host.close();
+      await expect(writing).resolves.toMatchObject({
+        message: 'changed my mind',
+      });
+      await expect(reading).resolves.toEqual([]);
+      await expect(guest.items()).resolves.toEqual([]);
+    });
+
+    it('a transaction of people does not go on without its start', async () => {
+      const [host, guest] = await openTabs(2);
+      const { query } = guest.duckdb.separateConnection();
+      const run = (text: string) => query(toSqlQuery(text));
+      await run('BEGIN');
+      await run(`INSERT INTO orders VALUES (1, 'duck')`);
+      host.close();
+      await expect(guest.items()).resolves.toEqual([]);
+      await expect(
+        failure(run(`INSERT INTO orders VALUES (2, 'pond')`)),
+      ).resolves.toMatchObject({
+        code: 'tab-closed',
+        message: expect.stringContaining('begin it again'),
+        cause: expect.objectContaining(CLOSED),
+      });
+      // It says so once.
+      await run(`INSERT INTO orders VALUES (3, 'swan')`);
+      await expect(guest.items()).resolves.toEqual(['swan']);
+    });
+
+    it('a refresh starts over in the next one', async () => {
+      let calls = 0;
+      let answer: ((file: DuckDBTableFile) => void) | undefined;
+      const source = () =>
+        ++calls === 2
+          ? new Promise<DuckDBTableFile>((resolve) => (answer = resolve))
+          : Promise.resolve(csv('id,item', `1,${calls}`));
+      const [host, guest] = await openTabs(2, { tables: { orders: source } });
+      const refreshing = guest.duckdb.refresh('orders');
+      await until(() => expect(calls).toBe(2));
+      host.close();
+      await refreshing;
+      answer?.(csv('id,item', '1,late'));
+      expect(calls).toBe(3);
+      await expect(guest.items()).resolves.toEqual([3]);
+      expect(guest.changes()).toBe(1);
+    });
+
+    it('one that was just starting starts again', async () => {
+      const [host] = await openTabs(1);
+      let runs = 0;
+      const { duckdb, items } = openTab({
+        init: ({ connection }) =>
+          ++runs === 1
+            ? new Promise(() => undefined)
+            : connection.query(ORDERS),
+      });
+      const reading = items();
+      await until(() => expect(runs).toBe(1));
+      expect(duckdb.status()).toBe('loading');
+      host.close();
+      await expect(reading).resolves.toEqual([]);
+      expect(runs).toBe(2);
+      expect(duckdb.status()).toBe('ready');
+    });
+
+    it('waits for a query to start it again in the background, and not in front', async () => {
+      const [host, guest] = await openTabs(2);
+      host.close();
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(workers).toHaveLength(1);
+      expect(guest.duckdb.status()).toBe('ready');
+      await guest.items();
+      expect(workers).toHaveLength(2);
+
+      const next = openTab();
+      await next.duckdb.database();
+      visible = 'visible';
+      guest.close();
+      await until(() => expect(workers).toHaveLength(3));
+      await until(() => expect(next.duckdb.status()).toBe('ready'));
+    });
+
+    it('has the others say so when it was the worker that failed', async () => {
+      const [host, guest] = await openTabs(2);
+      hold = /^SELECT item/;
+      const reading = failure(guest.items());
+      await held();
+      workers[0].dispatchEvent(
+        new ErrorEvent('error', { message: 'out of memory' }),
+      );
+      const failed = {
+        code: 'worker-failed',
+        message: '[ngx-duckkit] The DuckDB worker failed: out of memory',
+      };
+      await expect(reading).resolves.toMatchObject(failed);
+      for (const { duckdb } of [host, guest]) {
+        await until(() => expect(duckdb.status()).toBe('error'));
+        expect(duckdb.error()).toMatchObject(failed);
+      }
+      // The next query starts it again, for both.
+      await expect(guest.items()).resolves.toEqual([]);
+      await expect(host.items()).resolves.toEqual([]);
+      expect(workers).toHaveLength(2);
+    });
+  });
+
+  it('gives DuckDB to the others while a page is in the back/forward cache', async () => {
+    const [host, guest] = await openTabs(2);
+    host.fake.page.dispatchEvent(new Event('pagehide'));
+    await guest.query(`INSERT INTO orders VALUES (1, 'duck')`, 'orders');
+    expect(workers).toHaveLength(2);
+    expect(host.changes()).toBe(0);
+
+    host.fake.page.dispatchEvent(new Event('pageshow'));
+    // It has heard nothing meanwhile, so it looks at all tables again.
+    await until(() => expect(host.changes()).toBe(1));
+    await expect(host.items()).resolves.toEqual(['duck']);
+    expect(workers).toHaveLength(2);
+  });
+});

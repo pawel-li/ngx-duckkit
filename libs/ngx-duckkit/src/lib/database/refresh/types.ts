@@ -2,6 +2,7 @@ import { Injector } from '@angular/core';
 import { AbortSignals } from '../../core/tasks/types';
 import type { DuckDBSession } from '../duckdb/types';
 import { DuckDBTableOptions, DuckDBTables, TableTarget } from '../tables/types';
+import type { DatabaseTabs } from '../tabs/tabs';
 
 /** Options for {@link DuckDB.refresh}. */
 export interface RefreshOptions {
@@ -20,8 +21,13 @@ export interface RefreshHost {
   readonly destroyed: AbortSignal;
   /** Starts DuckDB, if it has not started yet. */
   readonly start: () => Promise<DuckDBSession>;
-  /** Has the resources that show a table run again. */
-  readonly changed: (table: string) => void;
+  /**
+   * Says that tables may change. What it gives says whether they have, and then has what shows
+   * them follow. Only its first call counts.
+   */
+  readonly begin: (tables: readonly string[]) => (changed: boolean) => void;
+  /** Those that share the database, of which one at a time refreshes a table. */
+  readonly tabs?: DatabaseTabs;
 }
 
 /** One call to `DuckDB.refresh()`. */

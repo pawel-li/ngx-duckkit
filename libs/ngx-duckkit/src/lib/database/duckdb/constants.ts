@@ -32,6 +32,9 @@ export const READ = new RegExp(
   'i',
 );
 
+/** What a query has somewhere that changes rows, as it may after `WITH`. */
+export const CHANGE = /\b(?:insert|update|delete|merge)\b/i;
+
 /** Text that may hold more than one statement. One with a semicolon in a string also matches. */
 export const SEVERAL = /;\s*\S/;
 

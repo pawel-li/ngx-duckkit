@@ -1,6 +1,6 @@
 import { runInInjectionContext } from '@angular/core';
 import { DUCKKIT_ERROR_CODE } from '../../core/errors/constants';
-import { DuckkitError } from '../../core/errors/errors';
+import { DuckkitError, isTabClosed } from '../../core/errors/errors';
 import { toSqlQuery } from '../../core/sql/sql';
 import { abortable, throwIfAborted } from '../../core/tasks/tasks';
 import { tableName } from '../catalog/catalog';
@@ -36,8 +36,11 @@ export class TableRefresher {
     this.#host = host;
   }
 
-  async refresh(name: string, { full }: RefreshOptions): Promise<void> {
-    const { tables, start, destroyed } = this.#host;
+  async refresh(
+    name: string,
+    { full, ifOld }: RefreshOptions & { readonly ifOld?: boolean },
+  ): Promise<void> {
+    const { tables, tabs, start, destroyed } = this.#host;
     if (!Object.hasOwn(tables, name)) {
       throw new DuckkitError(
         DUCKKIT_ERROR_CODE.UNKNOWN_TABLE,
@@ -45,24 +48,47 @@ export class TableRefresher {
       );
     }
     const call = ++this.#calls;
-    const session = await start();
-    const { db, connection, failure, schema } = session;
-    const signals = [failure, destroyed];
+    const options = optionsOf(tables[name]);
+    for (;;) {
+      const session = await start();
+      const { queue, loads, failure } = session;
+      const signals = [failure, destroyed];
+      const run = async () => {
+        // Another tab may have refreshed the table while this one waited.
+        if (tabs) await queue.run(() => loads.read(), signals);
+        if (ifOld && !loads.isOld(name, options)) return;
+        await this.#run({ name, call, options, session, signals }, full);
+      };
+      try {
+        await (tabs ? tabs.alone(`refresh:${name}`, run, signals) : run());
+        return;
+      } catch (cause) {
+        // The next tab that runs DuckDB can do it all the same.
+        if (isTabClosed(failure?.reason)) continue;
+        throwIfAborted(signals);
+        throw new DuckkitError(
+          DUCKKIT_ERROR_CODE.REFRESH_FAILED,
+          `[ngx-duckkit] The table "${name}" did not refresh: ${reasonOf(cause)}`,
+          { cause },
+        );
+      }
+    }
+  }
+
+  async #run(
+    call: Omit<Refresh, 'target' | 'stop'>,
+    full: boolean | undefined,
+  ): Promise<void> {
+    const { name, session } = call;
+    const { db, connection, schema } = session;
+    const query = (text: string) =>
+      connection.query(text).catch((cause: unknown) => {
+        throw new SqlQueryError(toSqlQuery(text), cause);
+      });
     const stop = new AbortController();
     const refresh: Refresh = {
-      name,
-      call,
-      options: optionsOf(tables[name]),
-      session,
-      target: {
-        db,
-        schema,
-        query: (text) =>
-          connection.query(text).catch((cause: unknown) => {
-            throw new SqlQueryError(toSqlQuery(text), cause);
-          }),
-      },
-      signals,
+      ...call,
+      target: { db, schema, query },
       stop: stop.signal,
     };
     try {
@@ -72,13 +98,6 @@ export class TableRefresher {
       await loading.finally(() => {
         if (this.#loading.get(name) === loading) this.#loading.delete(name);
       });
-    } catch (cause) {
-      throwIfAborted(signals);
-      throw new DuckkitError(
-        DUCKKIT_ERROR_CODE.REFRESH_FAILED,
-        `[ngx-duckkit] The table "${name}" did not refresh: ${reasonOf(cause)}`,
-        { cause },
-      );
     } finally {
       stop.abort();
     }
@@ -86,33 +105,36 @@ export class TableRefresher {
 
   /** Loads the whole table. */
   async #load(refresh: Refresh): Promise<void> {
-    const { name, options, session, target, signals } = refresh;
+    const { name, call, options, session, target, signals } = refresh;
     const loadedAt = Date.now();
     const file = await this.#getFile(refresh, options.source);
     await session.queue.run(async () => {
       if (this.#isLate(refresh)) return;
-      await session.loads.replace(name, options, loadedAt, async () => {
-        let since: string | undefined;
-        if (isEmptyArray(file))
-          // It does not say what the columns are, so the table keeps its own.
-          await target.query(`DELETE FROM ${tableName(name, target.schema)}`);
-        else
-          since = await createTable(
-            name,
-            file,
-            target,
-            signals,
-            options.incremental,
-          );
-        this.#finish(refresh, true);
-        return since;
-      });
+      await this.#write(refresh, (end) =>
+        session.loads.replace(name, options, loadedAt, async () => {
+          let since: string | undefined;
+          if (isEmptyArray(file))
+            // It does not say what the columns are, so the table keeps its own.
+            await target.query(`DELETE FROM ${tableName(name, target.schema)}`);
+          else
+            since = await createTable(
+              name,
+              file,
+              target,
+              signals,
+              options.incremental,
+            );
+          this.#done.set(name, call);
+          end(true);
+          return since;
+        }),
+      );
     }, signals);
   }
 
   /** Merges the rows that changed into the table. Gives `false` when it has to be loaded as a whole. */
   async #merge(refresh: Refresh): Promise<boolean> {
-    const { name, options, session, target, signals } = refresh;
+    const { name, call, options, session, target, signals } = refresh;
     const { incremental } = options;
     if (!incremental) return false;
     // A load of the whole table that is under way says anew what is missing.
@@ -125,19 +147,37 @@ export class TableRefresher {
     const file = await this.#getChanges(refresh, incremental, since);
     return session.queue.run(async () => {
       if (this.#isLate(refresh)) return true;
-      const merged =
-        file.data.byteLength === 0 || isEmptyArray(file)
-          ? { changed: false, since }
-          : await mergeChanges(name, file, incremental, target, signals);
-      if (!merged) return false;
-      this.#finish(refresh, merged.changed);
-      await session.loads.set(name, options, {
-        loadedAt,
-        // Changes without a version leave it where it was.
-        since: merged.since ?? since,
+      return this.#write(refresh, async (end) => {
+        const merged =
+          file.data.byteLength === 0 || isEmptyArray(file)
+            ? { changed: false, since }
+            : await mergeChanges(name, file, incremental, target, signals);
+        if (!merged) return false;
+        this.#done.set(name, call);
+        end(merged.changed);
+        await session.loads.set(name, options, {
+          loadedAt,
+          // Changes without a version leave it where it was.
+          since: merged.since ?? since,
+        });
+        return true;
       });
-      return true;
     }, signals);
+  }
+
+  /** Runs what may change the table. That says with `end` whether it has, as soon as it knows. */
+  async #write<T>(
+    { name, session, signals }: Refresh,
+    write: (end: (changed: boolean) => void) => Promise<T>,
+  ): Promise<T> {
+    const end = this.#host.begin([name]);
+    try {
+      // DuckDB-WASM leaves it open when the worker fails.
+      return await abortable(write(end), signals);
+    } finally {
+      // DuckDB may have done it, and ended before it said so.
+      end(session.failure?.aborted === true);
+    }
   }
 
   #getChanges(
@@ -165,10 +205,5 @@ export class TableRefresher {
   /** Whether one that was called later was faster, so that the table has newer rows. */
   #isLate({ name, call }: Refresh): boolean {
     return (this.#done.get(name) ?? 0) > call;
-  }
-
-  #finish({ name, call }: Refresh, changed: boolean): void {
-    this.#done.set(name, call);
-    if (changed) this.#host.changed(name);
   }
 }

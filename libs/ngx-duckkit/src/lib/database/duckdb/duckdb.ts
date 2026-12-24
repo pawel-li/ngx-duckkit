@@ -19,6 +19,7 @@ import { DUCKKIT_ERROR_CODE } from '../../core/errors/constants';
 import {
   DuckkitError,
   isDuckkitError,
+  isTabClosed,
   messageOf,
 } from '../../core/errors/errors';
 import { SqlResultError } from '../../core/rows/errors';
@@ -31,8 +32,11 @@ import { AbortSignals } from '../../core/tasks/types';
 import { TableRefresher } from '../refresh/refresh';
 import { RefreshOptions } from '../refresh/types';
 import { startTables } from '../tables/tables';
+import { StartedTables } from '../tables/types';
+import type { SharedChanges } from '../tabs/shared-changes';
 import {
   BEGIN,
+  CHANGE,
   DUCKDB_OPTIONS,
   ENUM,
   MAY_HAVE_BEGUN,
@@ -85,7 +89,8 @@ export function provideDuckDB(
  *
  * DuckDB starts lazily, on the first query. All queries share one connection and run one at a
  * time. When the worker fails, the queries waiting for it reject and the next one starts DuckDB
- * again, `tables` and `init` included.
+ * again, `tables` and `init` included. So it does when the tabs of the app share the database, and
+ * the one that ran it closes; there, only a write that was under way rejects.
  */
 @Injectable({
   providedIn: 'root',
@@ -95,6 +100,10 @@ export function provideDuckDB(
 export class DuckDB {
   readonly #options: DuckDBOptions =
     inject(DUCKDB_OPTIONS, { optional: true }) ?? {};
+  /** Those that share the database, if they do. */
+  readonly #tabs = this.#options.instantiate
+    ? undefined
+    : this.#options.storage?.tabs;
   readonly #injector = inject(Injector);
   readonly #status = signal<DuckDBStatus>('idle');
   readonly #error = signal<DuckkitError | undefined>(undefined);
@@ -103,12 +112,15 @@ export class DuckDB {
   #started: Promise<DuckDBSession> | undefined;
   /** How often each table changed, by its name in lower case, as DuckDB compares names. */
   readonly #versions = new Map<string, WritableSignal<number>>();
+  /** Tells the other tabs of changes, and hears of theirs, from the first start on. */
+  #changes: SharedChanges | undefined;
   readonly #refresher = new TableRefresher({
     tables: this.#options.tables ?? {},
     injector: this.#injector,
     destroyed: this.#destroyed.signal,
     start: () => this.#start(),
-    changed: (table) => this.#changed([table]),
+    begin: (tables) => this.#begin(tables),
+    tabs: this.#tabs,
   });
 
   /** `idle` until the first query, `loading` while DuckDB downloads, `tables` load and `init` runs, then `ready` or `error`. A worker that fails later gives `error` too. */
@@ -128,6 +140,7 @@ export class DuckDB {
           '[ngx-duckkit] DuckDB was used after its injector was destroyed.',
         ),
       );
+      this.#changes?.close();
       // A start still under way sees the signal, and cleans up after itself.
       this.#started
         ?.then(({ db, connection }) => this.#release(db, connection))
@@ -146,8 +159,9 @@ export class DuckDB {
    *
    * Rejects with a {@link SqlQueryError} when DuckDB rejects the query, a `SqlResultError`
    * when its result cannot be turned into rows, a `DuckDBStartError` when DuckDB did not
-   * start, a `DuckkitError` when the worker fails (`worker-failed`) or the injector is destroyed
-   * (`destroyed`), and with the signal's reason once it aborts. The first two name the query.
+   * start, a `DuckkitError` when the worker fails (`worker-failed`), the injector is destroyed
+   * (`destroyed`) or the tab that ran a shared database closed during a write (`tab-closed`), and
+   * with the signal's reason once it aborts. The first two name the query.
    *
    * A query aborted before its turn never runs; one that DuckDB is running finishes in the
    * worker, and its result is dropped.
@@ -167,26 +181,28 @@ export class DuckDB {
     const query = toSqlQuery(input);
     signal?.throwIfAborted();
 
-    const { connection, queue, failure } = await abortable(this.#start(), [
-      signal,
-    ]);
-    const signals = [signal, failure, this.#destroyed.signal];
-    // In the queue, as a write goes on, and changes the tables, also when `signal` aborts.
-    const table = await queue.run(
-      () =>
-        run(connection, query, signals).then(
-          (result) => {
-            this.#changed(changes);
-            return result;
-          },
-          (cause: unknown) => {
-            // DuckDB keeps what the statements before the one that failed wrote.
-            if (SEVERAL.test(query.text)) this.#changed(changes);
-            throw new SqlQueryError(query, cause);
-          },
-        ),
-      signals,
-    );
+    const table = await this.#use(query, signal, (session, begun) => {
+      const { connection, queue, failure } = session;
+      const signals = [signal, failure, this.#destroyed.signal];
+      return queue.run(async () => {
+        begun();
+        // In the queue, as a write goes on, and changes the tables, also when `signal` aborts.
+        const end = this.#begin(changes);
+        try {
+          // DuckDB-WASM leaves it open when the worker fails.
+          const result = await abortable(run(connection, query, signals), [
+            failure,
+          ]);
+          end(true);
+          return result;
+        } catch (cause) {
+          // DuckDB keeps what the statements before the one that failed wrote, and may have done
+          // this one before it ended.
+          end(SEVERAL.test(query.text) || failure?.aborted === true);
+          throw new SqlQueryError(query, cause);
+        }
+      }, signals);
+    });
     return this.#toRows<T>([table], query);
   }
 
@@ -212,19 +228,40 @@ export class DuckDB {
     writableFormat(name);
     signal?.throwIfAborted();
 
-    const { db, connection, queue, failure } = await abortable(this.#start(), [
-      signal,
-    ]);
-    const signals = [signal, failure, this.#destroyed.signal];
-    return queue.run(
-      () =>
-        writeFile(db, query, name, (copy) =>
+    return this.#use(query, signal, (session, begun) => {
+      const { db, connection, queue, failure } = session;
+      const signals = [signal, failure, this.#destroyed.signal];
+      return queue.run(() => {
+        begun();
+        return writeFile(db, query, name, (copy) =>
           run(connection, copy, signals).catch((cause: unknown) => {
             throw new SqlQueryError(query, cause, COPY_PREFIX);
           }),
-        ),
-      signals,
-    );
+        );
+      }, signals);
+    });
+  }
+
+  /**
+   * Runs `task` on the started database. When another tab ran that, and closes, `task` runs again
+   * on the next one: if it had not `begun`, or if the query only reads, and then once.
+   */
+  async #use<T>(
+    { text }: SqlQuery,
+    signal: AbortSignal | undefined,
+    task: (session: DuckDBSession, begun: () => void) => Promise<T>,
+  ): Promise<T> {
+    for (let runs = 0; ; ) {
+      const before = runs;
+      const session = await abortable(this.#start(), [signal]);
+      try {
+        return await task(session, () => void runs++);
+      } catch (error) {
+        const reason = session.failure?.reason;
+        if (error !== reason || !isTabClosed(reason)) throw error;
+        if (runs > before && (runs > 1 || !onlyReads(text))) throw error;
+      }
+    }
   }
 
   /**
@@ -235,7 +272,7 @@ export class DuckDB {
    * Queries run on the old rows while the file downloads, and wait only while DuckDB changes the
    * table. The browser asks the server for the file, also when its cache has a copy. When two
    * refreshes of a table overlap, the one called last wins. Tables that `init` made from it are not
-   * updated.
+   * updated. When tabs share the database, one at a time refreshes a table, and all follow.
    *
    * Rejects with a `DuckkitError`: `unknown-table` for a name that is not in `tables`, or
    * `refresh-failed`, and then the table keeps its rows. Otherwise it rejects as `query()` does
@@ -254,7 +291,7 @@ export class DuckDB {
         );
         await abortable(online, signals);
       }
-      await this.refresh(table);
+      await this.#refresher.refresh(table, { ifOld: true });
     } catch (error) {
       // Nobody waits for it. That the worker failed is in `error()`.
       if (
@@ -275,7 +312,22 @@ export class DuckDB {
     return this.#version(table)();
   }
 
-  #changed(tables: readonly string[]): void {
+  /**
+   * Says that a query is about to change tables. What it gives says whether it has, and then has
+   * the resources that show them follow, in all tabs. Only its first call counts.
+   */
+  #begin(tables: readonly string[]): (changed: boolean) => void {
+    let told = tables.length === 0;
+    const tell = told ? undefined : this.#changes?.begin(tables);
+    return (changed) => {
+      if (told) return;
+      told = true;
+      if (changed) this.#changed(tables);
+      tell?.(changed);
+    };
+  }
+
+  #changed(tables: Iterable<string>): void {
     for (const table of tables)
       this.#version(table).update((version) => version + 1);
   }
@@ -299,11 +351,42 @@ export class DuckDB {
     const destroyed = this.#destroyed.signal;
     let current:
       | {
-          session: DuckDBSession;
-          opened: Promise<AsyncDuckDBConnection>;
-          queue: TaskQueue;
+          readonly session: DuckDBSession;
+          readonly opened: Promise<AsyncDuckDBConnection>;
+          readonly queue: TaskQueue;
+          /** Once it is open. */
+          connection?: AsyncDuckDBConnection;
         }
       | undefined;
+
+    /** Gives the connection on a session: a new one after the last ended, or did not open. */
+    const connect = (session: DuckDBSession) => {
+      const last = current;
+      if (last?.session === session) return last;
+      const opened = connectLike(session);
+      const next: NonNullable<typeof current> = {
+        session,
+        opened,
+        queue: new TaskQueue(),
+      };
+      current = next;
+      opened.then(
+        (connection) => (next.connection = connection),
+        () => {
+          if (current === next) current = undefined;
+        },
+      );
+      if (last?.connection && MAY_HAVE_BEGUN.has(last.connection)) {
+        // What comes next would be saved at once, instead of with the COMMIT.
+        const reason: DuckkitError = last.session.failure?.reason;
+        throw new DuckkitError(
+          reason.code,
+          '[ngx-duckkit] DuckDB has started again since the last statement. A transaction that was open is gone, with all that it changed: begin it again.',
+          { cause: reason },
+        );
+      }
+      return next;
+    };
 
     const close = () => {
       const closing = current;
@@ -320,24 +403,23 @@ export class DuckDB {
       query: async (input, { signal } = {}) => {
         const query = toSqlQuery(input);
         signal?.throwIfAborted();
-        const session = await abortable(this.#start(), [signal]);
-        // A new one after the worker failed, or when the last one did not open.
-        if (current?.session !== session) {
-          const opened = connectLike(session);
-          current = { session, opened, queue: new TaskQueue() };
-          opened.catch(() => {
-            if (current?.opened === opened) current = undefined;
-          });
-        }
-        const signals = [signal, session.failure, destroyed];
-        const { opened, queue } = current;
-        // One at a time: the next waits until DuckDB has stopped one that is aborted.
-        const batches = await queue.run(async () => {
-          const connection = await opened;
-          return runApart(connection, query, signal).catch((cause: unknown) => {
-            throw new SqlQueryError(query, cause);
-          });
-        }, signals);
+        const batches = await this.#use(
+          query,
+          signal,
+          async (session, begun) => {
+            const { opened, queue } = connect(session);
+            // One at a time: the next waits until DuckDB has stopped one that is aborted.
+            return queue.run(async () => {
+              const connection = await opened;
+              begun();
+              return runApart(connection, query, signal).catch(
+                (cause: unknown) => {
+                  throw new SqlQueryError(query, cause);
+                },
+              );
+            }, [signal, session.failure, destroyed]);
+          },
+        );
         return {
           rows: this.#toRows(batches, query),
           // Each batch has the same ones.
@@ -402,7 +484,21 @@ export class DuckDB {
   async #boot(): Promise<DuckDBSession> {
     this.#status.set('loading');
     this.#error.set(undefined);
+    const destroyed = this.#destroyed.signal;
+    for (;;) {
+      try {
+        return await this.#open();
+      } catch (cause) {
+        // The tab that ran it closed meanwhile, which says nothing about the next one.
+        if (isTabClosed(cause) && !destroyed.aborted) continue;
+        const error = toStartError(cause);
+        if (!destroyed.aborted) this.#fail(error);
+        throw error;
+      }
+    }
+  }
 
+  async #open(): Promise<DuckDBSession> {
     const destroyed = this.#destroyed.signal;
     let db: AsyncDuckDB | undefined;
     let connecting: Promise<AsyncDuckDBConnection> | undefined;
@@ -412,22 +508,18 @@ export class DuckDB {
       const failure = WORKER_FAILURES.get(db);
       const signals = [failure, destroyed];
       throwIfAborted(signals);
+      // Before anything is read that another tab may change.
+      this.#changes ??= this.#tabs?.changes((tables) =>
+        this.#changed(tables ?? this.#versions.keys()),
+      );
 
       connecting = db.connect();
       const connection = await abortable(connecting, signals);
       const context: DuckDBInitContext = { db, connection };
-      const { tables = {}, init, storage, instantiate } = this.#options;
-      const started = await startTables(
-        tables,
-        context,
-        this.#injector,
-        signals,
-        storage !== undefined && !instantiate,
-      );
-      if (init) {
-        const done = runInInjectionContext(this.#injector, () => init(context));
-        await abortable(Promise.resolve(done), signals);
-      }
+      const prepare = () => this.#prepare(context, signals);
+      const started = await (this.#tabs
+        ? this.#tabs.alone('start', prepare, signals)
+        : prepare());
       // For SqlQueryError's position and suggestions. Set after init, whose errors stay text.
       // A DuckDB without the setting keeps reporting text, which SqlQueryError also reads.
       await abortable(
@@ -439,17 +531,39 @@ export class DuckDB {
       // Before any query listens, so that a query started as another rejects gets a new worker.
       failure?.addEventListener('abort', () => {
         this.#started = undefined;
-        this.#fail(failure.reason);
+        if (!isTabClosed(failure.reason)) return this.#fail(failure.reason);
+        // Nothing is wrong. The tab that people look at runs DuckDB next, rather than one in the
+        // background, which the browser may slow down.
+        if (document.visibilityState === 'visible')
+          this.#start().catch(() => undefined);
       });
       this.#status.set('ready');
       for (const table of started.old) void this.#refreshOld(table, signals);
       return { ...context, ...started, queue: new TaskQueue(), failure };
-    } catch (cause) {
-      const error = toStartError(cause);
-      if (!destroyed.aborted) this.#fail(error);
+    } catch (error) {
       if (db) await this.#release(db, connecting);
       throw error;
     }
+  }
+
+  /** Creates `tables` and runs `init`. */
+  async #prepare(
+    context: DuckDBInitContext,
+    signals: AbortSignals,
+  ): Promise<StartedTables> {
+    const { tables = {}, init, storage, instantiate } = this.#options;
+    const started = await startTables(
+      tables,
+      context,
+      this.#injector,
+      signals,
+      storage !== undefined && !instantiate,
+    );
+    if (init) {
+      const done = runInInjectionContext(this.#injector, () => init(context));
+      await abortable(Promise.resolve(done), signals);
+    }
+    return started;
   }
 
   #fail(error: DuckkitError): void {
@@ -499,6 +613,11 @@ async function run(
     // A statement that does not close must not hide the result, or the query's own error.
     await statement.close().catch(() => undefined);
   }
+}
+
+/** Whether it does no harm to run a query twice. */
+function onlyReads(text: string): boolean {
+  return READ.test(text) && !SEVERAL.test(text) && !CHANGE.test(text);
 }
 
 async function inTransaction(

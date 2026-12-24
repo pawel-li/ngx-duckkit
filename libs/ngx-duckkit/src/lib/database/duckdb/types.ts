@@ -28,13 +28,15 @@ export interface DuckDBOptions extends InstantiateDuckDBOptions {
    * them. If one fails, they fail with an error that names it, and the next query tries again.
    *
    * A table that already exists, as a database from `instantiate` may have, is replaced. With
-   * `storage` it is kept, and not downloaded again.
+   * `storage` it is kept, and not downloaded again. Give an object with the `source` to add a
+   * `maxAge`, after which it is, or what `refresh()` needs to get only the rows that changed.
    *
    * @example
    * ```ts
    * tables: {
    *   orders: 'https://example.com/orders.parquet',
    *   regions: fromHttp('/api/regions', { format: 'json' }),
+   *   stock: { source: '/api/stock.csv', maxAge: 60 * 60 * 1000 },
    * }
    * ```
    */
@@ -69,8 +71,10 @@ export interface QueryOptions {
   readonly signal?: AbortSignal;
   /**
    * The tables that the query writes to, such as `['orders']`. Each `sqlResource()` that names one
-   * of them with `table()` runs its query again once DuckDB has run this one. A query that fails
-   * changes nothing, so they stay as they are.
+   * of them with `table()` runs its query again once DuckDB has run this one, and in the other
+   * tabs too when they share the database. A query that fails changes nothing, so they stay as
+   * they are, unless it had several statements: DuckDB keeps what those before the one that failed
+   * wrote.
    */
   readonly changes?: readonly string[];
 }

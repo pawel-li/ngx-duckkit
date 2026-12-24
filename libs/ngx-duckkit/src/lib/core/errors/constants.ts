@@ -23,6 +23,8 @@ export const DUCKKIT_ERROR_CODE = {
   STORAGE_IN_USE: 'storage-in-use',
   /** `DuckkitError`: the worker DuckDB runs in failed after it had started. The next query starts a new one. */
   WORKER_FAILED: 'worker-failed',
+  /** `DuckkitError`: the tab that ran a shared `opfs()` database closed before it answered, so a write may be done or not. The next query works again. */
+  TAB_CLOSED: 'tab-closed',
   /** `DuckkitError`: `DuckDB.refresh()` got a name that is not in `tables`. */
   UNKNOWN_TABLE: 'unknown-table',
   /** `DuckkitError`: `DuckDB.refresh()` could not load the table again, which stays as it was; `cause` is the original error. */

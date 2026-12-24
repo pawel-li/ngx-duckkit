@@ -45,6 +45,15 @@ async function start(options: InstantiateDuckDBOptions): Promise<AsyncDuckDB> {
       DUCKKIT_ERROR_CODE.BAD_BUNDLE,
       '[ngx-duckkit] The selected DuckDB bundle has no worker script.',
     );
+  const logger = options.logger ?? new duckdb.VoidLogger();
+
+  const tab = await options.storage?.tabs?.join(duckdb.PACKAGE_VERSION);
+  if (tab?.worker) {
+    // Another tab runs DuckDB, and has the database open.
+    const db = new duckdb.AsyncDuckDB(logger, tab.worker);
+    WORKER_FAILURES.set(db, tab.left);
+    return db;
+  }
 
   // Every URL is made absolute, as the worker resolves relative ones against its own URL.
   const absolute = (url: string) => new URL(url, document.baseURI).href;
@@ -65,11 +74,9 @@ async function start(options: InstantiateDuckDBOptions): Promise<AsyncDuckDB> {
   let db: AsyncDuckDB | undefined;
   try {
     const worker = new Worker(blobUrl ?? script);
-    const failure = failureOf(worker);
-    db = new duckdb.AsyncDuckDB(
-      options.logger ?? new duckdb.VoidLogger(),
-      worker,
-    );
+    tab?.attach(worker);
+    const failure = failureOf(worker, tab?.left);
+    db = new duckdb.AsyncDuckDB(logger, worker);
     await abortable(
       db.instantiate(
         absolute(bundle.mainModule),
@@ -88,9 +95,11 @@ async function start(options: InstantiateDuckDBOptions): Promise<AsyncDuckDB> {
       await abortable(useExtensions(db, folder), [failure]);
     }
     WORKER_FAILURES.set(db, failure);
+    tab?.open();
     return db;
   } catch (error) {
     await db?.terminate();
+    tab?.leave();
     throw error;
   } finally {
     if (blobUrl) URL.revokeObjectURL(blobUrl);
@@ -104,9 +113,13 @@ function useExtensions(db: AsyncDuckDB, folder: string): Promise<void> {
   return runStatements(db, `SET GLOBAL custom_extension_repository = ${url}`);
 }
 
-/** A signal that aborts when `worker` cannot load its script, or fails later. */
-function failureOf(worker: Worker): AbortSignal {
+/**
+ * A signal that aborts when `worker` cannot load its script, or fails later. Also when `left`
+ * does, as a tab that shares the database then ends its worker.
+ */
+function failureOf(worker: Worker, left?: AbortSignal): AbortSignal {
   const failure = new AbortController();
+  left?.addEventListener('abort', () => failure.abort(left.reason));
   worker.addEventListener('error', (event) => {
     // A script that does not load, as for a 404 or a Content Security Policy, gives no message.
     const reason = event.message || 'its script did not load';

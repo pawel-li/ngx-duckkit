@@ -10,15 +10,36 @@ import { LoadsTable, TableLoad } from './types';
  * that go by it. In a table of the database too, when that is kept for the next visit.
  */
 export class TableLoads {
-  readonly #loads: Map<string, TableLoad>;
+  readonly #tables: ReadonlyMap<string, DuckDBTableOptions>;
   readonly #table: LoadsTable | undefined;
+  readonly #loads = new Map<string, TableLoad>();
 
   constructor(
-    loads: Iterable<readonly [name: string, TableLoad]> = [],
+    tables: ReadonlyMap<string, DuckDBTableOptions> = new Map(),
     table?: LoadsTable,
   ) {
-    this.#loads = new Map(loads);
+    this.#tables = tables;
     this.#table = table;
+  }
+
+  /** Reads what the database has of them: from earlier visits, and from other tabs. */
+  async read(): Promise<void> {
+    if (!this.#table) return;
+    const rows = tableToRows(
+      await this.#table.query(`FROM ${this.#table.name}`),
+    ) as {
+      name: string;
+      loaded_at: number;
+      since: string | null;
+      version: string | null;
+    }[];
+    this.#loads.clear();
+    for (const { name, loaded_at, since, version } of rows) {
+      // The version of another column says nothing about this one.
+      const same = version === this.#tables.get(name)?.incremental?.version;
+      const load = { loadedAt: loaded_at, since: (same && since) || undefined };
+      this.#loads.set(name, load);
+    }
   }
 
   /** The version after which changes to a table are missing, if that is known. */
@@ -84,19 +105,9 @@ export async function readLoads(
   await query(
     `CREATE TABLE IF NOT EXISTS ${name} (name VARCHAR PRIMARY KEY, loaded_at DOUBLE, since VARCHAR, version VARCHAR)`,
   );
-  const rows = tableToRows(await query(`FROM ${name}`)) as {
-    name: string;
-    loaded_at: number;
-    since: string | null;
-    version: string | null;
-  }[];
-  const loads = rows.map(({ name, loaded_at, since, version }) => {
-    // The version of another column says nothing about this one.
-    const same = version === tables.get(name)?.incremental?.version;
-    const load = { loadedAt: loaded_at, since: (same && since) || undefined };
-    return [name, load] as const;
-  });
-  return new TableLoads(loads, { name, query });
+  const loads = new TableLoads(tables, { name, query });
+  await loads.read();
+  return loads;
 }
 
 function isNoted({ maxAge, incremental }: DuckDBTableOptions): boolean {

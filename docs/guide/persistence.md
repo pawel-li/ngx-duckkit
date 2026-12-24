@@ -76,9 +76,48 @@ Once the promise of `DuckDB.query()` resolves, the write is in the file. A page 
 
 Each write goes to the file by itself, so many small ones are slower than in memory. Put them in one `INSERT`, or in one transaction on [a connection of your own](/guide/good-to-know#connection-is-shared).
 
-## One tab at a time
+## Several tabs {#tabs}
 
-A second tab with the same file does not start: its queries fail with the code `storage-in-use`. The next query tries again, so offer a button for when the other tab is closed:
+Only one tab at a time can have the file open. With `shared`, all tabs of the app use the database together:
+
+```ts
+provideDuckDB({
+  storage: opfs('app.db', { shared: true }),
+});
+```
+
+One tab runs DuckDB, and the queries of the others go to it. When that tab closes, the next one that needs DuckDB opens the file, with everything that was written. You need not do anything for it.
+
+- What `refresh()` and queries with [`changes`](/guide/queries#changes) change shows in every tab, in each resource that names the table with [`table()`](/guide/queries#table).
+- `tables` load once, however many tabs open, and one tab at a time refreshes a table.
+- `init` runs in each tab, one after another. Write it for a database that others use already: a `CREATE OR REPLACE TABLE` would replace the table for all of them.
+- Settings, temporary tables and transactions are those of one tab.
+
+### When the tab that runs DuckDB closes {#tab-closed}
+
+Queries that only read run again on the next DuckDB, so they only take longer. A write that was under way fails with the code `tab-closed`: it may be done or not. Look before you repeat it, or write it so that twice does no harm, as here with a primary key:
+
+```ts
+const note = { id: crypto.randomUUID(), text };
+const save = () => duckdb.query(sql`INSERT OR REPLACE INTO notes VALUES (${note.id}, ${note.text})`, { changes: ['notes'] });
+
+await save().catch((error) => {
+  if (isDuckkitError(error) && error.code === 'tab-closed') return save();
+  throw error;
+});
+```
+
+What `DuckDB.database()` and `DuckDB.connection()` gave ends with that tab too. Ask for it each time, rather than keep it.
+
+### When a tab cannot get in {#storage-in-use}
+
+Queries fail with the code `storage-in-use`:
+
+- without `shared`, in every tab but the first,
+- with it, while another tab has a different version of DuckDB-WASM, or a release of your app without `shared`,
+- with it, after about 12 seconds, when the tab that runs DuckDB does not answer. A phone may stop one that is in the background.
+
+The next query tries again, so offer a button for it:
 
 ```ts
 const error = duckdb.error();

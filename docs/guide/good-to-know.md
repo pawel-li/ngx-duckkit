@@ -16,7 +16,7 @@ In the SQL editor, a newer run or [`cancel()`](/components/sql-editor#cancel) do
 
 ## If the worker fails
 
-When the worker fails with an uncaught error, the queries waiting for it reject with `worker-failed`, `DuckDB.status()` becomes `'error'`, and the next query starts a new worker, loads `tables` and runs `init` again. Tables made after that, uploaded files included, are gone, unless [`opfs()`](/guide/persistence) keeps them.
+When the worker fails with an uncaught error, the queries waiting for it reject with `worker-failed`, `DuckDB.status()` becomes `'error'`, and the next query starts a new worker, loads `tables` and runs `init` again. Tables made after that, uploaded files included, are gone, unless [`opfs()`](/guide/persistence) keeps them. When [tabs share the database](/guide/persistence#tabs), it fails in all of them.
 
 ## connection() is shared
 

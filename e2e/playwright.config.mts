@@ -45,7 +45,7 @@ export default defineConfig({
     ...BROWSERS.map(({ name, use }) => ({
       name,
       use,
-      testIgnore: 'opfs.spec.ts',
+      testIgnore: ['opfs.spec.ts', 'tabs.spec.ts'],
     })),
     // What an app with opfs() runs: also the library and the components on DuckDB 2.
     ...BROWSERS.map(({ name, use }) => ({
@@ -53,6 +53,7 @@ export default defineConfig({
       use: { ...use, baseURL: 'http://127.0.0.1:4403' },
       testMatch: [
         'opfs.spec.ts',
+        'tabs.spec.ts',
         'core.spec.ts',
         'fresh.spec.ts',
         'refresh.spec.ts',

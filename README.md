@@ -84,7 +84,7 @@ Each component package has the same shape:
 | `src/lib` | The headless part, published as the package itself: directives, functions, no styles         |
 | `ui/src`  | The Tailwind component, published as `/ui`, and as source for `ng generate ngx-duckkit:copy` |
 
-`ui/src` may import the headless part only by the package's name, so that a copy works in any app. Lint checks that too. The theme and the `copy` schematic are in `libs/ngx-duckkit`.
+`ui/src` may import the headless part only by the package's name, so that a copy works in any app. Lint checks that too. The theme is in `libs/ngx-duckkit`, and so are the schematics: `ng add`, `extensions` and `copy`.
 
 ### Layout of libs/ngx-duckkit
 
@@ -101,8 +101,16 @@ src/
       duckdb/            the DuckDB service and provideDuckDB()
       instantiate/       starts DuckDB-WASM in a Web Worker
       opfs/              opfs(), which keeps the database after a reload
+      tabs/              has the tabs of an app share that database
       tables/            loads the tables given to provideDuckDB()
       from-http/         fromHttp(), a table through HttpClient
+      loads/             notes when each of those tables was loaded, and up to which version
+      refresh/           DuckDB.refresh(), which loads one of them again
+      changes/           merges the rows that changed on the server into a table
+      to-file/           DuckDB.toFile(), which gives the rows of a query as a file
+      catalog/           names of tables, schemas and columns
+      files/             gives DuckDB a file while it reads it
+      statements/        runs settings for the whole database
     core/                plain TypeScript: no Angular, no DuckDB-WASM
       sql/               the sql`` tag, which turns values into query parameters
       rows/              turns DuckDB's Arrow results into plain objects

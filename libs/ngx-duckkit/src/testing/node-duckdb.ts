@@ -154,13 +154,25 @@ interface WorkerRequest {
   readonly data: unknown;
 }
 
+interface Answer {
+  readonly type: string;
+  readonly data: unknown;
+}
+
+/** What `AsyncDuckDB` uses of a `Worker`. */
+interface StandInWorker extends EventTarget {
+  postMessage(request: WorkerRequest, transfer: ArrayBuffer[]): void;
+  terminate(): void;
+}
+
 /** A database that is there from one visit to the next, as in a file. */
 export interface KeptDuckDB {
   /**
    * What the browser has as `Worker`, for `instantiateDuckDB()` to start. A page that ends one
-   * leaves the database as it is, and the next one goes on with it.
+   * leaves the database as it is, but for what it has not committed, and the next one goes on
+   * with it.
    */
-  readonly Worker: new (url: string) => EventTarget;
+  readonly Worker: new (url: string) => StandInWorker;
   /** Empties the database. */
   reset(): Promise<void>;
   end(): Promise<unknown>;
@@ -169,18 +181,18 @@ export interface KeptDuckDB {
 export function keepDuckDB(): KeptDuckDB {
   const { thread, wasm } = startThread();
   /** Who gets the answer to each request that the thread has. */
-  const waiting = new Map<number, (answer: object) => void>();
+  const waiting = new Map<number, (answer: Answer) => void>();
   let requests = 0;
   const send = (
     { type, data }: Omit<WorkerRequest, 'messageId'>,
-    answer: (answer: object) => void,
+    answer: (answer: Answer) => void,
     transfer: ArrayBuffer[] = [],
   ) => {
     const messageId = ++requests;
     waiting.set(messageId, answer);
     thread.postMessage({ messageId, type, data }, transfer);
   };
-  thread.on('message', (answer: { requestId: number }) => {
+  thread.on('message', (answer: Answer & { requestId: number }) => {
     waiting.get(answer.requestId)?.(answer);
     waiting.delete(answer.requestId);
   });
@@ -188,11 +200,21 @@ export function keepDuckDB(): KeptDuckDB {
     send({ type: 'INSTANTIATE', data: [wasm, null] }, () => resolve()),
   );
 
-  class KeptWorker extends EventTarget {
+  const disconnect = (connection: unknown) =>
+    send({ type: 'DISCONNECT', data: connection }, () => undefined);
+
+  class KeptWorker extends EventTarget implements StandInWorker {
+    readonly #connections = new Set<unknown>();
     #ended = false;
 
     postMessage(request: WorkerRequest, transfer: ArrayBuffer[]): void {
-      const answer = (data: object) => {
+      // Twice would free the memory of another one.
+      if (request.type === 'DISCONNECT') this.#connections.delete(request.data);
+      const answer = (data: Answer) => {
+        if (data.type === 'CONNECTION_INFO') {
+          if (this.#ended) disconnect(data.data);
+          else this.#connections.add(data.data);
+        }
         // A page that is gone gets no answer, though what it asked for goes on.
         if (this.#ended) return;
         const event = new MessageEvent('message', {
@@ -206,7 +228,9 @@ export function keepDuckDB(): KeptDuckDB {
     }
 
     terminate(): void {
+      if (this.#ended) return;
       this.#ended = true;
+      for (const connection of this.#connections) disconnect(connection);
     }
   }
 
