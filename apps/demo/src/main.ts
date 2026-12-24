@@ -86,16 +86,22 @@ export async function mount(
   const load = EXAMPLES[name];
   if (!load) throw new Error(`There is no example named "${name}".`);
 
+  // Those that use the styled components of the packages.
+  const tailwind = name.startsWith('components/');
   app ??= createApplication(appConfig);
-  const [appRef, example] = await Promise.all([app, load()]);
+  const [appRef, example] = await Promise.all([
+    app,
+    load(),
+    // LiveExample shows nothing when it cannot load this, so find out here.
+    tailwind && import('./app/components/tailwind'),
+  ]);
   const own = ownInjector(example, appRef.injector);
   const ref = createComponent(LiveExample, {
     environmentInjector: own ?? appRef.injector,
     hostElement,
     bindings: [
       inputBinding('component', () => componentOf(example)),
-      // Those that use the styled components of the packages.
-      inputBinding('tailwind', () => name.startsWith('components/')),
+      inputBinding('tailwind', () => tailwind),
       outputBinding<LiveStatus>('status', onStatus),
     ],
   });

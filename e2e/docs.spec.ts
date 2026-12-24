@@ -484,3 +484,55 @@ test('keeps DuckDB running from page to page', async () => {
   }
   await expect(page.locator('.note')).toHaveText('Running in your browser');
 });
+
+test.describe('when the files of an example are gone', () => {
+  /** Opens the schema tree from another page. The first `loads` of the page do not get the files. */
+  async function openTree(tab: Page, loads: number) {
+    let load = 0;
+    tab.on('request', (request) => {
+      if (request.isNavigationRequest()) load++;
+    });
+    await tab.route('**/live/chunk-*.js', (route) =>
+      load <= loads ? route.fulfill({ status: 404 }) : route.continue(),
+    );
+    await tab.goto(`${SITE}/components/`);
+    await tab
+      .getByRole('main')
+      .getByRole('link', { name: 'ngx-duckkit-schema-tree' })
+      .click();
+    await expect(tab).toHaveURL(`${SITE}/components/schema-tree`);
+    return {
+      card: tab.getByRole('group', { name: /^Example / }).first(),
+      loads: () => load,
+    };
+  }
+
+  test('gets those of the new deploy', async ({ page: tab }) => {
+    const { card } = await openTree(tab, 1);
+    await expect(card.getByRole('treeitem').first()).toBeVisible();
+  });
+
+  test('gets the page of the new deploy too', async ({ page: tab }) => {
+    await tab.goto(`${SITE}/components/`);
+    await tab.evaluate(() => {
+      const { __VP_HASH_MAP__: map } = window as unknown as {
+        __VP_HASH_MAP__: Record<string, string>;
+      };
+      map['components_schema-tree.md'] = 'gone';
+    });
+    const reloaded = tab.waitForEvent('load');
+    await tab
+      .getByRole('main')
+      .getByRole('link', { name: 'ngx-duckkit-schema-tree' })
+      .click();
+    await reloaded;
+    await expect(tab).toHaveURL(`${SITE}/components/schema-tree`);
+    await expect(tab.getByRole('treeitem').first()).toBeVisible();
+  });
+
+  test('reloads only once', async ({ page: tab }) => {
+    const { card, loads } = await openTree(tab, Infinity);
+    await expect(card.getByText('The example did not load')).toBeVisible();
+    expect(loads()).toBe(2);
+  });
+});
