@@ -15,6 +15,9 @@ import {
 } from 'vitest';
 import { startBlockingDuckDB } from './testing/node-duckdb';
 
+// Each run starts the DuckDB that is installed, to ask for its version.
+vi.setConfig({ testTimeout: 30_000 });
+
 const COLLECTION = join(
   process.cwd(),
   'libs/ngx-duckkit/schematics/collection.json',
