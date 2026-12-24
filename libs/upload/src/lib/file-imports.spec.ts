@@ -109,6 +109,29 @@ describe('fileImports', () => {
     ],
     ['a title', 'Report 2026\n\nid,name\n1,a\n', [{ id: 1, name: 'a' }]],
     [
+      'a comma in its title',
+      'Sales, December 2026\nid,name,qty\n1,a,3\n2,b,4\n',
+      [
+        { id: 1, name: 'a', qty: 3 },
+        { id: 2, name: 'b', qty: 4 },
+      ],
+    ],
+    [
+      'commas in two titles, over text',
+      'ACME, Inc.\n"Over 1,000 people"\n\nname,city,role\nAnna,Wawa,dev\n',
+      [{ name: 'Anna', city: 'Wawa', role: 'dev' }],
+    ],
+    [
+      'a short header over text',
+      'city,country\nWarsaw,Poland,EU\n',
+      [{ city: 'Warsaw', country: 'Poland', column2: 'EU' }],
+    ],
+    [
+      'a short header, and spaces after every comma',
+      'city, country\nWarsaw, Poland, EU\n',
+      [{ city: 'Warsaw', country: ' Poland', column2: ' EU' }],
+    ],
+    [
       'one column of text',
       'text\nHello, world\nBye\n',
       [{ text: 'Hello, world' }, { text: 'Bye' }],
