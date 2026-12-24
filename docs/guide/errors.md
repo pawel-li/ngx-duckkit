@@ -30,11 +30,25 @@ DuckDB did not start. The next query tries again.
 
 | `code`                | Why                                                                                                                              |
 | --------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `start-failed`        | The download, the worker, one of your `tables` or `init` failed. The original error is in `cause`                                |
+| `start-failed`        | A [download](#start-failed), the worker, one of your `tables` or `init` failed. The original error is in `cause`                 |
 | `storage-in-use`      | The file of [`opfs()`](/guide/persistence#one-tab-at-a-time) is open in another tab. It can be [shared](/guide/persistence#tabs) |
 | `storage-unsupported` | [`opfs()`](/guide/persistence#where-it-does-not-work) cannot keep data here                                                      |
 | `not-in-browser`      | There is no browser, as on a server                                                                                              |
 | `bad-bundle`          | Your `bundles` have no worker script                                                                                             |
+
+### When a file does not arrive {#start-failed}
+
+The message of `start-failed` then has the URL of the file, and says what is wrong. DuckDB itself says nothing when its own `.wasm` file does not come, so ngx-duckkit waits a little and then asks the server:
+
+| What happened to the `.wasm` file                                              | You know after  |
+| ------------------------------------------------------------------------------ | --------------- |
+| It is missing, it is not sent as `application/wasm`, or the browser is offline | 5 seconds       |
+| The connection fails, or breaks off on the way                                 | 30 seconds      |
+| The server does not answer, or sends no more                                   | up to 5 minutes |
+
+A slow download, and a slow device, get the time that they need.
+
+If the message speaks of a **web page**, the URL is often wrong. Many servers send the page of the app for a URL that they do not know, or a page to sign in. `Unexpected token '<'` means the same for DuckDB's worker script.
 
 ## SqlResultError
 

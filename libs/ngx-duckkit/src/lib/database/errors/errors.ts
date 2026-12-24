@@ -9,7 +9,8 @@ import { DuckDBErrorReport, DuckDBStartErrorCode } from './types';
  * without a worker script (`bad-bundle`), when `opfs()` cannot open its file
  * (`storage-unsupported`, `storage-in-use`), or when the worker, the `.wasm` download, opening the
  * database, one of `tables` or `init` failed (`start-failed`), whose `cause` is the original
- * error and whose message is its message, after the name of the table if one failed.
+ * error and whose message is its message, after the name of the table if one failed. For the
+ * `.wasm` file it has the URL and what is wrong with it, and a `cause` only if there was an error.
  */
 export class DuckDBStartError extends DuckkitError<DuckDBStartErrorCode> {
   override readonly name = 'DuckDBStartError';

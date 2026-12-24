@@ -6,6 +6,7 @@ import { abortable } from '../../core/tasks/tasks';
 import { DuckDBStartError, toStartError } from '../errors/errors';
 import { runStatements } from '../statements/statements';
 import { WORKER_FAILURES } from './constants';
+import { DownloadWatch } from './download';
 import { InstantiateDuckDBOptions } from './types';
 
 /**
@@ -16,7 +17,7 @@ import { InstantiateDuckDBOptions } from './types';
  * fastest build the browser supports.
  *
  * Rejects with a {@link DuckDBStartError}: `not-in-browser` on the server, `bad-bundle`, or
- * `start-failed` with DuckDB-WASM's error as its `cause`.
+ * `start-failed`, with the error of DuckDB-WASM or of the browser as its `cause` if there was one.
  */
 export async function instantiateDuckDB(
   options: InstantiateDuckDBOptions = {},
@@ -58,6 +59,7 @@ async function start(options: InstantiateDuckDBOptions): Promise<AsyncDuckDB> {
   // Every URL is made absolute, as the worker resolves relative ones against its own URL.
   const absolute = (url: string) => new URL(url, document.baseURI).href;
   const script = absolute(bundle.mainWorker);
+  const wasm = absolute(bundle.mainModule);
 
   // A browser starts a worker only from the page's own origin. Self-hosted files are, so the
   // worker starts from them directly, which a Content Security Policy of 'self' allows. Files
@@ -77,13 +79,16 @@ async function start(options: InstantiateDuckDBOptions): Promise<AsyncDuckDB> {
     tab?.attach(worker);
     const failure = failureOf(worker, tab?.left);
     db = new duckdb.AsyncDuckDB(logger, worker);
+    const watch = new DownloadWatch(wasm);
     await abortable(
       db.instantiate(
-        absolute(bundle.mainModule),
+        wasm,
         bundle.pthreadWorker ? absolute(bundle.pthreadWorker) : null,
+        // All that is known of how far the download is comes through here.
+        (progress) => watch.moved(progress),
       ),
-      [failure],
-    );
+      [failure, watch.failed],
+    ).finally(() => watch.end());
     if (options.storage) {
       const opened = options.storage.open(db, options.config ?? {});
       await abortable(opened, [failure]);

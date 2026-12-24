@@ -255,7 +255,7 @@ describe('DuckDB.refresh()', () => {
       await expect(rows()).resolves.toEqual([{ a: 2 }]);
       expect(calls.files.size).toBe(0);
       // Not a copy that the browser's cache has.
-      expect(fetched).toHaveBeenCalledExactlyOnceWith(
+      expect(fetched).toHaveBeenLastCalledWith(
         url,
         expect.objectContaining({ cache: 'no-cache' }),
       );
@@ -706,6 +706,38 @@ describe('DuckDB.refresh()', () => {
       await expect(rows()).resolves.toEqual([{ a: 2 }]);
     });
 
+    it.each([
+      ['as text/html', 'text/html', '<!-- 1.2 -->\n<!doctype html>\n'],
+      ['without a type', undefined, '<!doctype html>\n<html></html>\n'],
+    ])(
+      'keeps the rows when the server sends a web page %s for the URL, and names both',
+      async (_, type, page) => {
+        const url = 'https://example.com/page-later.csv?key=secret';
+        serve(url, 'a\n1\n');
+        const { duckdb, rows } = setup({ tables: { ducks: url } });
+        await expect(rows()).resolves.toEqual([{ a: 1 }]);
+
+        const headers = { ...(type && { 'content-type': type }) };
+        fetched.mockImplementationOnce(
+          async () => new Response(encode(page), { headers }),
+        );
+        await expect(duckdb.refresh('ducks')).rejects.toMatchObject({
+          code: 'refresh-failed',
+          message:
+            '[ngx-duckkit] The table "ducks" did not refresh: for "https://example.com/page-later.csv", the server answered with a web page (HTML). Many do so for a URL that they do not know, or to have people log in.',
+        });
+        await expect(rows()).resolves.toEqual([{ a: 1 }]);
+        expect(duckdb.tableVersion('ducks')).toBe(0);
+
+        // As PHP sends a CSV file.
+        fetched.mockImplementationOnce(
+          async () => new Response('a\n2\n', { headers }),
+        );
+        await duckdb.refresh('ducks');
+        await expect(rows()).resolves.toEqual([{ a: 2 }]);
+      },
+    );
+
     it('does not hide the error when the file cannot be dropped either', async () => {
       const engine = newEngine();
       const { duckdb } = setup(
@@ -990,6 +1022,7 @@ describe('DuckDB.refresh()', () => {
       serve(url, 'a\n1\n');
       const { duckdb, child, rows } = setup({ tables: { ducks: url } });
       await rows();
+      fetched.mockClear();
       fetched.mockImplementationOnce(() => new Promise(() => undefined));
       const refreshed = caught(duckdb.refresh('ducks'));
       const signal = await vi.waitFor(() => {

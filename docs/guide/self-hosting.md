@@ -38,6 +38,10 @@ import { provideDuckDB, selfHostedBundles } from 'ngx-duckkit';
 provideDuckDB({ bundles: selfHostedBundles('duckdb/') });
 ```
 
+Your server has to send the `.wasm` file with the type `application/wasm`, as browsers take no other. Most servers do. If something is wrong with the file, the [error](/guide/errors#start-failed) says what.
+
+`ng serve` needs nothing more, neither with your own files nor with those from jsDelivr.
+
 ## 3. Add the extensions {#extensions}
 
 Some parts of DuckDB are not in these files. DuckDB gets them from `https://extensions.duckdb.org` when a query first needs them:

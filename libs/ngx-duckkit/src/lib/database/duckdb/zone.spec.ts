@@ -1,4 +1,8 @@
-import { HttpClient, provideHttpClient } from '@angular/common/http';
+import {
+  HttpClient,
+  HttpResponse,
+  provideHttpClient,
+} from '@angular/common/http';
 import {
   ApplicationRef,
   EnvironmentInjector,
@@ -110,7 +114,10 @@ describe('DuckDB and NgZone', () => {
   it('runs init, table loaders, changes and HttpClient inside, with inject()', async () => {
     const { db } = nodeDuckDB(blocking);
     const http = {
-      get: () => (note('http'), of(csv('a\n3\n').data.buffer)),
+      get: () => (
+        note('http'),
+        of(new HttpResponse({ body: csv('a\n3\n').data.buffer }))
+      ),
     };
     const { duckdb } = setup(
       {

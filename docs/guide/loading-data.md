@@ -23,6 +23,7 @@ Write the URL, and DuckDB downloads the file.
 - The end of the URL says what the file is: `.csv`, `.tsv`, `.parquet`, `.json`, `.jsonl` or `.ndjson`.
 - A relative URL starts from the page's base URL.
 - A file on another origin needs CORS.
+- For CSV and TSV you see one more request, for the first 1,000 bytes. DuckDB would make a table of a [web page](/guide/errors#start-failed) too, so ngx-duckkit looks first.
 
 For large tables, use Parquet. The files are small, and the columns keep their types.
 

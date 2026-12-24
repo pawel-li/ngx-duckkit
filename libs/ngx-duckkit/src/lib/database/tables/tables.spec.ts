@@ -6,6 +6,8 @@ import {
 } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import type { AsyncDuckDB, AsyncDuckDBConnection } from '@duckdb/duckdb-wasm';
+import type { IncomingMessage, Server, ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { nodeDuckDB, startBlockingDuckDB } from '../../../testing/node-duckdb';
 import { DuckkitError } from '../../core/errors/errors';
 import { sql, sqlIdentifier } from '../../core/sql/sql';
@@ -16,6 +18,7 @@ import { formatOf, isEmptyArray } from '../files/files';
 import { DuckDBTableFile } from '../files/types';
 import { WORKER_FAILURES } from '../instantiate/constants';
 import { DuckDBInitContext } from '../instantiate/types';
+import { LOOK_LIMIT } from './constants';
 import { missingTables } from './tables';
 
 type Blocking = Awaited<ReturnType<typeof startBlockingDuckDB>>;
@@ -50,11 +53,19 @@ describe('provideDuckDB({ tables })', () => {
     return { duckdb: child.get(DuckDB), child, calls };
   }
 
+  afterEach(() => vi.unstubAllGlobals());
+
   /**
    * Serves `text` at `url`. The Node build has no network, and does not look for a registered
    * file under an `http` name, so this renames the URL in the SQL, and leaves the rest of it.
+   * What the page itself asks for, `fetched` answers.
    */
-  function serve(url: string, text: string) {
+  function serve(
+    url: string,
+    text: string,
+    fetched: typeof fetch = async () => new Response(text),
+  ) {
+    vi.stubGlobal('fetch', fetched);
     const local = (name: string) => name.replaceAll('://', '-');
     blocking.registerFileBuffer(local(url), new TextEncoder().encode(text));
     const { db } = nodeDuckDB(blocking);
@@ -339,6 +350,237 @@ describe('provideDuckDB({ tables })', () => {
     ]);
   });
 
+  describe('looks at the start of a file at a URL', () => {
+    const CSV = 'name,price\nTeal,7.25\n';
+    const HTML =
+      '<!doctype html>\n<html lang="en"><head><title>Ducks</title></head></html>\n';
+    const servers: Server[] = [];
+
+    afterEach(() => {
+      vi.useRealTimers();
+      for (const server of servers.splice(0)) {
+        server.closeAllConnections();
+        server.close();
+      }
+    });
+
+    /** A server on this machine, which gives what it was asked for. */
+    async function listen(
+      answer: (request: IncomingMessage, response: ServerResponse) => void,
+    ) {
+      const requests: IncomingMessage[] = [];
+      const { createServer } = globalThis.process.getBuiltinModule('http');
+      const server = createServer((request, response) => {
+        requests.push(request);
+        answer(request, response);
+      });
+      servers.push(server);
+      await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+      const { port } = server.address() as AddressInfo;
+      return { origin: `http://127.0.0.1:${port}`, requests };
+    }
+
+    /** Answers with the bytes that a request asks for, as a server that knows ranges does. */
+    const send =
+      (text: string, type?: string) =>
+      ({ headers }: IncomingMessage, response: ServerResponse) => {
+        const body = new TextEncoder().encode(text);
+        const [, from, to] =
+          /^bytes=(\d+)-(\d+)$/.exec(headers.range ?? '') ?? [];
+        const part = body.subarray(Number(from), Number(to) + 1);
+        response.writeHead(206, {
+          ...(type && { 'content-type': type }),
+          'content-range': `bytes ${from}-${Number(from) + part.length - 1}/${body.length}`,
+        });
+        response.end(part);
+      };
+
+    it.each([
+      ['as text/html', 'text/html; charset=utf-8', HTML],
+      ['as text/html, after a comment', 'text/html', `<!-- 1.2 -->\n${HTML}`],
+      ['as text/plain', 'text/plain', HTML],
+      ['without a type', undefined, '\ufeff\r\n  <HTML>Log in</HTML>'],
+    ])(
+      'and refuses a web page sent %s, until the file is there',
+      async (_, type, page) => {
+        let answer = send(page, type);
+        const { origin } = await listen((...it) => answer(...it));
+        const url = `${origin}/ducks.csv`;
+        const { duckdb } = setup({
+          ...serve(`${url}?key=secret`, CSV, fetch),
+          tables: { ducks: `${url}?key=secret` },
+        });
+
+        const error = await duckdb.query(sql`FROM ducks`).catch((e) => e);
+        expect(error).toBeInstanceOf(DuckDBStartError);
+        expect(error).toMatchObject({
+          code: 'start-failed',
+          message: `[ngx-duckkit] The table "ducks" did not load: for "${url}", the server answered with a web page (HTML). Many do so for a URL that they do not know, or to have people log in.`,
+        });
+
+        answer = send(CSV, 'text/csv');
+        await expect(duckdb.query(sql`FROM ducks`)).resolves.toEqual([
+          { name: 'Teal', price: 7.25 },
+        ]);
+      },
+    );
+
+    it.each([
+      ['sent as text/html, as PHP does', 'text/html; charset=UTF-8', CSV],
+      [
+        'sent as text/html that has a page in it',
+        'text/html',
+        `name,price,note\nTeal,7.25,"${HTML.replaceAll('"', '""')}"\n`,
+      ],
+      [
+        'whose first column is named like a tag',
+        'text/csv',
+        '<b>note</b>,name,price\nx,Teal,7.25\n',
+      ],
+    ])('and takes a file %s', async (_, type, text) => {
+      const { origin } = await listen(send(text, type));
+      const url = `${origin}/ducks.csv`;
+      const { duckdb } = setup({
+        ...serve(url, text, fetch),
+        tables: { ducks: url },
+      });
+
+      await expect(
+        duckdb.query(sql`SELECT name, price FROM ducks`),
+      ).resolves.toEqual([{ name: 'Teal', price: 7.25 }]);
+    });
+
+    it('of a tsv file as well, and asks for no more than that', async () => {
+      const { origin, requests } = await listen(send(HTML));
+      const url = `${origin}/ducks.TSV`;
+      const { duckdb } = setup({
+        ...serve(url, 'a\tb\n', fetch),
+        tables: { ducks: url },
+      });
+
+      await expect(duckdb.query(sql`FROM ducks`)).rejects.toThrow('web page');
+      expect(requests.map(({ headers }) => headers.range)).toEqual([
+        'bytes=0-999',
+      ]);
+    });
+
+    it('but not of one that DuckDB would not take for CSV', async () => {
+      const { origin, requests } = await listen(send(HTML));
+      const url = `${origin}/ducks.json`;
+      const { duckdb } = setup({
+        ...serve(url, HTML, fetch),
+        tables: { ducks: url },
+      });
+
+      await expect(duckdb.query(sql`FROM ducks`)).rejects.toThrow(
+        /"ducks" did not load: .*Malformed JSON/,
+      );
+      expect(requests).toEqual([]);
+    });
+
+    it('and leaves the rest of it when the server knows no ranges', async () => {
+      const closed = vi.fn();
+      const { origin } = await listen((_, response) => {
+        response.on('close', () => closed(response.writableFinished));
+        response.writeHead(200, { 'content-type': 'text/csv' });
+        // The end never comes.
+        response.write(CSV);
+      });
+      const url = `${origin}/ducks.csv`;
+      const { duckdb } = setup({
+        ...serve(url, CSV, fetch),
+        tables: { ducks: url },
+      });
+
+      await expect(duckdb.query(sql`FROM ducks`)).resolves.toHaveLength(1);
+      await vi.waitFor(() =>
+        expect(closed).toHaveBeenCalledExactlyOnceWith(false),
+      );
+    });
+
+    it.each<[string, Parameters<typeof listen>[0]]>([
+      [
+        'refuses it',
+        (_, response) =>
+          response.writeHead(403, { 'content-type': 'text/html' }).end(HTML),
+      ],
+      ['knows no such range', (_, response) => response.writeHead(416).end()],
+      ['closes the connection', ({ socket }) => socket.destroy()],
+      [
+        'sends nothing',
+        (_, response) =>
+          response.writeHead(200, { 'content-type': 'text/html' }).end(),
+      ],
+    ])('and leaves it to DuckDB when the server %s', async (_, answer) => {
+      const { origin, requests } = await listen(answer);
+      const url = `${origin}/ducks.csv`;
+      const { duckdb } = setup({
+        ...serve(url, CSV, fetch),
+        tables: { ducks: url },
+      });
+
+      await expect(duckdb.query(sql`FROM ducks`)).resolves.toHaveLength(1);
+      expect(requests).toHaveLength(1);
+    });
+
+    it.each<[string, Parameters<typeof listen>[0]]>([
+      ['does not answer', () => undefined],
+      [
+        'sends no byte of it',
+        (_, response) =>
+          response
+            .writeHead(200, { 'content-type': 'text/html' })
+            .flushHeaders(),
+      ],
+    ])('and waits no longer for one that %s', async (_, answer) => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const closed = vi.fn();
+      const { origin, requests } = await listen((request, response) => {
+        response.on('close', closed);
+        answer(request, response);
+      });
+      const url = `${origin}/ducks.csv`;
+      const { duckdb } = setup({
+        ...serve(url, CSV, fetch),
+        tables: { ducks: url },
+      });
+
+      const rows = duckdb.query(sql`FROM ducks`);
+      await vi.waitFor(() => expect(requests).toHaveLength(1));
+      vi.advanceTimersByTime(LOOK_LIMIT - 1);
+      expect(closed).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+
+      await expect(rows).resolves.toHaveLength(1);
+      await vi.waitFor(() => expect(closed).toHaveBeenCalledTimes(1));
+    });
+
+    it('no more once another table has failed', async () => {
+      const closed = vi.fn();
+      const { origin, requests } = await listen((_, response) =>
+        response.on('close', closed),
+      );
+      const url = `${origin}/ducks.csv`;
+      let fail!: (reason: Error) => void;
+      const { duckdb } = setup({
+        ...serve(url, CSV, fetch),
+        tables: {
+          broken: () => new Promise((_, reject) => (fail = reject)),
+          ducks: url,
+        },
+      });
+
+      const failed = duckdb.query(sql`SELECT 1`).catch((e: unknown) => e);
+      await vi.waitFor(() => expect(requests).toHaveLength(1));
+      fail(new Error('no key'));
+
+      expect(await failed).toMatchObject({
+        message: '[ngx-duckkit] The table "broken" did not load: no key',
+      });
+      await vi.waitFor(() => expect(closed).toHaveBeenCalledTimes(1));
+    });
+  });
+
   it('loads nothing where DuckDB cannot start, as on the server', async () => {
     vi.stubGlobal('Worker', undefined);
     const load = vi.fn(async () => file('a\n1\n'));
@@ -348,7 +590,6 @@ describe('provideDuckDB({ tables })', () => {
       code: 'not-in-browser',
     });
     expect(load).not.toHaveBeenCalled();
-    vi.unstubAllGlobals();
   });
 });
 

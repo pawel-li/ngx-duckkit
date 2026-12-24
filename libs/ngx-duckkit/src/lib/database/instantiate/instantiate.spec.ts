@@ -1,7 +1,12 @@
 import { AsyncDuckDB } from '@duckdb/duckdb-wasm';
 import { duckdbDistFiles } from '../../../testing/node-duckdb';
 import { DuckDBStartError } from '../errors/errors';
-import { WORKER_FAILURES } from './constants';
+import {
+  ASK_AFTER,
+  GIVE_UP_AFTER,
+  TRY_AFTER,
+  WORKER_FAILURES,
+} from './constants';
 import { instantiateDuckDB, selfHostedBundles } from './instantiate';
 import { DuckDBStorage } from './types';
 
@@ -17,6 +22,8 @@ let workers: FakeWorker[];
 let failOn: string | undefined;
 /** A request type on which the fake worker dies: an `error` event, and no answer. */
 let dieOn: string | undefined;
+/** A request type that gets no answer and no event, as when the `.wasm` file does not arrive. */
+let silentOn: string | undefined;
 /** The blobs handed to `URL.createObjectURL()`, by the URL it returned. */
 let blobs: Map<string, Blob>;
 /** The URLs handed to `URL.revokeObjectURL()`. */
@@ -38,6 +45,7 @@ class FakeWorker extends EventTarget {
 
   postMessage(message: WorkerMessage): void {
     this.messages.push(message);
+    if (message.type === silentOn) return;
     if (message.type === dieOn) {
       // As for a script that does not load: a plain event, with no message.
       queueMicrotask(() => this.dispatchEvent(new Event('error')));
@@ -48,15 +56,20 @@ class FakeWorker extends EventTarget {
       ? { name: 'Error', message: `${message.type} failed`, stack: '' }
       : null;
     queueMicrotask(() =>
-      this.dispatchEvent(
-        new MessageEvent('message', {
-          data: {
-            requestId: message.messageId,
-            type: failed ? 'ERROR' : 'OK',
-            data,
-          },
-        }),
-      ),
+      this.send(message.messageId, failed ? 'ERROR' : 'OK', data),
+    );
+  }
+
+  /** Says how much of the `.wasm` file has arrived. */
+  progress(bytesLoaded: number, bytesTotal: number): void {
+    const now = new Date();
+    const data = { startedAt: now, updatedAt: now, bytesLoaded, bytesTotal };
+    this.send(this.messages[0].messageId, 'INSTANTIATE_PROGRESS', data);
+  }
+
+  send(requestId: number, type: string, data: unknown = null): void {
+    this.dispatchEvent(
+      new MessageEvent('message', { data: { requestId, type, data } }),
     );
   }
 
@@ -87,6 +100,7 @@ describe('instantiateDuckDB', () => {
     workers = [];
     failOn = undefined;
     dieOn = undefined;
+    silentOn = undefined;
     // DuckDB-WASM logs worker errors.
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     blobs = new Map();
@@ -303,6 +317,257 @@ describe('instantiateDuckDB', () => {
       expect(workers[0].terminated).toBe(true);
     },
   );
+
+  // DuckDB-WASM leaves the error of the download inside the worker, so the page hears nothing.
+  describe('when the .wasm file does not arrive', () => {
+    const url = absolute('duckdb/duckdb-eh.wasm');
+    /** The smallest module there is, and one that ends in the middle of a section. */
+    const MODULE = Uint8Array.of(0, 0x61, 0x73, 0x6d, 1, 0, 0, 0);
+    const CUT = Uint8Array.of(...MODULE, 1, 5, 1);
+    const sentAs = (type: string) => ({ headers: { 'content-type': type } });
+    const file = (body: BodyInit | null = MODULE, init: ResponseInit = {}) =>
+      new Response(body, { ...sentAs('application/wasm'), ...init });
+
+    /** What the page gets when it asks for the file itself. */
+    let answer: () => Response | Promise<Response>;
+    /** The signals of the requests that the page made. */
+    let asked: AbortSignal[];
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+      silentOn = 'INSTANTIATE';
+      answer = () => file();
+      asked = [];
+      vi.stubGlobal('fetch', async (asks: string, init: RequestInit) => {
+        expect(asks).toBe(url);
+        asked.push(init.signal as AbortSignal);
+        return answer();
+      });
+    });
+
+    afterEach(() => vi.useRealTimers());
+
+    const seconds = (count: number) => vi.advanceTimersByTimeAsync(count * 1e3);
+
+    async function start() {
+      const settled = vi.fn();
+      const started = instantiateDuckDB({ bundles: selfHostedBundles() });
+      started.then(settled, settled);
+      await vi.waitFor(() =>
+        expect(workers.at(-1)?.messages[0]?.type).toBe('INSTANTIATE'),
+      );
+      const [worker] = workers.slice(-1);
+      const finish = () => worker.send(worker.messages[0].messageId, 'OK');
+      return { started, settled, worker, finish };
+    }
+
+    /** Checks that it failed with this reason and left nothing behind, and gives the error's cause. */
+    async function failed(
+      { started, worker }: Awaited<ReturnType<typeof start>>,
+      reason: RegExp,
+    ): Promise<unknown> {
+      const error = await started.catch((thrown: unknown) => thrown);
+      expect(error).toMatchObject({
+        name: 'DuckDBStartError',
+        code: 'start-failed',
+        message: expect.stringMatching(reason),
+      });
+      const { message, cause } = error as Error;
+      expect(message).toContain(
+        `[ngx-duckkit] DuckDB did not load from ${url}: `,
+      );
+      expect(worker.terminated).toBe(true);
+      expect(vi.getTimerCount()).toBe(0);
+      return cause;
+    }
+
+    it.each([
+      [
+        'is missing',
+        () => file('Not found', { status: 404 }),
+        /the server answered with status 404\.$/,
+      ],
+      [
+        "is the app's own page, as from a server of a single-page app",
+        () => file('<!doctype html>', sentAs('text/html; charset=utf-8')),
+        /the server answered with a web page \(HTML\)/,
+      ],
+      [
+        'has a type that browsers do not run',
+        () => file(MODULE, sentAs('application/octet-stream')),
+        /sends it as "application\/octet-stream", and browsers take only "application\/wasm"\.$/,
+      ],
+    ])(
+      'rejects soon, and says why, when it %s',
+      async (_, response, reason) => {
+        answer = response;
+        const attempt = await start();
+        await seconds(ASK_AFTER - 1);
+        expect(asked).toEqual([]);
+
+        await seconds(1);
+        await failed(attempt, reason);
+        expect(asked).toHaveLength(1);
+      },
+    );
+
+    it('starts once the file is there, on the next try', async () => {
+      answer = () => file(null, { status: 404 });
+      const first = await start();
+      await seconds(ASK_AFTER);
+      await failed(first, /404/);
+
+      silentOn = undefined;
+      await expect(
+        instantiateDuckDB({ bundles: selfHostedBundles() }),
+      ).resolves.toBeInstanceOf(AsyncDuckDB);
+      expect(workers.map(({ terminated }) => terminated)).toEqual([
+        true,
+        false,
+      ]);
+    });
+
+    it('rejects soon when the browser is offline', async () => {
+      vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+      const offline = new TypeError('Failed to fetch');
+      answer = () => Promise.reject(offline);
+      const attempt = await start();
+      await seconds(ASK_AFTER);
+      expect(await failed(attempt, /Failed to fetch$/)).toBe(offline);
+    });
+
+    it('takes its time when the page gets no answer, as its policy may forbid what that of the worker allows', async () => {
+      const refused = new TypeError('Failed to fetch');
+      answer = () => Promise.reject(refused);
+      const attempt = await start();
+      await seconds(TRY_AFTER - 1);
+      expect(attempt.settled).not.toHaveBeenCalled();
+
+      await seconds(1);
+      expect(await failed(attempt, /Failed to fetch$/)).toBe(refused);
+    });
+
+    it('rejects a download that stopped on its way, without another one', async () => {
+      const attempt = await start();
+      attempt.worker.progress(5_000_000, 35_913_747);
+      await seconds(TRY_AFTER - 1);
+      expect(attempt.settled).not.toHaveBeenCalled();
+      // Asked whether the file is there, and left the file itself alone.
+      expect(asked).toHaveLength(1);
+
+      await seconds(1);
+      await failed(
+        attempt,
+        /the download stopped after 5000000 of 35913747 bytes\.$/,
+      );
+      expect(asked).toHaveLength(1);
+    });
+
+    it('says why the connection breaks off, when it does so for the page too', async () => {
+      const broken = new TypeError('network error');
+      answer = () =>
+        file(
+          new ReadableStream({
+            start: (body) => body.enqueue(MODULE),
+            pull: (body) => body.error(broken),
+          }),
+        );
+      const attempt = await start();
+      await seconds(TRY_AFTER);
+      await failed(attempt, /network error/);
+    });
+
+    it('says so when the server has only a part of the file', async () => {
+      answer = () => file(CUT);
+      const attempt = await start();
+      // All that the server says there is.
+      attempt.worker.progress(CUT.length, CUT.length);
+      await seconds(TRY_AFTER);
+      await failed(attempt, /WebAssembly\.compileStreaming\(\): .*end/);
+      expect(asked).toHaveLength(1);
+    });
+
+    it('never gives up a slow download that moves, nor loads the file a second time', async () => {
+      const { settled, worker, started, finish } = await start();
+      const read = vi.fn();
+      // As when the request is aborted at that moment, of which nobody has to hear.
+      const cancel = () => Promise.reject(new Error('aborted'));
+      answer = () =>
+        file(new ReadableStream({ pull: read, cancel }, { highWaterMark: 0 }));
+      for (let part = 1; part <= 40; part++) {
+        await seconds(TRY_AFTER - 1);
+        worker.progress(part * 1000, 40_000);
+      }
+      expect(settled).not.toHaveBeenCalled();
+      expect(read).not.toHaveBeenCalled();
+
+      finish();
+      await expect(started).resolves.toBeInstanceOf(AsyncDuckDB);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('waits for a slow device that compiles the file once it is there', async () => {
+      let compiled: (file: Response) => void = () => undefined;
+      answer = () => new Promise((resolve) => (compiled = resolve));
+      const { settled, worker, started, finish } = await start();
+      worker.progress(1000, 1000);
+      await seconds(TRY_AFTER - 1);
+      expect(asked).toEqual([]);
+
+      // The page needs as long as the worker for the same work.
+      await seconds(200);
+      compiled(file());
+      await seconds(1);
+      expect(settled).not.toHaveBeenCalled();
+      finish();
+      await expect(started).resolves.toBeInstanceOf(AsyncDuckDB);
+      expect(asked).toHaveLength(1);
+      expect(asked[0].aborted).toBe(true);
+    });
+
+    it('gives up a worker that stays silent though the page could load and compile the file', async () => {
+      const attempt = await start();
+      await seconds(TRY_AFTER);
+      await vi.waitFor(() => expect(asked).toHaveLength(2));
+      // Until the page has compiled it.
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      await seconds(TRY_AFTER - 2);
+      expect(attempt.settled).not.toHaveBeenCalled();
+      await seconds(2);
+      await failed(attempt, /the console of the browser may\.$/);
+    });
+
+    it('ends also when the server answers nobody', async () => {
+      answer = () => new Promise(() => undefined);
+      const attempt = await start();
+      await seconds(GIVE_UP_AFTER - 1);
+      expect(attempt.settled).not.toHaveBeenCalled();
+      await seconds(1);
+      await failed(attempt, /the console of the browser may\.$/);
+      expect(asked.every(({ aborted }) => aborted)).toBe(true);
+    });
+
+    it('goes by the worker when it moves on while the page asks', async () => {
+      let reply: (response: Response) => void = () => undefined;
+      answer = () => new Promise((resolve) => (reply = resolve));
+      const { settled, worker, started, finish } = await start();
+      await seconds(ASK_AFTER);
+      worker.progress(1000, 0);
+      reply(file(null, { status: 503 }));
+      await seconds(1);
+      expect(settled).not.toHaveBeenCalled();
+      finish();
+      await expect(started).resolves.toBeInstanceOf(AsyncDuckDB);
+    });
+
+    it('asks nothing when all goes well', async () => {
+      silentOn = undefined;
+      await instantiateDuckDB({ bundles: selfHostedBundles() });
+      expect(vi.getTimerCount()).toBe(0);
+      await seconds(GIVE_UP_AFTER);
+      expect(asked).toEqual([]);
+    });
+  });
 
   it('reports a worker that dies after the start', async () => {
     const db = await instantiateDuckDB({ bundles: selfHostedBundles() });

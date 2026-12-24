@@ -173,6 +173,51 @@ describe('fromHttp', () => {
     });
   });
 
+  it.each([
+    ['as text/html', 'csv', 'text/html', '<!-- 1.2 -->\n<!doctype html>\n'],
+    ['as text/plain', 'csv', 'text/plain', '<!DOCTYPE html>\n<html></html>\n'],
+    ['without a type', 'json', undefined, '\n<html lang="en"></html>\n'],
+  ] as const)(
+    'refuses a web page sent %s, naming the table and the URL, and sends the request again on the next query',
+    async (_, format, type, page) => {
+      const url = '/api/ducks?key=secret';
+      const { duckdb, calls, request } = setup({
+        ducks: fromHttp(url, { format }),
+      });
+      const failed = duckdb.query(sql`FROM ducks`).catch((e: unknown) => e);
+      (await request(url)).flush(bytes(page), {
+        headers: type ? { 'content-type': type } : {},
+      });
+
+      expect(await failed).toMatchObject({
+        code: 'start-failed',
+        message:
+          '[ngx-duckkit] The table "ducks" did not load: for "/api/ducks", the server answered with a web page (HTML). Many do so for a URL that they do not know, or to have people log in.',
+      });
+      expect(calls.queries).toEqual([]);
+
+      const rows = duckdb.query(sql`FROM ducks`);
+      (await request(url)).flush(
+        bytes(format === 'csv' ? 'id\n1\n' : '[{"id": 1}]'),
+      );
+      await expect(rows).resolves.toEqual([{ id: 1 }]);
+    },
+  );
+
+  it('takes a CSV file sent as text/html, as PHP does', async () => {
+    const { duckdb, request } = setup({ ducks: fromHttp('/ducks.csv') });
+    const rows = duckdb.query(sql`FROM ducks`);
+    (await request('/ducks.csv')).flush(
+      bytes('id,note\n1,<!doctype html>\n2,<html>\n'),
+      { headers: { 'content-type': 'text/html; charset=UTF-8' } },
+    );
+
+    await expect(rows).resolves.toEqual([
+      { id: 1, note: '<!doctype html>' },
+      { id: 2, note: '<html>' },
+    ]);
+  });
+
   it('leaves a response that an interceptor keeps as it was', async () => {
     const kept = new HttpResponse({ body: bytes('id\n1\n') });
     const { duckdb, db } = setup(

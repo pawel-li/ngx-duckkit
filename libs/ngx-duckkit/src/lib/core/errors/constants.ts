@@ -15,7 +15,7 @@ export const DUCKKIT_ERROR_CODE = {
   NOT_IN_BROWSER: 'not-in-browser',
   /** `DuckDBStartError`: the selected DuckDB bundle has no worker script. */
   BAD_BUNDLE: 'bad-bundle',
-  /** `DuckDBStartError`: the worker, the `.wasm` download, opening the database, one of `tables` or `init` failed; `cause` is the original error. */
+  /** `DuckDBStartError`: the worker, the `.wasm` download, opening the database, one of `tables` or `init` failed; `cause` is the original error, if there was one. */
   START_FAILED: 'start-failed',
   /** `DuckDBStartError`: `opfs()` cannot keep data here, for this version of DuckDB-WASM or in this browser. */
   STORAGE_UNSUPPORTED: 'storage-unsupported',

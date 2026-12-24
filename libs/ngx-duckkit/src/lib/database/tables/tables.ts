@@ -6,10 +6,19 @@ import { AbortSignals } from '../../core/tasks/types';
 import { currentSchema, foldCase, tableName } from '../catalog/catalog';
 import { TableTarget } from '../catalog/types';
 import { DuckDBStartError, reasonOf } from '../errors/errors';
-import { formatOf, isEmptyArray, tableReader, withFile } from '../files/files';
+import {
+  formatIn,
+  formatOf,
+  isEmptyArray,
+  pathOf,
+  refusePage,
+  tableReader,
+  withFile,
+} from '../files/files';
 import { DuckDBTableFile, DuckDBTableFormat } from '../files/types';
 import type { DuckDBInitContext } from '../instantiate/types';
 import { TableLoads, readLoads } from '../loads/loads';
+import { LOOK_LIMIT } from './constants';
 import {
   DuckDBIncrementalRefresh,
   DuckDBTableContext,
@@ -87,7 +96,7 @@ async function loadTables(
     const { source } = options;
     const file: Promise<string | DuckDBTableFile> =
       typeof source === 'string'
-        ? Promise.resolve(source)
+        ? lookAt(source, stop.signal)
         : getFile(source, context, injector);
     // One that fails is reported in its turn, or not at all if another failed before it.
     file.catch(() => undefined);
@@ -118,6 +127,41 @@ async function loadTables(
 }
 
 /**
+ * Looks at the start of a file that DuckDB is about to download, and gives its URL. DuckDB makes a
+ * table of a web page too when it takes it for CSV; its readers for the other formats refuse one.
+ */
+async function lookAt(url: string, stopped: AbortSignal): Promise<string> {
+  const format = formatIn(pathOf(url));
+  if (format !== 'csv' && format !== 'tsv') return url;
+  const request = new AbortController();
+  const timer = setTimeout(() => request.abort(), LOOK_LIMIT);
+  const start = await abortable(startOf(absolute(url), request.signal), [
+    request.signal,
+    stopped,
+  ])
+    // DuckDB may get an answer where this got none, and says itself what is wrong with others.
+    .catch(() => undefined)
+    .finally(() => {
+      clearTimeout(timer);
+      // A server that knows no ranges is still sending the whole file.
+      request.abort();
+    });
+  if (start) refusePage(url, start.type, start.data);
+  return url;
+}
+
+/** The first bytes of the file at a URL, with the type that its server gives. */
+async function startOf(url: string, signal: AbortSignal) {
+  const response = await fetch(url, {
+    headers: { range: 'bytes=0-999' },
+    signal,
+  });
+  if (!response.ok) return undefined;
+  const chunk = await response.body?.getReader().read();
+  return { type: response.headers.get('content-type'), data: chunk?.value };
+}
+
+/**
  * The file that a loader gives. Async, so that one that throws at once fails like one that
  * rejects. The loader is the app's code, so it runs inside Angular's zone.
  */
@@ -144,7 +188,9 @@ export async function download(
   const response = await fetch(absolute(url), { cache: 'no-cache', signal });
   if (!response.ok)
     throw new Error(`the server answered with status ${response.status}.`);
-  return { data: new Uint8Array(await response.arrayBuffer()), format };
+  const data = new Uint8Array(await response.arrayBuffer());
+  refusePage(url, response.headers.get('content-type'), data);
+  return { data, format };
 }
 
 /** Those of `tables` that the database does not have yet, as one kept from an earlier visit may. */

@@ -12,6 +12,7 @@ import { sql, toSqlQuery } from '../../core/sql/sql';
 import { SqlQueryError } from '../errors/errors';
 import { DuckDBTableFile } from '../files/types';
 import { incremental } from '../incremental/incremental';
+import { ASK_AFTER } from '../instantiate/constants';
 import { selfHostedBundles } from '../instantiate/instantiate';
 import { DatabaseTabs } from '../tabs/tabs';
 import { DuckDB, provideDuckDB } from './duckdb';
@@ -42,7 +43,7 @@ describe('DuckDB in several tabs', () => {
   let open: Set<EnvironmentInjector>;
   /** The workers that tabs have started, the last one at the end. */
   let workers: HeldWorker[];
-  /** Which queries the workers hold back, so that DuckDB never gets them. */
+  /** Which queries the workers hold back, so that DuckDB never gets them. Or which `.wasm` file. */
   let hold: RegExp | undefined;
   let visible: DocumentVisibilityState;
 
@@ -71,8 +72,9 @@ describe('DuckDB in several tabs', () => {
           request: { messageId: number; type: string; data: unknown },
           transfer: ArrayBuffer[],
         ): void {
-          const text = Array.isArray(request.data) ? request.data[1] : '';
-          if (hold?.test(String(text))) this.held.push(text);
+          const data = Array.isArray(request.data) ? request.data : [];
+          const text = data.find((it) => typeof it === 'string') ?? '';
+          if (hold?.test(text)) this.held.push(text);
           else super.postMessage(request, transfer);
         }
       },
@@ -84,6 +86,7 @@ describe('DuckDB in several tabs', () => {
 
   afterEach(() => {
     for (const page of open) page.destroy();
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
@@ -613,6 +616,39 @@ describe('DuckDB in several tabs', () => {
       await expect(reading).resolves.toEqual([]);
       expect(runs).toBe(2);
       expect(duckdb.status()).toBe('ready');
+    });
+
+    it('as the file of DuckDB does not reach it, the next one starts by itself', async () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+      vi.stubGlobal('fetch', async () => new Response(null, { status: 404 }));
+      const ended = vi.spyOn(kept.Worker.prototype, 'terminate');
+      hold = /\.wasm$/;
+      const host = openTab();
+      const starting = failure(host.duckdb.database());
+      await held();
+      const next = openTab();
+      const reading = next.items();
+      // It has said hello, and waits for the first one.
+      await until(() => expect(browser.locksOf(next.fake)).toHaveLength(1));
+      expect(workers).toHaveLength(1);
+
+      vi.advanceTimersByTime(ASK_AFTER * 1000);
+
+      await expect(starting).resolves.toMatchObject({
+        code: 'start-failed',
+        message: expect.stringMatching(
+          /DuckDB did not load from .*\.wasm: the server answered with status 404\.$/,
+        ),
+      });
+      expect(ended.mock.contexts).toEqual([workers[0]]);
+      await expect(reading).resolves.toEqual([]);
+      expect(workers).toHaveLength(2);
+
+      // The first one goes on as a guest.
+      expect(host.duckdb.status()).toBe('error');
+      await expect(host.items()).resolves.toEqual([]);
+      expect(host.duckdb.status()).toBe('ready');
+      expect(workers).toHaveLength(2);
     });
 
     it('waits for a query to start it again in the background, and not in front', async () => {
