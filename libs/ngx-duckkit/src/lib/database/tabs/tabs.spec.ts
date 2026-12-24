@@ -686,6 +686,16 @@ describe('DatabaseTabs', () => {
       expect(b.heard).toEqual([]);
     });
 
+    it('waits for the tab that writes only until that says how it went', async () => {
+      const [a, b] = [open(), open()].map(listenTo);
+      const tell = a.changes.begin(['orders']);
+      await settle();
+      expect(browser.waitsOf(b.fake)).toHaveLength(1);
+      tell(true);
+      await settle();
+      expect(browser.waitsOf(b.fake)).toEqual([]);
+    });
+
     it('takes a write for done when its tab is gone before it ended', async () => {
       const [a, b, c] = [open(), open(), open()].map(listenTo);
       a.changes.begin(['orders'])(true);
@@ -728,6 +738,16 @@ describe('DatabaseTabs', () => {
       b.fake.page.dispatchEvent(new Event('pageshow'));
       await settle();
       expect([a.heard, b.heard]).toEqual([[], []]);
+    });
+
+    it('hears nothing of a write that was under way then, also when its tab crashes', async () => {
+      const [a, b] = [open(), open()].map(listenTo);
+      a.changes.begin(['orders']);
+      await settle();
+      b.changes.close();
+      a.fake.crash();
+      await settle();
+      expect(b.heard).toEqual([]);
     });
   });
 });

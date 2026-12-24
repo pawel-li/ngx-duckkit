@@ -30,6 +30,16 @@ const file = (text: string, format: DuckDBTableFormat): DuckDBTableFile => ({
 const csv = (...lines: string[]) => file(`${lines.join('\n')}\n`, 'csv');
 const json = (rows: Rows) => file(JSON.stringify(rows), 'json');
 
+/** Numbers from 0 to 1 that look random, and are the same ones each time for a seed. */
+function randomNumbers(seed: number): () => number {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let next = Math.imul(seed ^ (seed >>> 15), seed | 1);
+    next ^= next + Math.imul(next ^ (next >>> 7), next | 61);
+    return ((next ^ (next >>> 14)) >>> 0) / 2 ** 32;
+  };
+}
+
 const ORDERS = [
   { id: 1, status: 'open', version: 10 },
   { id: 2, status: 'open', version: 20 },
@@ -153,6 +163,33 @@ describe('DuckDB.refresh() of an incremental table', () => {
         { id: 5, status: 'open', version: 46 },
       ]);
       expect(asked).toEqual(['30', '31', '45']);
+    });
+
+    it('and a second change at the same version, as within a second, to null and from it', async () => {
+      const { refresh, rows, asked, runs } = setup(
+        [
+          () =>
+            json([
+              { id: 1, note: 'call back', by: null, version: 10 },
+              { id: 2, note: 'done', by: 'Ola', version: 10 },
+            ]),
+        ],
+        [
+          () =>
+            json([
+              { id: 1, note: 'call back', by: 'Ola', version: 10 },
+              { id: 2, note: null, by: 'Ola', version: 10 },
+            ]),
+        ],
+      );
+      await refresh();
+
+      await expect(rows()).resolves.toEqual([
+        { id: 1, note: 'call back', by: 'Ola', version: 10 },
+        { id: 2, note: null, by: 'Ola', version: 10 },
+      ]);
+      expect(asked).toEqual(['10']);
+      expect(runs()).toBe(1);
     });
 
     it('as the first call, once the whole table is there', async () => {
@@ -286,6 +323,130 @@ describe('DuckDB.refresh() of an incremental table', () => {
         { status: 'paidtrue' },
         { status: 'paid' },
       ]);
+    });
+  });
+
+  describe('gives what the whole table would', () => {
+    interface Item {
+      shop: string;
+      id: number;
+      name: string | null;
+      price: number | null;
+      paid: boolean;
+      version: number;
+    }
+    type Change = Item & { deleted: boolean };
+
+    // Text that looks like something else, and what a CSV file has to quote.
+    const NAMES = [
+      null,
+      'Żuraw',
+      '007',
+      '1e5',
+      'true',
+      '2026-12-24',
+      '10:30',
+      'null',
+      'a, "b"',
+      'two\nlines',
+      " it's ",
+    ];
+    const PRICES = [null, 0, 7, -1, 2.5, 1e6];
+
+    const toCsv = (rows: readonly object[]) => {
+      const cell = (value: unknown) =>
+        value === null ? '' : `"${String(value).replaceAll('"', '""')}"`;
+      return csv(
+        'shop,id,name,price,paid,version,deleted',
+        ...rows.map((row) => Object.values(row).map(cell).join()),
+      );
+    };
+
+    it.each([
+      { format: 'json', seed: 1, price: 0.5 },
+      { format: 'json', seed: 2, price: 1 },
+      { format: 'csv', seed: 3, price: 0.5 },
+      { format: 'csv', seed: 4, price: 1 },
+    ])('after changes at random: %j', async ({ format, seed, price }) => {
+      const random = randomNumbers(seed);
+      const upTo = (count: number) => Math.floor(random() * count);
+      const oneOf = <T>(values: readonly T[]) => values[upTo(values.length)];
+
+      let version = 1;
+      // This one stays as it is, so that a file with the whole table always shows the types. With
+      // a price of 1, that is a number without decimals until one with them comes.
+      const first = { shop: 'A', id: 0, name: 'Teal', price, paid: true };
+      const items = new Map<string, Change>([
+        ['A0', { ...first, version, deleted: false }],
+      ]);
+      const history: Change[] = [];
+      const change = () => {
+        const [shop, id] = [oneOf(['A', 'B']), 1 + upTo(6)];
+        const known = items.get(shop + id);
+        const item = {
+          shop,
+          id,
+          name: oneOf(NAMES),
+          price: oneOf(PRICES),
+          paid: random() < 0.5,
+          version: ++version,
+          // One that is gone may come back.
+          deleted: known !== undefined && !known.deleted && random() < 0.4,
+        };
+        items.set(shop + id, item);
+        history.push(item);
+      };
+      const whole = () =>
+        [...items.values()]
+          .filter(({ deleted }) => !deleted)
+          .sort((a, b) => a.shop.localeCompare(b.shop) || a.id - b.id);
+      const shown = () => whole().map(({ deleted: _, ...item }) => item);
+      const toFile = (rows: readonly Change[]) => {
+        if (format === 'csv') return toCsv(rows);
+        // Some servers leave out what is null.
+        const sparse = random() < 0.5;
+        return json(
+          rows.map((row) =>
+            Object.fromEntries(
+              Object.entries(row).filter(([, it]) => !sparse || it !== null),
+            ),
+          ),
+        );
+      };
+
+      for (let i = 0; i < 5; i++) change();
+      const { duckdb, rows, load, runs } = setup([() => toFile(whole())], [], {
+        key: ['shop', 'id'],
+        deleted: 'deleted',
+        changes: (since) => {
+          // Each change by itself, or only how the rows are now. With the last one again, or not.
+          const from = Number(since) + upTo(2);
+          const all = random() < 0.5 ? history : [...items.values()];
+          const missing = all.filter(({ version }) => version >= from);
+          const order = missing.map((item) => ({ item, at: random() }));
+          order.sort((a, b) => a.at - b.at);
+          return async () => toFile(order.map(({ item }) => item));
+        },
+      });
+      const columns = '* EXCLUDE (deleted)';
+      await expect(rows(columns, 'shop, id')).resolves.toEqual(shown());
+
+      let full = 0;
+      for (let step = 1; step <= 40; step++) {
+        const before = JSON.stringify(shown());
+        const runsBefore = runs();
+        for (let i = upTo(5); i > 0; i--) change();
+        const all = random() < 0.1;
+        if (all) full++;
+        await duckdb.refresh('orders', { full: all });
+
+        const now = await rows(columns, 'shop, id');
+        expect(now, `after step ${step}`).toEqual(shown());
+        if (JSON.stringify(shown()) !== before)
+          expect(runs(), `after step ${step}`).toBe(runsBefore + 1);
+      }
+      // Beside the first load, only what does not fit the types has the whole table load.
+      if (price === 0.5) expect(load).toHaveBeenCalledTimes(1 + full);
     });
   });
 
