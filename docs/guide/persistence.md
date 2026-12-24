@@ -91,16 +91,19 @@ One tab runs DuckDB, and the others send it their queries. When that tab closes,
 
 ### When a tab closes during a write {#tab-closed}
 
-If the tab that runs DuckDB closes, queries that read start again by themselves. A write fails with the code `tab-closed`: it may be done, or not. So write in a way that does no harm when it happens twice. Here `id` is the primary key, so the second write replaces the first:
+If the tab that runs DuckDB closes, queries that read start again by themselves. A write fails with the code `tab-closed`: it may be done, or not. So write in a way that does no harm when it happens twice. Here, `id` is the primary key:
 
 ```ts
 const save = () =>
-  duckdb.query(sql`INSERT OR REPLACE INTO notes VALUES (${id}, ${body})`, {
-    changes: ['notes'],
-  });
+  duckdb.query(
+    // The second time, it replaces the row with this `id`.
+    sql`INSERT OR REPLACE INTO notes VALUES (${id}, ${body})`,
+    { changes: ['notes'] },
+  );
 
 await save().catch((error) => {
-  if (isDuckkitError(error) && error.code === 'tab-closed') return save();
+  const code = isDuckkitError(error) ? error.code : undefined;
+  if (code === 'tab-closed') return save();
   throw error;
 });
 ```
