@@ -1,5 +1,10 @@
 import { BlockingConnection, startBlockingDuckDB } from '@ngx-duckkit/testing';
-import { limitRows, splitStatements, withoutLimit } from './statements';
+import {
+  limitRows,
+  splitStatements,
+  withoutLimit,
+  withoutLimitText,
+} from './statements';
 
 const texts = (text: string) => splitStatements(text).map((s) => s.text);
 
@@ -138,4 +143,24 @@ describe('limitRows', () => {
     expect(withoutLimit(statement, 0)).toBe(0);
     expect(withoutLimit(statement, text.length)).toBe(11);
   });
+
+  it.each([
+    ["SELECT 'a", 7, `near "'a) LIMIT 6"`, `near "'a"`],
+    // Only the last one was added.
+    [
+      "SELECT 'a) LIMIT 6",
+      7,
+      `near "'a) LIMIT 6) LIMIT 6"`,
+      `near "'a) LIMIT 6"`,
+    ],
+    ['SELECT 1 +', 10, 'error at or near ")"', 'error at end of input'],
+    ['SELECT 1)', 9, 'error at or near ")"', 'error at or near ")"'],
+    ['SELECT ) + 1', 7, 'error at or near ")"', 'error at or near ")"'],
+  ])(
+    'takes what was added out of the message for %s',
+    (text, position, message, own) => {
+      const [statement] = splitStatements(text);
+      expect(withoutLimitText(statement, message, position)).toBe(own);
+    },
+  );
 });

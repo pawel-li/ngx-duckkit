@@ -363,6 +363,17 @@ describe('sqlRunner', () => {
     expect(runner.error()?.message).toContain('near ")"');
   });
 
+  it.each(["SELECT 'abc", 'SELECT "abc', 'SELECT $$abc'])(
+    'does not quote a limit that is not in the text: %s',
+    async (text) => {
+      const runner = create(() => 10);
+      runner.run(text);
+      await settled();
+      expect(runner.error()?.message).toContain('Parser Error');
+      expect(runner.error()?.message).not.toContain('LIMIT');
+    },
+  );
+
   it('never runs what is in a comment, also after a comment with a quote', async () => {
     const runner = create(() => 10);
     runner.run("INSERT INTO ducks VALUES ('Teal')");
