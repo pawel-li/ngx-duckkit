@@ -9,7 +9,32 @@ import baseConfig from '../../eslint.config.mjs';
 //   database/   DuckDB-WASM inside Angular (DuckDB service, instantiate)
 //   core/       plain TypeScript: no Angular, no DuckDB-WASM (sql tag, rows)
 //
+// The folders of database/ have an order too, so that they never need each other in a circle: each
+// one imports only from those before it in this list. Put a new one where it belongs.
+//
 // Specs are exempt from the declaration and import rules.
+
+const DATABASE_FOLDERS = [
+  // What the others build on.
+  'errors',
+  'statements',
+  'files',
+  'catalog',
+  // Starting DuckDB, and where it keeps the database.
+  'tabs',
+  'instantiate',
+  'opfs',
+  // `tables`: what is known of them, how they load, and what loads them.
+  'loads',
+  'tables',
+  'incremental',
+  'from-http',
+  // What the service does.
+  'to-file',
+  'session',
+  'refresh',
+  'duckdb',
+];
 
 // A module-level declaration, exported or not.
 const TOP_LEVEL = ':matches(Program, Program > ExportNamedDeclaration) >';
@@ -58,7 +83,7 @@ const fileOutsideModuleFolder = [
   {
     selector: 'Program',
     message:
-      'Put each module in its own folder inside a layer: src/lib/{core,database,resource}/<name>/<name>.ts, with types.ts and constants.ts next to it.',
+      'Put each module in its own folder inside a layer: src/lib/{core,database,resource}/<name>/<name>.ts, with types.ts and constants.ts next to it. A folder of database/ also needs its place in DATABASE_FOLDERS, in eslint.config.mjs.',
   },
 ];
 
@@ -76,14 +101,37 @@ const coreImports = {
   ],
 };
 
-const databaseImports = {
-  patterns: [
-    {
-      group: ['**/resource/**'],
-      message: 'database/ may import from core/, never from resource/.',
-    },
-  ],
+const notFromResource = {
+  group: ['**/resource/**'],
+  message: 'database/ may import from core/, never from resource/.',
 };
+
+/** For each folder of database/, that it imports nothing from the ones after it. */
+const databaseImports = DATABASE_FOLDERS.map((folder, i) => {
+  const later = DATABASE_FOLDERS.slice(i + 1);
+  return {
+    files: [`src/lib/database/${folder}/*.ts`],
+    ignores: ['**/*.spec.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            notFromResource,
+            ...(later.length > 0
+              ? [
+                  {
+                    group: later.map((name) => `**/${name}/*`),
+                    message: `${folder}/ comes before this folder in DATABASE_FOLDERS, in eslint.config.mjs, so it must not import from it.`,
+                  },
+                ]
+              : []),
+          ],
+        },
+      ],
+    },
+  };
+});
 
 const eslintConfig = [
   ...nx.configs['flat/angular'],
@@ -169,7 +217,10 @@ const eslintConfig = [
   {
     // Anything not inside a module folder of a known layer, specs included.
     files: ['src/lib/**/*.ts'],
-    ignores: ['src/lib/{core,database,resource}/*/**'],
+    ignores: [
+      'src/lib/{core,resource}/*/**',
+      `src/lib/database/{${DATABASE_FOLDERS}}/**`,
+    ],
     rules: { 'no-restricted-syntax': ['error', ...fileOutsideModuleFolder] },
   },
   {
@@ -177,11 +228,7 @@ const eslintConfig = [
     ignores: ['**/*.spec.ts'],
     rules: { 'no-restricted-imports': ['error', coreImports] },
   },
-  {
-    files: ['src/lib/database/**/*.ts'],
-    ignores: ['**/*.spec.ts'],
-    rules: { 'no-restricted-imports': ['error', databaseImports] },
-  },
+  ...databaseImports,
 ];
 
 export default eslintConfig;
