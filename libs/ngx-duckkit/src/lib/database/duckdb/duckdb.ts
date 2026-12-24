@@ -25,6 +25,7 @@ import { toSqlQuery } from '../../core/sql/sql';
 import { SqlParam, SqlQuery, SqlQueryInit } from '../../core/sql/types';
 import { TaskQueue, abortable, throwIfAborted } from '../../core/tasks/tasks';
 import { AbortSignals } from '../../core/tasks/types';
+import { foldCase } from '../catalog/catalog';
 import { SqlQueryError, toStartError } from '../errors/errors';
 import { WORKER_FAILURES } from '../instantiate/constants';
 import { instantiateDuckDB } from '../instantiate/instantiate';
@@ -330,7 +331,7 @@ export class DuckDB {
   }
 
   #version(table: string): WritableSignal<number> {
-    const name = table.toLowerCase();
+    const name = foldCase(table);
     let version = this.#versions.get(name);
     if (!version) this.#versions.set(name, (version = signal(0)));
     return version;
