@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { bytesOf, textOf } from '../../../testing/files';
 import { nodeDuckDB, startBlockingDuckDB } from '../../../testing/node-duckdb';
 import { sql, toSqlQuery } from '../../core/sql/sql';
 import { DuckDB, provideDuckDB } from '../duckdb/duckdb';
@@ -8,16 +9,6 @@ import { DuckDBTableFormat } from '../tables/types';
 
 // Each test waits for DuckDB, which takes seconds on a busy machine.
 vi.setConfig({ testTimeout: 30_000 });
-
-/** The content of a file. jsdom has no `Blob.arrayBuffer()`. */
-const bytes = (file: File) =>
-  new Promise<Uint8Array>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(new Uint8Array(reader.result as ArrayBuffer));
-    reader.onerror = () => reject(reader.error);
-    reader.readAsArrayBuffer(file);
-  });
-const text = async (file: File) => new TextDecoder().decode(await bytes(file));
 
 describe('DuckDB.toFile()', () => {
   let blocking: Awaited<ReturnType<typeof startBlockingDuckDB>>;
@@ -66,7 +57,7 @@ describe('DuckDB.toFile()', () => {
 
     expect(file).toBeInstanceOf(File);
     expect(file).toMatchObject({ name, type });
-    await expect(text(file)).resolves.toBe(expected);
+    await expect(textOf(file)).resolves.toBe(expected);
     expect(calls.files.size).toBe(0);
   });
 
@@ -76,7 +67,7 @@ describe('DuckDB.toFile()', () => {
       'ducks.json',
     );
     expect(file.type).toBe('application/json');
-    expect(JSON.parse(await text(file))).toEqual([
+    expect(JSON.parse(await textOf(file))).toEqual([
       { id: 1, name: 'Teal', price: 7.25 },
       { id: 2, name: 'Żuraw, "mały"', price: null },
     ]);
@@ -93,7 +84,7 @@ describe('DuckDB.toFile()', () => {
       type: 'application/vnd.apache.parquet',
     });
 
-    await db.registerFileBuffer('back.parquet', await bytes(file));
+    await db.registerFileBuffer('back.parquet', await bytesOf(file));
     await expect(
       duckdb.query(
         sql`SELECT id, name, price::DOUBLE AS price, typeof(day) AS type FROM 'back.parquet'`,
@@ -112,7 +103,7 @@ describe('DuckDB.toFile()', () => {
       sql`SELECT id FROM ducks WHERE name = ${'Teal'} OR name = ${name}`,
       'found.csv',
     );
-    await expect(text(file)).resolves.toBe('id\n1\n');
+    await expect(textOf(file)).resolves.toBe('id\n1\n');
     expect(calls.prepared.at(-1)?.params).toEqual(['Teal', name]);
     expect(calls.closedStatements).toBe(1);
   });
@@ -120,10 +111,10 @@ describe('DuckDB.toFile()', () => {
   it('writes the columns of a query without rows', async () => {
     const { duckdb } = setup();
     const none = sql`SELECT id, name FROM ducks WHERE false`;
-    await expect(duckdb.toFile(none, 'none.csv').then(text)).resolves.toBe(
+    await expect(duckdb.toFile(none, 'none.csv').then(textOf)).resolves.toBe(
       'id,name\n',
     );
-    const json = await duckdb.toFile(none, 'none.json').then(text);
+    const json = await duckdb.toFile(none, 'none.json').then(textOf);
     expect(JSON.parse(json)).toEqual([]);
   });
 
@@ -133,7 +124,7 @@ describe('DuckDB.toFile()', () => {
     await expect(duckdb.query(query)).rejects.toMatchObject({
       code: 'unsupported-type',
     });
-    await expect(duckdb.toFile(query, 'wait.csv').then(text)).resolves.toBe(
+    await expect(duckdb.toFile(query, 'wait.csv').then(textOf)).resolves.toBe(
       'wait\n1 day\n',
     );
   });
@@ -147,7 +138,7 @@ describe('DuckDB.toFile()', () => {
   ])('takes a query that ends with %s', async (_, query) => {
     const { duckdb } = setup();
     await expect(
-      duckdb.toFile(toSqlQuery(query), 'a.csv').then(text),
+      duckdb.toFile(toSqlQuery(query), 'a.csv').then(textOf),
     ).resolves.toBe('a\n1\n');
   });
 
@@ -155,7 +146,7 @@ describe('DuckDB.toFile()', () => {
     'takes %s',
     async (query) => {
       const file = await setup().duckdb.toFile(toSqlQuery(query), 'a.csv');
-      expect((await text(file)).trim().split('\n')).toHaveLength(3);
+      expect((await textOf(file)).trim().split('\n')).toHaveLength(3);
     },
   );
 
@@ -163,7 +154,7 @@ describe('DuckDB.toFile()', () => {
     const { duckdb, calls } = setup();
     const files = await Promise.all(
       Array.from({ length: 10 }, (_, i) =>
-        duckdb.toFile(sql`SELECT ${i}::INTEGER AS i`, 'same.csv').then(text),
+        duckdb.toFile(sql`SELECT ${i}::INTEGER AS i`, 'same.csv').then(textOf),
       ),
     );
     expect(files).toEqual(Array.from({ length: 10 }, (_, i) => `i\n${i}\n`));
@@ -175,7 +166,7 @@ describe('DuckDB.toFile()', () => {
       sql`SELECT i, 'row ' || i AS t FROM range(50000) r(i)`,
       'rows.csv',
     );
-    const lines = (await text(file)).trimEnd().split('\n');
+    const lines = (await textOf(file)).trimEnd().split('\n');
     expect(lines).toHaveLength(50_001);
     expect(lines.at(-1)).toBe('49999,row 49999');
   });

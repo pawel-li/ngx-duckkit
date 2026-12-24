@@ -79,7 +79,10 @@ export function fakeBrowser() {
           mode,
           run: (done) =>
             void Promise.resolve()
-              .then(() => task({ name, mode }))
+              .then(() => {
+                signal?.throwIfAborted();
+                return task({ name, mode });
+              })
               .finally(done)
               .then(resolve, reject),
         };

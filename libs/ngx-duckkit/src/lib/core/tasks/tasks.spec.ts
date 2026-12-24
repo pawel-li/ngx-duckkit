@@ -1,4 +1,4 @@
-import { TaskQueue, abortable } from './tasks';
+import { TaskQueue, abortable, untilAborted } from './tasks';
 
 describe('abortable', () => {
   it('settles like the promise while no signal aborts', async () => {
@@ -23,6 +23,21 @@ describe('abortable', () => {
     await expect(
       abortable(never, [first.signal, second.signal]),
     ).rejects.toThrow('second');
+  });
+});
+
+describe('untilAborted', () => {
+  it('resolves once the signal aborts, before or after the call', async () => {
+    const stop = new AbortController();
+    const done = vi.fn();
+    const waiting = untilAborted(stop.signal).then(done);
+    await Promise.resolve();
+    expect(done).not.toHaveBeenCalled();
+
+    stop.abort(new Error('stop'));
+    await waiting;
+    expect(done).toHaveBeenCalledOnce();
+    await expect(untilAborted(stop.signal)).resolves.toBeUndefined();
   });
 });
 

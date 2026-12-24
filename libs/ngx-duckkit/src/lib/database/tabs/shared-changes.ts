@@ -1,3 +1,4 @@
+import { untilAborted } from '../../core/tasks/tasks';
 import { ChangeListener, ChangeMessage, TabBrowser } from './types';
 
 /** Tells the other tabs which tables this one changes, and hears it from them. */
@@ -57,13 +58,8 @@ export class SharedChanges {
     this.#channel.onmessage = ({ data }) => this.#hear(data);
     // Others see by it that this tab is there.
     this.#browser.locks
-      .request(
-        `${this.#name}:${this.#id}`,
-        { signal },
-        () =>
-          new Promise<void>((resolve) =>
-            signal.addEventListener('abort', () => resolve()),
-          ),
+      .request(`${this.#name}:${this.#id}`, { signal }, () =>
+        untilAborted(signal),
       )
       .catch(() => undefined);
   }

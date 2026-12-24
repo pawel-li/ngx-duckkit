@@ -4,6 +4,7 @@ import {
   createEnvironmentInjector,
 } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { textOf } from '../../../testing/files';
 import { KeptDuckDB, keepDuckDB } from '../../../testing/node-duckdb';
 import { fakeBrowser } from '../../../testing/tabs';
 import { sql, toSqlQuery } from '../../core/sql/sql';
@@ -252,7 +253,7 @@ describe('DuckDB in several tabs', () => {
       expect(rows[49_999]).toEqual({ i: 49_999 });
 
       const file = await duckdb.toFile(sql`SELECT 1 AS id`, 'orders.csv');
-      await expect(file.text()).resolves.toBe('id\n1\n');
+      await expect(textOf(file)).resolves.toBe('id\n1\n');
 
       const db = await duckdb.database();
       const bytes = new TextEncoder().encode('id\n5\n');
@@ -472,7 +473,7 @@ describe('DuckDB in several tabs', () => {
       await held();
       go(host);
       await expect(reading).resolves.toEqual(['duck']);
-      await expect((await saving).text()).resolves.toBe('id,item\n1,duck\n');
+      await expect(textOf(await saving)).resolves.toBe('id,item\n1,duck\n');
     });
 
     it('reads only twice, as the query may be to blame', async () => {
@@ -643,6 +644,7 @@ describe('DuckDB in several tabs', () => {
   it('gives DuckDB to the others while a page is in the back/forward cache', async () => {
     const [host, guest] = await openTabs(2);
     host.fake.page.dispatchEvent(new Event('pagehide'));
+    await expect(guest.items()).resolves.toEqual([]);
     await guest.query(`INSERT INTO orders VALUES (1, 'duck')`, 'orders');
     expect(workers).toHaveLength(2);
     expect(host.changes()).toBe(0);

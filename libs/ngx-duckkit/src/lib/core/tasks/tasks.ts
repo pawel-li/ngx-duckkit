@@ -24,6 +24,14 @@ export function abortable<T>(
   });
 }
 
+/** Resolves when `signal` aborts, or at once when it has. */
+export function untilAborted(signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted) resolve();
+    signal.addEventListener('abort', () => resolve(), { once: true });
+  });
+}
+
 /**
  * Runs tasks one at a time, in order. A task whose signal aborts before its turn is never
  * started; the next one waits until one that has started settles, also after its signal aborts.

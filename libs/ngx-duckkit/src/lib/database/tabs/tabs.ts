@@ -1,6 +1,10 @@
 import { DUCKKIT_ERROR_CODE } from '../../core/errors/constants';
 import { DuckkitError } from '../../core/errors/errors';
-import { abortable, throwIfAborted } from '../../core/tasks/tasks';
+import {
+  abortable,
+  throwIfAborted,
+  untilAborted,
+} from '../../core/tasks/tasks';
 import { AbortSignals } from '../../core/tasks/types';
 import { DuckDBStartError } from '../instantiate/errors';
 import { NAME_PREFIX, PROTOCOL } from './constants';
@@ -191,10 +195,7 @@ export class DatabaseTab {
     return new Promise((resolve, reject) => {
       const keep = () => {
         resolve();
-        return new Promise<void>((release) => {
-          if (left.aborted) release();
-          left.addEventListener('abort', () => release());
-        });
+        return untilAborted(left);
       };
       browser.locks.request(name, { signal: left }, keep).catch(reject);
     });

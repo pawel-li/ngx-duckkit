@@ -132,11 +132,11 @@ describe('DatabaseTabs', () => {
 
   /** How a promise that may be waiting stands. */
   async function stateOf(promise: Promise<unknown>): Promise<unknown> {
+    let state: unknown = 'waiting';
+    const settled = (result: unknown) => (state = result);
+    promise.then(settled, settled);
     await settle();
-    return Promise.race([
-      promise.catch((error: unknown) => error),
-      Promise.resolve('waiting'),
-    ]);
+    return state;
   }
 
   describe('the first tab', () => {
@@ -182,12 +182,13 @@ describe('DatabaseTabs', () => {
     it('gets its answers from the worker of the host', async () => {
       const { worker } = await startHost();
       const guest = await start();
-      const bytes = new Uint8Array([1, 2, 3]);
-      await expect(guest.ask('RUN_QUERY', [7, bytes])).resolves.toEqual({
-        requestId: 0,
-        type: 'RESULT',
-        data: [7, bytes],
-      });
+      const { data, ...answer } = await guest.ask('RUN_QUERY', [
+        7,
+        new Uint8Array([1, 2, 3]),
+      ]);
+      expect(answer).toEqual({ requestId: 0, type: 'RESULT' });
+      const [connection, bytes] = data as [number, Uint8Array];
+      expect([connection, ...bytes]).toEqual([7, 1, 2, 3]);
       await expect(guest.ask('FAIL')).resolves.toEqual({
         requestId: 1,
         type: 'ERROR',
@@ -238,6 +239,7 @@ describe('DatabaseTabs', () => {
     it('does not wait for an answer to what cannot be sent', async () => {
       await startHost();
       const { tab } = await start();
+      await wait(HELLO_INTERVAL);
       const request = { messageId: 0, type: 'X', data: () => undefined };
       expect(() => tab.worker?.postMessage(request)).toThrow('clone');
       expect(vi.getTimerCount()).toBe(0);
@@ -366,6 +368,8 @@ describe('DatabaseTabs', () => {
           data: { name: 'DuckkitError', message: CLOSED.message },
         };
         await expect(running).resolves.toMatchObject(failed);
+        // One after the other gets the lock of the host.
+        await settle();
         for (const { tab, ask } of guests) {
           expect(tab.left.reason).toMatchObject(CLOSED);
           await expect(ask('PING')).resolves.toMatchObject(failed);
@@ -376,6 +380,8 @@ describe('DatabaseTabs', () => {
         expect(next.worker).toBeUndefined();
         const { ask } = await (use(next), start());
         await expect(ask('PING')).resolves.toEqual(OK);
+        // Nobody waits for an answer any more, so nobody asks for the host.
+        await wait(HELLO_INTERVAL);
         expect(vi.getTimerCount()).toBe(0);
       },
     );
