@@ -47,16 +47,16 @@ export const appConfig: ApplicationConfig = {
       </button>
     </form>
 
-    <ul>
-      @for (note of notes.value(); track $index) {
-        <li>{{ note.body }}</li>
-      } @empty {
-        <li>No notes yet</li>
-      }
-    </ul>
     @if (notes.error(); as error) {
       <p role="alert">{{ error.message }}</p>
-    } @else {
+    } @else if (notes.hasValue()) {
+      <ul>
+        @for (note of notes.value(); track $index) {
+          <li>{{ note.body }}</li>
+        } @empty {
+          <li>No notes yet</li>
+        }
+      </ul>
       <p>Reload the page: the notes are still here.</p>
     }
   `,
