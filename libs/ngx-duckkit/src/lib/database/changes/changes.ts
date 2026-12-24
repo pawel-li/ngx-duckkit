@@ -3,14 +3,11 @@ import { sqlIdentifier, sqlString } from '../../core/sql/sql';
 import { throwIfAborted } from '../../core/tasks/tasks';
 import { AbortSignals } from '../../core/tasks/types';
 import { columnsOf, findColumn, foldCase, tableName } from '../catalog/catalog';
-import { TableColumn } from '../catalog/types';
+import { TableColumn, TableTarget } from '../catalog/types';
+import { TABLE_READERS } from '../files/constants';
 import { tableReader, withFile } from '../files/files';
-import { TABLE_READERS } from '../tables/constants';
-import {
-  DuckDBIncrementalRefresh,
-  DuckDBTableFile,
-  TableTarget,
-} from '../tables/types';
+import { DuckDBTableFile } from '../files/types';
+import { DuckDBIncrementalRefresh } from '../tables/types';
 import { CHANGES, CHANGES_READER_OPTIONS, DELETED, PLACE } from './constants';
 import { MergedChanges } from './types';
 

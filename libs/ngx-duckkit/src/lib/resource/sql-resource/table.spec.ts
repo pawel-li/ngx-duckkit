@@ -4,11 +4,12 @@ import { nodeDuckDB, startBlockingDuckDB } from '../../../testing/node-duckdb';
 import { plainStandardSchema } from '../../../testing/schemas';
 import { SqlRow } from '../../core/rows/types';
 import { SqlRowValidationError } from '../../core/schema/errors';
-import { SqlQuery } from '../../core/sql/types';
 import { sql } from '../../core/sql/sql';
+import { SqlQuery } from '../../core/sql/types';
 import { DuckDB, provideDuckDB } from '../../database/duckdb/duckdb';
-import { SqlQueryError } from '../../database/duckdb/errors';
-import { DuckDBTableFile, DuckDBTables } from '../../database/tables/types';
+import { SqlQueryError } from '../../database/errors/errors';
+import { DuckDBTableFile } from '../../database/files/types';
+import { DuckDBTables } from '../../database/tables/types';
 import { sqlResource } from './sql-resource';
 
 interface Duck {

@@ -3,9 +3,9 @@ import { DUCKKIT_ERROR_CODE } from '../../core/errors/constants';
 import { DuckkitError } from '../../core/errors/errors';
 import { sqlString } from '../../core/sql/sql';
 import { abortable } from '../../core/tasks/tasks';
+import { DuckDBStartError, toStartError } from '../errors/errors';
 import { runStatements } from '../statements/statements';
 import { WORKER_FAILURES } from './constants';
-import { DuckDBStartError, toStartError } from './errors';
 import { InstantiateDuckDBOptions } from './types';
 
 /**

@@ -1,6 +1,6 @@
 import { FakeTab, fakeBrowser } from '../../../testing/tabs';
 import { isTabClosed } from '../../core/errors/errors';
-import { DuckDBStartError } from '../instantiate/errors';
+import { DuckDBStartError } from '../errors/errors';
 import { HELLO_INTERVAL } from './constants';
 import { DatabaseTab, DatabaseTabs } from './tabs';
 import { TabBrowser, WorkerRequest, WorkerResponse } from './types';

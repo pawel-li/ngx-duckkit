@@ -5,19 +5,11 @@ import { toSqlQuery } from '../../core/sql/sql';
 import { abortable, throwIfAborted } from '../../core/tasks/tasks';
 import { tableName } from '../catalog/catalog';
 import { mergeChanges } from '../changes/changes';
-import { SqlQueryError, reasonOf } from '../duckdb/errors';
-import {
-  createTable,
-  download,
-  getFile,
-  isEmptyArray,
-  optionsOf,
-} from '../tables/tables';
-import {
-  DuckDBIncrementalRefresh,
-  DuckDBTableFile,
-  DuckDBTableSource,
-} from '../tables/types';
+import { SqlQueryError, reasonOf } from '../errors/errors';
+import { isEmptyArray } from '../files/files';
+import { DuckDBTableFile } from '../files/types';
+import { createTable, download, getFile, optionsOf } from '../tables/tables';
+import { DuckDBIncrementalRefresh, DuckDBTableSource } from '../tables/types';
 import { Refresh, RefreshHost, RefreshOptions } from './types';
 
 /**

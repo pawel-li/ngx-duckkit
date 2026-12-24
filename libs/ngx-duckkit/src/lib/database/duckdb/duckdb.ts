@@ -12,9 +12,6 @@ import {
   untracked,
 } from '@angular/core';
 import type { AsyncDuckDB, AsyncDuckDBConnection } from '@duckdb/duckdb-wasm';
-import { toStartError } from '../instantiate/errors';
-import { WORKER_FAILURES } from '../instantiate/constants';
-import { instantiateDuckDB } from '../instantiate/instantiate';
 import { DUCKKIT_ERROR_CODE } from '../../core/errors/constants';
 import {
   DuckkitError,
@@ -29,11 +26,18 @@ import { sqlIdentifier, toSqlQuery } from '../../core/sql/sql';
 import { SqlParam, SqlQuery, SqlQueryInit } from '../../core/sql/types';
 import { TaskQueue, abortable, throwIfAborted } from '../../core/tasks/tasks';
 import { AbortSignals } from '../../core/tasks/types';
+import { SqlQueryError, toStartError } from '../errors/errors';
+import { WORKER_FAILURES } from '../instantiate/constants';
+import { instantiateDuckDB } from '../instantiate/instantiate';
+import { DuckDBInitContext } from '../instantiate/types';
 import { TableRefresher } from '../refresh/refresh';
 import { RefreshOptions } from '../refresh/types';
+import { DuckDBSession } from '../session/types';
 import { startTables } from '../tables/tables';
 import { StartedTables } from '../tables/types';
 import type { SharedChanges } from '../tabs/shared-changes';
+import { COPY_PREFIX } from '../to-file/constants';
+import { writableFormat, writeFile } from '../to-file/to-file';
 import {
   BEGIN,
   CHANGE,
@@ -45,13 +49,8 @@ import {
   SEVERAL,
   WRITE,
 } from './constants';
-import { COPY_PREFIX } from '../to-file/constants';
-import { writableFormat, writeFile } from '../to-file/to-file';
-import { SqlQueryError } from './errors';
 import {
-  DuckDBInitContext,
   DuckDBOptions,
-  DuckDBSession,
   DuckDBStatus,
   QueryOptions,
   SeparateConnection,

@@ -8,11 +8,11 @@ import { textOf } from '../../../testing/files';
 import { KeptDuckDB, keepDuckDB } from '../../../testing/node-duckdb';
 import { fakeBrowser } from '../../../testing/tabs';
 import { sql, toSqlQuery } from '../../core/sql/sql';
+import { SqlQueryError } from '../errors/errors';
+import { DuckDBTableFile } from '../files/types';
 import { selfHostedBundles } from '../instantiate/instantiate';
-import { DuckDBTableFile } from '../tables/types';
 import { DatabaseTabs } from '../tabs/tabs';
 import { DuckDB, provideDuckDB } from './duckdb';
-import { SqlQueryError } from './errors';
 import { DuckDBOptions } from './types';
 
 // Each test waits for DuckDB, which takes seconds on a busy machine.

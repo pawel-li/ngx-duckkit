@@ -1,9 +1,8 @@
 import type { AsyncDuckDB } from '@duckdb/duckdb-wasm';
 import { toSqlQuery } from '../../core/sql/sql';
 import { SqlQuery } from '../../core/sql/types';
-import { withFile } from '../files/files';
-import { formatIn } from '../tables/tables';
-import { DuckDBTableFormat } from '../tables/types';
+import { formatIn, withFile } from '../files/files';
+import { DuckDBTableFormat } from '../files/types';
 import { COPY_PREFIX, FILE_WRITERS } from './constants';
 
 /** The format for a file with this name. Throws when its extension gives none. */

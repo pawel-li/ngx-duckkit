@@ -19,11 +19,11 @@ import { SqlResultError } from '../../core/rows/errors';
 import { tableToColumns } from '../../core/rows/rows';
 import { sql, toSqlQuery } from '../../core/sql/sql';
 import { SqlParam } from '../../core/sql/types';
+import { DuckDBStartError, SqlQueryError } from '../errors/errors';
 import { WORKER_FAILURES } from '../instantiate/constants';
-import { DuckDBStartError } from '../instantiate/errors';
+import { DuckDBInitContext } from '../instantiate/types';
 import { DuckDB, provideDuckDB } from './duckdb';
-import { SqlQueryError } from './errors';
-import { DuckDBInitContext, DuckDBOptions } from './types';
+import { DuckDBOptions } from './types';
 
 type Blocking = Awaited<ReturnType<typeof startBlockingDuckDB>>;
 

@@ -1,24 +1,11 @@
-import type { AsyncDuckDB, AsyncDuckDBConnection } from '@duckdb/duckdb-wasm';
-import { InstantiateDuckDBOptions } from '../instantiate/types';
+import type { AsyncDuckDB } from '@duckdb/duckdb-wasm';
 import { BigIntMode, SqlColumn, SqlRow } from '../../core/rows/types';
 import { SqlQueryInit } from '../../core/sql/types';
-import { TaskQueue } from '../../core/tasks/tasks';
-import { DuckDBTables, StartedTables } from '../tables/types';
-
-/** The started database and the connection every query runs on, as {@link DuckDBOptions.init} receives them. */
-export interface DuckDBInitContext {
-  readonly db: AsyncDuckDB;
-  /** The connection every query runs on, so temporary tables and `SET` settings made here stay. */
-  readonly connection: AsyncDuckDBConnection;
-}
-
-/** A started database, with what `DuckDB` needs to run queries on it. */
-export interface DuckDBSession extends DuckDBInitContext, StartedTables {
-  /** Hands queries to the worker one at a time, so those aborted while they wait never reach it. */
-  readonly queue: TaskQueue;
-  /** Aborts when the worker fails; `undefined` for a database `instantiateDuckDB()` did not start. */
-  readonly failure: AbortSignal | undefined;
-}
+import {
+  DuckDBInitContext,
+  InstantiateDuckDBOptions,
+} from '../instantiate/types';
+import { DuckDBTables } from '../tables/types';
 
 /** Options for {@link provideDuckDB}. */
 export interface DuckDBOptions extends InstantiateDuckDBOptions {
@@ -98,14 +85,4 @@ export interface SeparateConnection {
   ): Promise<SeparateResult>;
   /** Closes the connection, which rolls back what is open. */
   close(): void;
-}
-
-/** What `SqlQueryError` reads from DuckDB's error message. */
-export interface DuckDBErrorReport {
-  readonly message: string;
-  readonly kind?: string;
-  readonly subtype?: string;
-  readonly position?: number;
-  readonly identifier?: string;
-  readonly candidates: readonly string[];
 }

@@ -4,24 +4,21 @@ import { tableToRows } from '../../core/rows/rows';
 import { abortable, throwIfAborted } from '../../core/tasks/tasks';
 import { AbortSignals } from '../../core/tasks/types';
 import { currentSchema, foldCase, tableName } from '../catalog/catalog';
+import { TableTarget } from '../catalog/types';
 import { createWithVersion } from '../changes/changes';
-import { reasonOf } from '../duckdb/errors';
-import type { DuckDBInitContext } from '../duckdb/types';
-import { tableReader, withFile } from '../files/files';
-import { DuckDBStartError } from '../instantiate/errors';
+import { DuckDBStartError, reasonOf } from '../errors/errors';
+import { formatOf, isEmptyArray, tableReader, withFile } from '../files/files';
+import { DuckDBTableFile, DuckDBTableFormat } from '../files/types';
+import type { DuckDBInitContext } from '../instantiate/types';
 import { TableLoads, readLoads } from '../loads/loads';
-import { TABLE_READERS } from './constants';
 import {
   DuckDBIncrementalRefresh,
   DuckDBTableContext,
-  DuckDBTableFile,
-  DuckDBTableFormat,
   DuckDBTableLoader,
   DuckDBTableOptions,
   DuckDBTableSource,
   DuckDBTables,
   StartedTables,
-  TableTarget,
 } from './types';
 
 /** One of the `tables` with its options, of which a source alone has none. */
@@ -160,25 +157,6 @@ export async function missingTables(
   return new Map([...tables].filter(([name]) => !existing.has(foldCase(name))));
 }
 
-/** The format that the extension of a URL's path gives. Throws when it gives none. */
-export function formatOf(url: string): DuckDBTableFormat {
-  // The query string stays out of the message too, as it may hold a key.
-  const path = url.replace(/[?#].*$/s, '');
-  const format = formatIn(path);
-  if (format) return format;
-  throw new Error(
-    `the extension of "${path}" is none of ${Object.keys(TABLE_READERS).join(', ')}. Give the format with fromHttp(url, { format }), or create the table in init.`,
-  );
-}
-
-/** The format that the extension of a file name gives, if it gives one. */
-export function formatIn(name: string): DuckDBTableFormat | undefined {
-  const extension = /\.([^./]+)$/.exec(name)?.[1].toLowerCase() ?? '';
-  return Object.hasOwn(TABLE_READERS, extension)
-    ? (extension as DuckDBTableFormat)
-    : undefined;
-}
-
 /**
  * Creates a table from its file, replacing one with its name only once the file has been read.
  * Gives the version that one with `incremental` reaches.
@@ -210,15 +188,6 @@ export async function createTable(
     throwIfAborted(signals);
     return create(path, source.format);
   });
-}
-
-/** Whether a file is JSON without a single row, which does not say what the columns are. */
-export function isEmptyArray({ data, format }: DuckDBTableFile): boolean {
-  return (
-    TABLE_READERS[format] === 'read_json' &&
-    data.byteLength < 100 &&
-    /^\s*\[\s*\]\s*$/.test(new TextDecoder().decode(data))
-  );
 }
 
 /** DuckDB takes a relative URL for a local file, so it needs the page's base URL in front. */

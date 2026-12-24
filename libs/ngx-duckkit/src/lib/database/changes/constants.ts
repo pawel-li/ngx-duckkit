@@ -1,4 +1,4 @@
-import { DuckDBTableFormat } from '../tables/types';
+import { DuckDBTableFormat } from '../files/types';
 
 /** Has DuckDB look at every row before it says what the types are, not only at the first ones. */
 const EVERY_ROW = 'sample_size = -1';

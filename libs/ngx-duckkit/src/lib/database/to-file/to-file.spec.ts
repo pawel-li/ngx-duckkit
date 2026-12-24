@@ -3,9 +3,9 @@ import { bytesOf, textOf } from '../../../testing/files';
 import { nodeDuckDB, startBlockingDuckDB } from '../../../testing/node-duckdb';
 import { sql, toSqlQuery } from '../../core/sql/sql';
 import { DuckDB, provideDuckDB } from '../duckdb/duckdb';
-import { SqlQueryError } from '../duckdb/errors';
+import { SqlQueryError } from '../errors/errors';
+import { DuckDBTableFormat } from '../files/types';
 import { WORKER_FAILURES } from '../instantiate/constants';
-import { DuckDBTableFormat } from '../tables/types';
 
 // Each test waits for DuckDB, which takes seconds on a busy machine.
 vi.setConfig({ testTimeout: 30_000 });

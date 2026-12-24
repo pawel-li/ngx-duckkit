@@ -15,7 +15,7 @@ import {
 } from '../../../testing/node-duckdb';
 import { SqlRow } from '../../core/rows/types';
 import { DuckDB, provideDuckDB } from '../../database/duckdb/duckdb';
-import { SqlQueryError } from '../../database/duckdb/errors';
+import { SqlQueryError } from '../../database/errors/errors';
 import { sqlResource } from '../sql-resource/sql-resource';
 
 interface Duck {

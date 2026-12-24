@@ -22,7 +22,7 @@ import {
 import { DUCKKIT_ERROR_CODE } from '../../core/errors/constants';
 import { sql } from '../../core/sql/sql';
 import { DuckDB, provideDuckDB } from '../../database/duckdb/duckdb';
-import { DuckDBTableFile } from '../../database/tables/types';
+import { DuckDBTableFile } from '../../database/files/types';
 import { sqlResource } from './sql-resource';
 
 // Each test waits for DuckDB, which takes seconds on a busy machine.

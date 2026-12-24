@@ -10,12 +10,9 @@ import { DuckkitError } from '../../core/errors/errors';
 import { sql, toSqlQuery } from '../../core/sql/sql';
 import { DuckDB, provideDuckDB } from '../duckdb/duckdb';
 import { DuckDBOptions } from '../duckdb/types';
+import { DuckDBTableFile, DuckDBTableFormat } from '../files/types';
 import { WORKER_FAILURES } from '../instantiate/constants';
-import {
-  DuckDBIncrementalRefresh,
-  DuckDBTableFile,
-  DuckDBTableFormat,
-} from '../tables/types';
+import { DuckDBIncrementalRefresh } from '../tables/types';
 
 // Each test waits for DuckDB, which takes seconds on a busy machine.
 vi.setConfig({ testTimeout: 30_000 });

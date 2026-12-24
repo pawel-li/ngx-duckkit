@@ -1,7 +1,7 @@
 import { AsyncDuckDB } from '@duckdb/duckdb-wasm';
 import { duckdbDistFiles } from '../../../testing/node-duckdb';
+import { DuckDBStartError } from '../errors/errors';
 import { WORKER_FAILURES } from './constants';
-import { DuckDBStartError } from './errors';
 import { instantiateDuckDB, selfHostedBundles } from './instantiate';
 import { DuckDBStorage } from './types';
 

@@ -13,7 +13,7 @@ import {
 } from '../../../testing/node-duckdb';
 import { sql, toSqlQuery } from '../../core/sql/sql';
 import { DuckDB, provideDuckDB } from '../../database/duckdb/duckdb';
-import { SqlQueryError } from '../../database/duckdb/errors';
+import { SqlQueryError } from '../../database/errors/errors';
 
 // DuckDB.query() as the query function of TanStack Query, set up as docs/guide/tanstack-query.md
 // says.

@@ -1,7 +1,8 @@
 import { Injector } from '@angular/core';
 import { AbortSignals } from '../../core/tasks/types';
-import type { DuckDBSession } from '../duckdb/types';
-import { DuckDBTableOptions, DuckDBTables, TableTarget } from '../tables/types';
+import { TableTarget } from '../catalog/types';
+import type { DuckDBSession } from '../session/types';
+import { DuckDBTableOptions, DuckDBTables } from '../tables/types';
 import type { DatabaseTabs } from '../tabs/tabs';
 
 /** Options for {@link DuckDB.refresh}. */

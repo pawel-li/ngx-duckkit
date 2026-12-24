@@ -9,12 +9,9 @@ import { KeptDuckDB, keepDuckDB } from '../../../testing/node-duckdb';
 import { toSqlQuery } from '../../core/sql/sql';
 import { DuckDB, provideDuckDB } from '../duckdb/duckdb';
 import { DuckDBOptions } from '../duckdb/types';
+import { DuckDBTableFile } from '../files/types';
 import { selfHostedBundles } from '../instantiate/instantiate';
-import {
-  DuckDBIncrementalRefresh,
-  DuckDBTableFile,
-  DuckDBTables,
-} from '../tables/types';
+import { DuckDBIncrementalRefresh, DuckDBTables } from '../tables/types';
 
 // Each test waits for DuckDB, which takes seconds on a busy machine.
 vi.setConfig({ testTimeout: 60_000 });
