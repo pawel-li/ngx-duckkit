@@ -47,7 +47,7 @@ This repository is an [Nx](https://nx.dev) workspace:
 | `docs`             | The documentation site, built with [VitePress](https://vitepress.dev)              |
 | `apps/demo`        | The live examples in the docs: Angular components that the docs pages load and run |
 
-`apps/demo` imports `ngx-duckkit` straight from `libs/ngx-duckkit/src` (path alias in `tsconfig.base.json`), so the examples always run the current library code. It has no page of its own: `nx build demo` writes a module to `docs/public/live`, and `<LiveExample name="…" />` in a docs page mounts a component from it.
+`apps/demo` imports `ngx-duckkit` straight from `libs/ngx-duckkit/src` (path alias in `tsconfig.base.json`), so the examples always run the current library code. It has no page of its own: `nx build demo` writes a module to `docs/public/live`, and `<Example name="…" />` in a docs page [shows the code of a component and runs it](#the-docs-and-their-live-examples).
 
 `apps/workbench` is the SQL workbench on the docs' demo page: the three component packages in one app, with five styles. It builds to `docs/public/workbench`.
 
@@ -162,23 +162,33 @@ npm run build:docs
 npm run preview:docs
 ```
 
-The code on the docs' example pages is the source of the component that runs above it, in `apps/demo/src/app/examples`, so it always compiles. To add an example, write the component, name it in `apps/demo/src/main.ts`, and use that name in the page. Its styles are in `docs/.vitepress/theme/live-example.css`.
+Every example in the docs has two tabs: its code, and the same code running. Both come from one component in `apps/demo/src/app`, so what people read always compiles. To add an example:
 
-The first query downloads DuckDB-WASM (about 8 MB) from jsDelivr, so the examples need a network connection on first load; a "Starting DuckDB" notice shows meanwhile. After that, every query runs in the page. DuckDB keeps running as you move between docs pages.
+1. Write the component, for example `apps/demo/src/app/guide/by-region.ts`.
+2. Add its name to `EXAMPLES` in `apps/demo/src/main.ts`.
+3. Put `<Example name="guide/by-region" />` on a line of its own in the page.
+
+If a file is missing, or the name is not in `EXAMPLES`, the docs do not build.
+
+- To show only a part of the file first, put `// #region docs` and `// #endregion docs` around it. In a template, use `<!-- #region docs -->`. The rest of the file is one click away.
+- `live` opens the card on the running version. `files="orders.store.ts"` adds more files. All attributes are explained in `docs/.vitepress/examples.ts`.
+- An example shares the database of `app.config.ts`, unless its file exports an `appConfig` of its own.
+- The examples need no classes, as `docs/.vitepress/theme/live-example.css` styles plain HTML. Prettier keeps their lines short enough for the page.
+
+The first query downloads DuckDB-WASM (about 8 MB) from jsDelivr, so the examples need a network connection the first time. DuckDB keeps running as you move between docs pages.
 
 What is in `apps/demo/src/app`:
 
-| File                     | What it does                                                                 |
-| ------------------------ | ---------------------------------------------------------------------------- |
-| `app.config.ts`          | `provideDuckDB({ init: seedOrders })`: configures the database               |
-| `demo/seed.ts`           | `seedOrders`: generates the 100,000-row `orders` table with SQL, in the page |
-| `demo/orders.store.ts`   | NgRx SignalStore: filters in state, two `sqlResource`s that read them        |
-| `demo/orders-explorer.*` | The filters, totals, bars and table on top of the store                      |
-| `demo/tanstack-orders.*` | The same database through TanStack Query, with cached results                |
-| `demo/load-time.ts`      | Times the queries and DuckDB's start, for the figures on the page            |
-| `live-example.ts`        | Shows one component, with a notice while DuckDB starts                       |
-| `examples/*`             | The components on the docs' example pages                                    |
-| `testing/*`              | The code and the tests on the docs' Testing page                             |
+| File                                                     | What it does                                                          |
+| -------------------------------------------------------- | --------------------------------------------------------------------- |
+| `home/*`, `getting-started/*`, `guide/*`, `components/*` | The examples on the pages with these names                            |
+| `examples/*`                                             | The components on the docs' example pages                             |
+| `testing/*`                                              | The component on the docs' Testing page, with its test                |
+| `demo/orders.store.ts`                                   | NgRx SignalStore: filters in state, two `sqlResource`s that read them |
+| `demo/orders-explorer.*`                                 | The filters, totals, bars and table on top of the store               |
+| `demo/seed.ts`                                           | `seedOrders()`: makes the 100,000 orders with SQL, in the page        |
+| `app.config.ts`                                          | The database that most examples share                                 |
+| `live-example.ts`                                        | Shows one example, and tells its card how DuckDB is doing             |
 
 #### Tests
 
@@ -205,7 +215,7 @@ Nx caches test, lint and build results and replays them when nothing changed; ad
 
 #### Browser tests
 
-The unit tests cannot cover the Web Worker, so `e2e` does. It packs every library, installs them in a clean Angular app outside this workspace, copies a component into it, and runs that app in Chromium, Firefox and WebKit: queries, a worker that crashes or does not load, files, keys and the SQL editor. It also tests the workbench, with an accessibility check of each style. And it opens every live example in the built docs.
+The unit tests cannot cover the Web Worker, so `e2e` does. It packs every library, installs them in a clean Angular app outside this workspace, copies a component into it, and runs that app in Chromium, Firefox and WebKit: queries, a worker that crashes or does not load, files, keys and the SQL editor. It also tests the workbench, with an accessibility check of each style. And it runs every example in the built docs.
 
 ```bash
 # Once: download the browsers

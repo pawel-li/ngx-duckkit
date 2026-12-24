@@ -52,7 +52,7 @@ export interface SqlRunner {
   readonly columns: Signal<readonly SqlColumn[]>;
   /** Why it failed, with the place in the editor's text where DuckDB gives one. */
   readonly error: Signal<SqlEditorError | undefined>;
-  /** Whether the result was cut at the limit, or happens to be exactly that long. */
+  /** Whether there were more rows than the limit, which `rows` does not have. */
   readonly limited: Signal<boolean>;
   /** Runs SQL, also when it is the same as before. Blank text does nothing. */
   run(request: SqlRunRequest | string): void;

@@ -1,26 +1,22 @@
 ---
-description: An NgRx SignalStore whose rows are checked and typed by a Zod schema.
+description: An NgRx SignalStore that checks its rows with a Zod schema.
 ---
 
 # NgRx store with Zod
 
-A SignalStore that checks every row with a [Zod](https://zod.dev) schema. Tick the box to see what a row that does not match gives.
+This SignalStore checks every row with a [Zod](https://zod.dev) schema. Tick the box to see what happens when a row is wrong.
 
-<LiveExample name="ngrx-zod" />
+<Example name="examples/ngrx-zod" live />
 
-Install both next to ngx-duckkit:
+It needs two more packages:
 
 ```bash
 npm install @ngrx/signals zod
 ```
 
-## The code
+## How it works
 
-<<< ../../apps/demo/src/app/examples/ngrx-zod.ts
-
-## What to notice
-
-- There is no `interface Order`: the schema, passed as the second argument, gives the rows their type. `ordered_on` is a `Date`, because the schema turns it into one.
-- One row that does not match puts the whole resource in the `error` state, so wrong data never reaches the page.
-- `Region` also checks what comes from the page, so the state only ever holds a known region.
-- A `Date` is not plain data. To copy the rows into store state that must be serialisable, use `z.number()` for dates and format them in the template.
+- There is no `interface Order`. The rows get their type from the schema. `ordered_on` is a `Date`, because the schema makes it one.
+- One wrong row is enough: the resource goes into the `error` state, and no wrong data gets into the page.
+- `Region` also checks the text that comes from the page. So the state only has regions that exist.
+- A `Date` is not plain data. If your state must be plain, use `z.number()` and format the date in the template.

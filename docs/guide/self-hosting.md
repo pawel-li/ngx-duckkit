@@ -1,10 +1,16 @@
 ---
-description: Serve the DuckDB-WASM files from your own origin.
+description: Serve the DuckDB files from your own site.
 ---
 
 # Serving DuckDB yourself
 
-By default the DuckDB-WASM files come from jsDelivr, the quickest way to start. In production, serve them from your own origin: the files cannot change or go away under you, and a service worker can cache them with the rest of your app for offline use. Copy them into your build with an asset entry in `project.json` (Nx) or `angular.json`, and point `provideDuckDB()` at them:
+By default the DuckDB files come from jsDelivr, a public server. That is the quickest way to start.
+
+In production, serve them yourself. Then nobody can change them or take them away, and a service worker can keep them for offline use.
+
+## 1. Copy the files into your build
+
+Add this to the `assets` in `angular.json`, or in `project.json` with Nx:
 
 ```json
 {
@@ -14,16 +20,30 @@ By default the DuckDB-WASM files come from jsDelivr, the quickest way to start. 
 }
 ```
 
+It works for every version: DuckDB 2 calls its files `base`, and earlier versions `mvp` and `eh`.
+
+## 2. Tell ngx-duckkit where they are
+
 ```ts
+import { provideDuckDB, selfHostedBundles } from 'ngx-duckkit';
+
 provideDuckDB({ bundles: selfHostedBundles('duckdb/') });
 ```
 
-The pattern takes the files of whichever DuckDB-WASM you have: DuckDB 2 names them `base`, the versions before it `mvp` and `eh`.
-
 ## Content Security Policy
 
-Allow `'wasm-unsafe-eval'` in `script-src`, so that DuckDB can compile. Self-hosted, the worker starts from your own origin, so `'self'` covers the rest. From jsDelivr, the worker starts from a `blob:` URL, as browsers start workers only from the page's origin: also allow `blob:` in `worker-src`, and `https://cdn.jsdelivr.net` in `script-src` and `connect-src`.
+If your site sends a CSP, allow these:
+
+| Directive     | Your own files              | From jsDelivr                                 |
+| ------------- | --------------------------- | --------------------------------------------- |
+| `script-src`  | `'self' 'wasm-unsafe-eval'` | `'wasm-unsafe-eval' https://cdn.jsdelivr.net` |
+| `worker-src`  | `'self'`                    | `blob:`                                       |
+| `connect-src` | `'self'`                    | `https://cdn.jsdelivr.net`                    |
+
+For Parquet or JSON, also allow `https://extensions.duckdb.org` in `connect-src`.
 
 ## Parquet and JSON
 
-DuckDB downloads its Parquet and JSON readers from `https://extensions.duckdb.org` the first time a query needs them, also when you serve the other files yourself. If you use those formats, allow that origin in `connect-src`. CSV needs no download. Offline, a query that needs a reader DuckDB has not downloaded yet fails, in some browsers with an unclear message such as `function signature mismatch`; other queries go on working.
+DuckDB gets its Parquet and JSON readers from `https://extensions.duckdb.org` when a query first needs them, also when you serve the other files yourself. CSV needs no download.
+
+When the browser is offline and the reader is not there yet, that query fails. In some browsers the message is unclear, such as `function signature mismatch`. Other queries still work.

@@ -1,139 +1,486 @@
-import { Page, expect as baseExpect, test } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
+import {
+  BrowserContext,
+  FileChooser,
+  Locator,
+  Page,
+  expect as baseExpect,
+  test,
+} from '@playwright/test';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+
+// Runs every example in the docs, and uses it as a reader would. The list of examples comes from
+// the pages themselves, so a new one is tested without a change here.
+
+const SITE = 'http://localhost:4402/ngx-duckkit';
+const DOCS = join(__dirname, '../docs');
 
 // The first query waits for DuckDB's download.
 const expect = baseExpect.configure({ timeout: 30_000 });
 
-const DOCS = 'http://localhost:4402/ngx-duckkit';
+const PAGES = [
+  // The theme puts this one next to the title.
+  { path: '', examples: ['home/revenue'] },
+  ...readdirSync(DOCS, { recursive: true, encoding: 'utf8' })
+    .filter((file) => file.endsWith('.md') && !file.startsWith('.vitepress'))
+    .map((file) => ({
+      path: file.replace(/(index)?\.md$/, ''),
+      examples: Array.from(
+        readFileSync(join(DOCS, file), 'utf8').matchAll(
+          /^<Example .*?\bname="([^"]+)"/gm,
+        ),
+        ([, name]) => name,
+      ),
+    }))
+    .filter(({ examples }) => examples.length > 0),
+];
 
-/** Opens a docs page, and gives the live example on it. */
-async function example(page: Page, path: string) {
-  await page.goto(`${DOCS}/${path}`);
-  const region = page.getByRole('region', { name: 'Live example' });
-  await region.scrollIntoViewIfNeeded();
-  await expect(region.getByText('Loading the example')).toBeHidden();
-  return region;
+const items = (live: Locator) => live.getByRole('listitem');
+const rows = (live: Locator) => live.getByRole('row');
+const alert = (live: Locator) => live.getByRole('alert');
+const choose = (live: Locator, option: string) =>
+  live.getByRole('combobox').selectOption(option);
+const press = (live: Locator, name: string) =>
+  live.getByRole('button', { name, exact: true }).click();
+
+/** What `act` does must change the text of an element. */
+async function changes(element: Locator, act: () => Promise<unknown>) {
+  const before = (await element.textContent()) ?? '';
+  await act();
+  await expect(element).not.toHaveText(before);
 }
 
-// One test, so that each browser downloads DuckDB from jsDelivr once. No other test does.
-test('every live example in the docs works', async ({ page }) => {
-  test.setTimeout(180_000);
-  const errors: string[] = [];
-  page.on('pageerror', (error) => errors.push(error.message));
+async function pick(
+  live: Locator,
+  button: string,
+  ...files: { name: string; text: string }[]
+) {
+  const chooser = live.page().waitForEvent('filechooser');
+  await press(live, button);
+  await (await chooser).setFiles(asFiles(files));
+}
 
-  await test.step('revenue by region', async () => {
-    const live = await example(page, 'examples/revenue-by-region');
-    await expect(live.getByRole('listitem')).toHaveCount(3);
-    const all = await live.getByText(/orders match/).textContent();
-    await live.getByRole('slider').fill('500');
-    await expect(live.getByText(/orders match/)).not.toHaveText(all ?? '');
-  });
+const asFiles = (
+  files: { name: string; text: string }[],
+): Parameters<FileChooser['setFiles']>[0] =>
+  files.map(({ name, text }) => ({
+    name,
+    mimeType: 'text/csv',
+    buffer: Buffer.from(text),
+  }));
 
-  await test.step('order search', async () => {
-    const live = await example(page, 'examples/order-search');
+/** Replaces a table with a newer copy, which gives the rows on the page a new time. */
+async function loadsAgain(live: Locator) {
+  const rows = live.getByText(/12 orders, read at/);
+  const before = (await rows.textContent()) ?? '';
+  // The time has seconds.
+  await expect(async () => {
+    await press(live, 'Load again');
+    await expect(rows).not.toHaveText(before, { timeout: 1000 });
+  }).toPass();
+}
+
+/** What to do with an example, and what it shows then. One without a check only has to run. */
+const CHECKS: Record<string, (live: Locator) => Promise<void>> = {
+  'home/revenue': async (live) => {
+    await expect(items(live)).toHaveText([/APAC/, /Americas/, /EMEA \$\d/]);
+    await changes(live.getByRole('list'), () =>
+      live.getByRole('slider').fill('490'),
+    );
+  },
+
+  'getting-started/orders': async (live) => {
+    await expect(items(live).first()).toHaveText('Rubber duck 50 500');
+    await live.getByRole('slider').fill('990');
+    await expect(items(live)).toHaveText([
+      'Rubber duck 99 990',
+      'Rubber duck 100 1000',
+    ]);
+  },
+
+  'guide/load-tables': (live) =>
+    expect(items(live)).toHaveText([/, \w+ \$/, /, \w+ \$/, /, \w+ \$/]),
+  'guide/load-function': (live) => expect(items(live)).toHaveCount(5),
+  'guide/load-sql': (live) =>
+    expect(items(live).first()).toHaveText(/\w+ \w+ \$\d/),
+  'guide/newer-data': (live) => loadsAgain(live),
+
+  'guide/kept-notes': async (live) => {
+    const page = live.page();
+    if (await noStorage(live, live.getByText('No notes yet'))) return;
+    await live.getByLabel('New note').fill("it's a duck");
+    await press(live, 'Add');
+    await expect(items(live)).toHaveText(["it's a duck"]);
+    await page.reload();
+    await page.getByRole('tab', { name: 'Live' }).first().click();
+    await expect(items(live)).toHaveText(["it's a duck"]);
+  },
+  // It comes after the notes, which have the file open.
+  'guide/second-tab': async (live) => {
+    const inUse = alert(live).filter({ hasText: 'open somewhere else' });
+    if (await noStorage(live, inUse)) return;
+    await press(live, 'Try again');
+    await expect(inUse).toBeVisible();
+  },
+
+  'guide/by-region': (live) =>
+    changes(live.getByRole('list'), () => choose(live, 'APAC')),
+  'guide/sql-tag': async (live) => {
+    const found = live.getByRole('definition').last();
+    await expect(found).toHaveText('0');
+    await live.getByRole('textbox').fill('EMEA');
+    await expect(found).toHaveText(/^\d{5}$/);
+  },
+  'guide/optional-filters': async (live) => {
+    await choose(live, 'EMEA');
+    await expect(items(live)).toHaveText(Array(5).fill(/EMEA: /));
+  },
+  'guide/sort-by': (live) =>
+    changes(live.getByRole('table'), () => choose(live, 'quantity')),
+  'guide/keep-previous': async (live) => {
+    await expect(items(live)).toHaveCount(12);
+    await changes(live.getByRole('list').last(), () => choose(live, 'APAC'));
+    await expect(items(live)).toHaveCount(12);
+  },
+  'guide/wait-for-value': async (live) => {
+    await expect(live.getByText('The resource is idle')).toBeVisible();
+    await live.getByRole('spinbutton').fill('42');
+    await expect(live.getByText('The resource is resolved')).toBeVisible();
+    await expect(live.getByText(/\w+ \w+, \$[\d.]+/)).toBeVisible();
+  },
+  'guide/chain': async (live) => {
+    await expect(live.getByText('Ana works in EMEA')).toBeVisible();
+    await changes(live.getByRole('list'), () => choose(live, '3'));
+    await expect(live.getByText('Chen works in APAC')).toBeVisible();
+  },
+  'guide/remove': async (live) => {
+    await expect(items(live)).toHaveCount(3);
+    await live.getByRole('button', { name: 'Done' }).first().click();
+    await expect(items(live)).toHaveCount(2);
+  },
+
+  'guide/validate-rows': async (live) => {
+    await expect(items(live)).toHaveCount(3);
+    await live.getByRole('checkbox').check();
+    await expect(alert(live)).toHaveText(/Row 1[^]*at region/);
+    await live.getByRole('checkbox').uncheck();
+    await expect(items(live)).toHaveCount(3);
+  },
+  'guide/parse-function': (live) =>
+    expect(live.getByRole('option')).toHaveCount(6),
+
+  'guide/types': (live) => expect(rows(live)).toHaveCount(11),
+  'guide/dates': async (live) => {
+    await expect(items(live)).toHaveText([/UTC Mar 1/, /zone Feb 28/]);
+    await choose(live, 'Tokyo');
+    await expect(items(live)).toHaveText([/UTC Mar 1/, /zone Mar 1/]);
+  },
+  'guide/picked-date': async (live) => {
+    await expect(items(live)).toHaveCount(5);
+    await live.getByLabel('Ordered on').fill('2027-01-01');
+    await expect(live.getByText('No orders on this day')).toBeVisible();
+  },
+  'guide/columns': (live) =>
+    expect(rows(live)).toContainText(['name', 'id', 'ordered_on']),
+
+  'guide/errors': async (live) => {
+    await expect(live.getByText('Did you mean product?')).toBeVisible();
+    // As in the table on the page.
+    await expect(live).toContainText(/"product",\s+"amount",/);
+    await choose(live, 'SELECT INTERVAL 1 DAY AS wait');
+    await expect(live.getByText('Change these columns: wait')).toBeVisible();
+  },
+
+  'testing/region-totals': async (live) => {
+    await expect(items(live)).toHaveCount(3);
+    await changes(live.getByRole('list'), () =>
+      live.getByRole('slider').fill('490'),
+    );
+  },
+
+  'guide/transaction': async (live) => {
+    await expect(items(live)).toHaveText(['North 12 ducks', 'South 3 ducks']);
+    await press(live, 'Move one, but fail in the middle');
+    await press(live, 'Move one duck');
+    await expect(items(live)).toHaveText(['North 11 ducks', 'South 4 ducks']);
+  },
+
+  'guide/ngrx-store': (live) =>
+    changes(live.getByRole('list'), () => press(live, 'APAC')),
+  'demo/orders-explorer': async (live) => {
+    await expect(items(live)).toHaveCount(3);
+    await live.getByRole('searchbox').fill('no such product');
+    const nothing = live.getByText('No orders match these filters.');
+    await expect(nothing).toBeVisible();
+    await press(live, 'Reset');
+    await expect(nothing).toBeHidden();
+    await expect(live.getByRole('slider')).toHaveValue('0');
+  },
+  'guide/tanstack-query': async (live) => {
+    await expect(items(live)).toHaveCount(5);
+    const time = live.getByText(/Rows from/);
+    const first = (await time.textContent()) ?? '';
+    await changes(live.getByRole('list'), () => press(live, 'APAC'));
+    // From the cache, so with its first time.
+    await changes(live.getByRole('list'), () => press(live, 'EMEA'));
+    await expect(time).toHaveText(first);
+  },
+
+  'guide/tanstack-refresh': (live) => loadsAgain(live),
+
+  'components/styles': async (live) => {
+    await press(live, 'Run');
+    await expect(live.getByText('100 rows')).toBeVisible();
+  },
+  'components/sql-editor': async (live) => {
+    await press(live, 'Run');
+    await expect(rows(live)).toHaveCount(4);
+  },
+  'components/cancel': async (live) => {
+    await press(live, 'Run');
+    await expect(live.getByText('The resource is loading')).toBeVisible();
+    await press(live, 'Cancel');
+    await expect(live.getByText('The resource is idle')).toBeVisible();
+  },
+  'components/columns': async (live) => {
+    await press(live, 'Run');
+    await expect(live.getByRole('columnheader')).toHaveText([
+      'id (number)',
+      'ordered_on (date)',
+      'product (string)',
+    ]);
+    await expect(rows(live).last()).toHaveText(/\w{3} \d+, 2026/);
+  },
+  'components/headless-editor': async (live) => {
+    await press(live, 'Go');
+    await expect(live.getByText('100 rows')).toBeVisible();
+  },
+  'components/schema-tree': async (live) => {
+    await live.getByRole('treeitem', { name: 'orders' }).click();
+    await press(live, 'Count');
+    await expect(live.getByText('main.orders has 100000 rows')).toBeVisible();
+  },
+  'components/headless-tree': async (live) => {
+    const before = await live.getByRole('treeitem').count();
+    await live.getByRole('treeitem', { name: 'orders' }).click();
+    await expect(live.getByRole('treeitem')).not.toHaveCount(before);
+  },
+  'components/file-upload': async (live) => {
+    await pick(live, 'Add files', { name: 'Q1 Sales.csv', text: 'id\n1\n2' });
+    await expect(
+      live.getByRole('treeitem', { name: 'q1_sales' }),
+    ).toBeVisible();
+  },
+  'components/upload-options': async (live) => {
+    await pick(live, 'Add files', { name: 'ducks.log', text: 'id\n1\n2' });
+    await expect(items(live)).toContainText(['ducks']);
+  },
+  'components/dropzone': async (live) => {
+    await pick(
+      live,
+      'choose them',
+      { name: 'ponds.csv', text: 'id\n1' },
+      { name: 'photo.png', text: '' },
+    );
+    await expect(items(live)).toHaveText([
+      'ponds.csv done',
+      'photo.png not taken: type',
+    ]);
+  },
+
+  'examples/revenue-by-region': async (live) => {
+    await expect(items(live)).toHaveCount(3);
+    await changes(live.getByText(/orders match/), () =>
+      live.getByRole('slider').fill('500'),
+    );
+  },
+  'examples/order-search': async (live) => {
     await live.getByRole('searchbox').fill('boots');
-    await expect(live.getByRole('listitem')).toHaveText(
-      Array(5).fill(/Duck boots, \$[\d.]+, \w{3} \d+, 2026/),
+    await expect(items(live)).toHaveText(
+      Array(5).fill(/Duck boots, \w{3} \d+, 2026 \$[\d.]+/),
     );
-    const first = await live.getByRole('listitem').first().textContent();
-    await live.getByRole('button', { name: 'Next' }).click();
-    await expect(live.getByRole('listitem').first()).not.toHaveText(
-      first ?? '',
-    );
-    await live.getByRole('button', { name: 'Previous' }).click();
-    await expect(live.getByRole('listitem').first()).toHaveText(first ?? '');
+    const first = (await items(live).first().textContent()) ?? '';
+    await press(live, 'Next');
+    await expect(items(live).first()).not.toHaveText(first);
+    await press(live, 'Previous');
+    await expect(items(live).first()).toHaveText(first);
     await live.getByRole('searchbox').fill('no such product');
     await expect(live.getByText('No orders')).toBeVisible();
-  });
-
-  await test.step('csv viewer', async () => {
-    const live = await example(page, 'examples/csv-viewer');
-    const open = (csv: string) =>
-      live.getByLabel('CSV file').setInputFiles({
-        name: 'any.csv',
-        mimeType: 'text/csv',
-        buffer: Buffer.from(csv),
-      });
+  },
+  'examples/csv-viewer': async (live) => {
+    const open = (text: string) =>
+      live
+        .getByLabel('CSV file')
+        .setInputFiles(asFiles([{ name: 'any.csv', text }]));
     await open('duck,price\nTeal,7.25\nMallard,12.5');
-    await expect(live.getByRole('row')).toHaveText([
+    await expect(rows(live)).toHaveText([
       /duck\s*price/,
       /Teal\s*7.25/,
       /Mallard\s*12.5/,
     ]);
     await open('city,people\nGdańsk,486000');
-    await expect(live.getByRole('row')).toHaveText([
-      /city\s*people/,
-      /Gdańsk\s*486000/,
-    ]);
-  });
-
-  await test.step('notes', async () => {
-    const live = await example(page, 'examples/notes');
+    await expect(rows(live)).toHaveText([/city\s*people/, /Gdańsk\s*486000/]);
+  },
+  'examples/notes': async (live) => {
     await expect(live.getByText('No notes yet')).toBeVisible();
     for (const note of ["it's a duck", 'second']) {
       await live.getByLabel('New note').fill(note);
-      await live.getByRole('button', { name: 'Add' }).click();
+      await press(live, 'Add');
       await expect(live.getByText(note)).toBeVisible();
     }
-    await expect(live.getByRole('listitem')).toHaveText([
-      "it's a duck",
-      'second',
-    ]);
-  });
-
-  await test.step('sql editor', async () => {
-    const live = await example(page, 'examples/sql-editor');
-    const run = async (text?: string) => {
-      if (text) await live.getByLabel('SQL').fill(text);
-      await live.getByRole('button', { name: 'Run' }).click();
+    await expect(items(live)).toHaveText(["it's a duck", 'second']);
+  },
+  'examples/sql-editor': async (live) => {
+    const run = async (text: string) => {
+      await live.getByLabel('SQL').fill(text);
+      await press(live, 'Run');
     };
-    await run();
+    await press(live, 'Run');
     await expect(live.getByText('Did you mean product?')).toBeVisible();
     await run('SELECT product FROM orders ORDER BY id LIMIT 1');
     await expect(live.getByText(/"product": "/)).toBeVisible();
     // DuckDB runs this one, but its result cannot be read.
     await run('SELECT INTERVAL 1 DAY AS wait');
-    await expect(live.getByText(/holds INTERVAL values/)).toBeVisible();
-  });
-
-  await test.step('ngrx store with zod', async () => {
-    const live = await example(page, 'examples/ngrx-zod');
-    await expect(live.getByRole('listitem')).toHaveText(
-      Array(5).fill(/EMEA, \w{3} \d+, 2026: \$[\d.]+/),
+    await expect(alert(live)).toHaveText(/holds INTERVAL values/);
+  },
+  'examples/ngrx-zod': async (live) => {
+    await expect(items(live)).toHaveText(
+      Array(5).fill(/EMEA, \w{3} \d+, 2026 \$[\d.]+/),
     );
-    await live.getByLabel('Region').selectOption('APAC');
-    await expect(live.getByRole('listitem')).toHaveText(
-      Array(5).fill(/APAC, /),
-    );
+    await choose(live, 'APAC');
+    await expect(items(live)).toHaveText(Array(5).fill(/APAC, /));
     await live.getByRole('checkbox').check();
-    await expect(live.getByText(/Row 0[^]*at amount/)).toBeVisible();
+    await expect(alert(live)).toHaveText(/Row 0[^]*at amount/);
     await live.getByRole('checkbox').uncheck();
-    await expect(live.getByRole('listitem')).toHaveCount(5);
-  });
+    await expect(items(live)).toHaveCount(5);
+  },
 
-  await test.step('ngrx store', async () => {
-    const live = await example(page, 'guide/ngrx');
-    await live.getByLabel('Region').selectOption('EMEA');
-    await expect(live.getByRole('row')).toContainText(['Region', 'EMEA']);
-    await live.getByRole('searchbox').fill('no such product');
-    await expect(
-      live.getByText('No orders match these filters.'),
-    ).toBeVisible();
-  });
+  // Its own tests are in workbench.spec.ts.
+  workbench: (live) =>
+    expect(
+      live
+        .frameLocator('iframe')
+        .getByRole('treeitem')
+        .filter({ hasText: 'ducks' }),
+    ).toBeVisible(),
+};
 
-  await test.step('tanstack query', async () => {
-    const live = await example(page, 'guide/tanstack-query');
-    await live.getByRole('button', { name: 'APAC' }).click();
-    await expect(live.getByText(/APAC rows fetched from DuckDB/)).toBeVisible();
-    await expect(live.getByRole('row').nth(1)).toContainText('APAC');
-  });
+/** These two keep a file, which not every browser allows in the private windows of Playwright. */
+const NEED_STORAGE = ['guide/kept-notes', 'guide/second-tab'];
 
-  await test.step('live demo', async () => {
-    await example(page, 'demo/');
-    const workbench = page.frameLocator('iframe[title="SQL workbench"]');
-    await expect(
-      workbench.getByRole('treeitem').filter({ hasText: 'ducks' }),
-    ).toBeVisible();
-  });
+async function noStorage(live: Locator, otherwise: Locator) {
+  const refused = live
+    .getByText('no private storage')
+    .filter({ visible: true });
+  await expect(refused.or(otherwise)).toBeVisible();
+  return refused.isVisible();
+}
 
-  expect(errors).toEqual([]);
+// One page for all tests, in order. So DuckDB downloads and starts once, as for a reader.
+test.describe.configure({ mode: 'default', timeout: 120_000 });
+let context: BrowserContext;
+let page: Page;
+let errors: string[] = [];
+
+test.beforeAll(async ({ browser }) => {
+  context = await browser.newContext();
+  page = await context.newPage();
+  page.on('pageerror', (error) => errors.push(error.message));
+});
+test.beforeEach(() => {
+  errors = [];
+});
+test.afterAll(() => context.close());
+
+/** Goes to a page of the docs with a click in the sidebar, so that DuckDB keeps running. */
+async function visit(path: string) {
+  const sidebar = page.locator('.VPSidebar');
+  if (path === '') return void (await page.goto(`${SITE}/`));
+  // The home page has none, and neither has a new tab.
+  if (!(await sidebar.isVisible())) await page.goto(`${SITE}/api`);
+  await sidebar.locator(`a[href="/ngx-duckkit/${path}"]`).click();
+  await expect(page).toHaveURL(`${SITE}/${path}`);
+}
+
+for (const { path, examples } of PAGES) {
+  test(`/${path}: ${examples.join(', ')}`, async () => {
+    await visit(path);
+    const cards = page.getByRole('group', { name: /^Example / });
+    await expect(cards).toHaveCount(examples.length);
+
+    for (const [i, name] of examples.entries()) {
+      await test.step(name, async () => {
+        const card = cards.nth(i);
+        const live = card.getByRole('tabpanel', { name: 'Live' });
+        await card.getByRole('tab', { name: 'Live' }).click();
+        await expect(live.getByText('Starting DuckDB')).toHaveCount(0);
+        if (name !== 'workbench' && !NEED_STORAGE.includes(name)) {
+          await expect(card.locator('.note')).toHaveText(
+            /^(Ready|Running in your browser|DuckDB started in [\d.]+ s)$/,
+          );
+        }
+        await CHECKS[name]?.(live);
+      });
+    }
+
+    await test.step('accessibility', async () => {
+      const { violations } = await new AxeBuilder({ page })
+        .include('.vp-doc')
+        .analyze();
+      expect(
+        violations.map(({ id, nodes }) => [id, nodes.map((n) => n.html)]),
+      ).toEqual([]);
+    });
+
+    await test.step('fits a phone', async () => {
+      const size = page.viewportSize();
+      await page.setViewportSize({ width: 375, height: 812 });
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth - innerWidth,
+        ),
+      ).toBe(0);
+      if (size) await page.setViewportSize(size);
+    });
+
+    expect(errors).toEqual([]);
+  });
+}
+
+test('every check is for an example in the docs', () => {
+  const examples = PAGES.flatMap((it) => it.examples);
+  expect(Object.keys(CHECKS).filter((it) => !examples.includes(it))).toEqual(
+    [],
+  );
+});
+
+test('shows the code of an example, all of it, and its other files', async () => {
+  await visit('guide/queries');
+  const card = page.getByRole('group', { name: 'Example by-region.ts' });
+  const code = card.getByRole('tabpanel', { name: 'Code' });
+  await expect(code).toContainText('sqlResource<Order>');
+  await expect(code.getByText('@Component').first()).toBeHidden();
+  await press(code, 'Show the whole file');
+  await expect(code.getByText('@Component').first()).toBeVisible();
+
+  // The two tabs work with the arrow keys too.
+  await card.getByRole('tab', { name: 'Code' }).press('ArrowRight');
+  await expect(card.getByRole('tab', { name: 'Live' })).toBeFocused();
+  await expect(items(card)).toHaveCount(5);
+
+  await visit('guide/getting-started');
+  const orders = page.getByRole('group', { name: 'Example orders.ts' });
+  const config = orders.getByText('provideDuckDB').last();
+  await expect(config).toBeHidden();
+  await press(orders, 'app.config.ts');
+  await expect(config).toBeVisible();
+});
+
+test('keeps DuckDB running from page to page', async () => {
+  for (const path of ['examples/revenue-by-region', 'examples/order-search']) {
+    await visit(path);
+    await expect(items(page.locator('.live')).first()).toContainText('$');
+  }
+  await expect(page.locator('.note')).toHaveText('Running in your browser');
 });

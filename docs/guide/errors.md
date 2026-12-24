@@ -1,40 +1,69 @@
 ---
-description: Every error the library throws, and how to handle it.
+description: Every error the library throws, and what to do about it.
 ---
 
 # Errors
 
-Every error is a `DuckkitError` with a `code`. Check the class or the `code`, as messages may change. Only a query that is cancelled, or replaced by a newer one, rejects with something else: its signal's `AbortError`, as in `fetch()`.
+Every error has a `code` and a class. Check one of these, not the message, as messages can change. Press **Live** and choose some wrong SQL, to see what you get:
 
-| Class                   | `code`                                                                                  | When                                                                                                                                                                                                                                                     | Also has                                                                                  |
-| ----------------------- | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `DuckDBStartError`      | `not-in-browser`, `bad-bundle`, `storage-unsupported`, `storage-in-use`, `start-failed` | DuckDB did not start: on the server, a bundle without a worker script, a file in [`opfs()`](/guide/persistence) that cannot be kept or is open in another tab, or the worker, the download, one of `tables` or `init` failed                             | `cause`, the original error, whose message it keeps, after the table's name if one failed |
-| `SqlQueryError`         | `query-failed`                                                                          | DuckDB rejected the query                                                                                                                                                                                                                                | `query`, `kind`, `subtype`, `position`, `identifier`, `candidates`                        |
-| `SqlResultError`        | `duplicate-columns`, `unsupported-type`                                                 | DuckDB ran the query, but its result cannot become rows                                                                                                                                                                                                  | `columns`, `query`                                                                        |
-| `SqlRowValidationError` | `row-invalid`                                                                           | A row does not match the schema                                                                                                                                                                                                                          | `issues`, `index`                                                                         |
-| `DuckkitError`          | `no-provider`, `destroyed`, `worker-failed`, `unknown-table`, `refresh-failed`          | No `provideDuckDB()` in scope; `DuckDB` used after its injector was destroyed, or destroyed while the query ran; or the worker failed after DuckDB had started; `DuckDB.refresh()` got a name that is not in `tables`, or could not load the table again | `cause`, the original error, for `refresh-failed`                                         |
+<Example name="guide/errors" />
 
-```ts
-const error = orders.error();
-if (error instanceof SqlQueryError) {
-  // Mark the error in an editor, and offer DuckDB's suggestions.
-  editor.mark(error.position, error.message, error.candidates);
-} else if (error instanceof DuckDBStartError) {
-  notice.set('The database could not start in this browser.');
-}
-```
+## SqlQueryError
 
-For `SELECT nam FROM orders`, a `SqlQueryError` has:
+DuckDB did not take the query: `query-failed`. It tells you a lot, for example to mark the place in an editor:
 
-| Field        | Value                                        |
-| ------------ | -------------------------------------------- |
-| `kind`       | `'Binder'`                                   |
-| `subtype`    | `'COLUMN_NOT_FOUND'`                         |
-| `position`   | `7`, an index in `query.text`                |
-| `identifier` | `'nam'`                                      |
-| `candidates` | `['name', 'amount']`, what DuckDB suggests   |
-| `message`    | DuckDB's message, with the line it points at |
+| Field        | For `SELECT produc FROM orders`                                          |
+| ------------ | ------------------------------------------------------------------------ |
+| `kind`       | `'Binder'`                                                               |
+| `subtype`    | `'COLUMN_NOT_FOUND'`                                                     |
+| `position`   | `7`: where it is in `query.text`                                         |
+| `identifier` | `'produc'`: the name it did not find                                     |
+| `candidates` | `['product', 'amount', …]`: names to use in its place, the closest first |
+| `query`      | the query that failed, as `{ text, params }`                             |
+| `message`    | DuckDB's own message, with the line it is about                          |
 
-Fields that DuckDB does not report are `undefined`, and `candidates` is then empty.
+A field is `undefined` when DuckDB does not say, and `candidates` is then an empty list.
 
-`isDuckkitError(error)` also recognises errors from another copy of the library, where `instanceof` fails. `DUCKKIT_ERROR_CODE` lists every code. New ones may come in minor versions, so give a `switch` over them a `default`.
+## DuckDBStartError
+
+DuckDB did not start. The next query tries again.
+
+| `code`                | Why                                                                                               |
+| --------------------- | ------------------------------------------------------------------------------------------------- |
+| `start-failed`        | The download, the worker, one of your `tables` or `init` failed. The original error is in `cause` |
+| `storage-in-use`      | The file of [`opfs()`](/guide/persistence#one-tab-at-a-time) is open in another tab               |
+| `storage-unsupported` | [`opfs()`](/guide/persistence#where-it-does-not-work) cannot keep data here                       |
+| `not-in-browser`      | There is no browser, as on a server                                                               |
+| `bad-bundle`          | Your `bundles` have no worker script                                                              |
+
+## SqlResultError
+
+DuckDB ran the query, but its result cannot become rows. `columns` names the columns. [What to do](/guide/results#values-that-do-not-fit) depends on the type.
+
+| `code`              | Why                                         |
+| ------------------- | ------------------------------------------- |
+| `duplicate-columns` | Two columns have the same name              |
+| `unsupported-type`  | A value that JavaScript cannot hold or read |
+
+## SqlRowValidationError
+
+A row does not match your schema: `row-invalid`. It has `issues` and `index`. See [Validating rows](/guide/validation#when-a-row-is-wrong).
+
+## Other errors
+
+These are plain `DuckkitError`s:
+
+| `code`           | Why                                                                                                                    |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `no-provider`    | There is no `provideDuckDB()` in your app                                                                              |
+| `destroyed`      | `DuckDB` was used after its app was destroyed, or the injector of its route                                            |
+| `worker-failed`  | DuckDB crashed: see [If the worker fails](/guide/good-to-know#if-the-worker-fails)                                     |
+| `refresh-failed` | `refresh()` could not [load the table again](/guide/loading-data#loading-newer-data). The original error is in `cause` |
+| `unknown-table`  | `refresh()` got a name that is not in your `tables`                                                                    |
+
+A query that you cancel, or that a newer one replaces, fails with an `AbortError`, as in `fetch()`.
+
+## Good to know
+
+- `isDuckkitError(error)` also works when your app has two copies of the library. `instanceof` does not.
+- `DUCKKIT_ERROR_CODE` has every code. New ones can come in minor versions, so give your `switch` a `default`.

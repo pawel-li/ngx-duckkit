@@ -1,0 +1,43 @@
+/*
+ * Tailwind CSS for the examples with styled components. In an app
+ * this is two lines: see "Set up the styles" in the docs. Here, the
+ * docs around the examples have styles of their own. So the reset
+ * of Tailwind (preflight) is left out, and `.tailwind` below does
+ * the same for the examples alone.
+ */
+@layer theme, base, live-example, components, utilities;
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/utilities.css' layer(utilities) source(none);
+@import '../../../../../libs/ngx-duckkit/theme.css';
+@source '../../../../../libs/*/ui/src/*.ts';
+@source '.';
+
+@layer base {
+  .tailwind {
+    :where(*, ::before, ::after) {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      border: 0 solid;
+    }
+
+    :where(ul, ol) {
+      list-style: none;
+    }
+
+    :where(button, input) {
+      border-radius: 0;
+      background-color: transparent;
+      color: inherit;
+      font: inherit;
+    }
+
+    :where(svg) {
+      display: block;
+    }
+
+    :where(table) {
+      border-collapse: collapse;
+    }
+  }
+}

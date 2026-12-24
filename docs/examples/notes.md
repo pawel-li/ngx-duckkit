@@ -1,15 +1,15 @@
+---
+description: Insert a row, then read the table again.
+---
+
 # Write, then read again
 
-A write goes through `DuckDB.query()`; then `reload()` reads the table again.
+Write with `DuckDB.query()`. Then call `reload()` to read the table again.
 
-<LiveExample name="notes" />
+<Example name="examples/notes" live />
 
-## The code
+## How it works
 
-<<< ../../apps/demo/src/app/examples/notes.ts
-
-## What to notice
-
-- `INSERT` values are bound like any others.
-- The database lives in memory, so the notes are gone after a page reload.
-- To write several statements in one transaction, use a connection of your own: see [Good to know](/guide/good-to-know).
+- The text of the note goes into the `INSERT` as a value, like in any other query.
+- The database is in memory, so the notes are gone after a reload. [Keep the database](/guide/persistence) to keep them.
+- To write in several steps that belong together, use [a transaction](/guide/good-to-know#connection-is-shared).

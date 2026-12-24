@@ -1,52 +1,72 @@
 ---
-description: How DuckDB types arrive in JavaScript.
+description: How DuckDB's types arrive in JavaScript.
 ---
 
 # Results and types
 
-Rows are plain objects, which JSON can serialise unless they hold a `BLOB`:
+Each row is a plain object. This is what the values in it are:
 
-| DuckDB type                    | JavaScript value                                                                        |
-| ------------------------------ | --------------------------------------------------------------------------------------- |
-| `INTEGER`, `DOUBLE`, …         | `number`                                                                                |
-| `BIGINT`, `UBIGINT`, `HUGEINT` | `number`, or `bigint` with `bigint: 'bigint'`                                           |
-| `DECIMAL`                      | `number` (cast to `VARCHAR` in SQL to keep exact); without decimals, as `BIGINT`        |
-| `DATE`, `TIMESTAMP`            | epoch milliseconds, as `DatePipe` accepts                                               |
-| `TIME`                         | milliseconds since midnight                                                             |
-| `LIST`, `STRUCT`, `MAP`        | arrays and objects, with their values converted                                         |
-| `VARCHAR`, `ENUM`, `UUID`      | `string`                                                                                |
-| `BOOLEAN`                      | `boolean`                                                                               |
-| `BLOB`                         | `Uint8Array`                                                                            |
-| `BIT`, `BIGNUM`                | DuckDB's internal bytes: cast to `VARCHAR` in SQL                                       |
-| `INTERVAL`                     | an error: use `epoch(duration)` for seconds, or cast to `VARCHAR`                       |
-| `UNION`                        | the member's value; an error when a member is a `DECIMAL`, `TIME`, `INTERVAL` or nested |
+<Example name="guide/types" live />
 
-A value that JavaScript cannot hold is an error, never a wrong value. The query then fails with a `SqlResultError` that names the column:
+| DuckDB                                | JavaScript                                                                      |
+| ------------------------------------- | ------------------------------------------------------------------------------- |
+| `INTEGER`, `DOUBLE` and other numbers | `number`                                                                        |
+| `BIGINT`, `HUGEINT`, and unsigned     | `number`, or `bigint` with the option [`bigint: 'bigint'`](/api#provide-duckdb) |
+| `DECIMAL`                             | the nearest `number`; without decimals, the same as `BIGINT`                    |
+| `DATE`, `TIMESTAMP`                   | `number`: milliseconds since 1970, which Angular's `DatePipe` takes             |
+| `TIME`                                | `number`: milliseconds since midnight                                           |
+| `VARCHAR`, `ENUM`, `UUID`             | `string`                                                                        |
+| `BOOLEAN`                             | `boolean`                                                                       |
+| `LIST`                                | an array                                                                        |
+| `STRUCT`, `MAP`                       | an object                                                                       |
+| `UNION`                               | the value it holds                                                              |
+| `BLOB`                                | `Uint8Array`                                                                    |
+| `NULL`                                | `null`                                                                          |
 
-- **Integers beyond 2^53 − 1**, such as `hash()` values and snowflake ids. Cast them to `VARCHAR` in SQL, or set `bigint: 'bigint'` to get every 64-bit integer, `count(*)` included, as a `bigint`.
-- **Dates out of range**, such as `'infinity'`.
-- **Structs with unnamed fields**, such as `(a, b)`. Name them: `{'a': a, 'b': b}`.
-- **Two columns with the same name**, as `SELECT *` over a join often gives. Rename one with `AS`, join with `USING (id)`, or leave one out with `SELECT * EXCLUDE (b.name)`.
+## Values that do not fit {#values-that-do-not-fit}
 
-## Columns
+When JavaScript cannot hold a value, you do not get a wrong one in its place. The query fails with a `SqlResultError` that names the column. Change the column in your SQL:
 
-`runner.columns()` of the [SQL editor](/components/sql-editor#columns) and `tableToColumns()` say which of these a column holds: `'number'`, `'bigint'`, `'string'`, `'boolean'`, `'date'`, `'timestamp'`, `'timestamptz'`, `'time'`, `'list'`, `'struct'`, `'map'`, `'blob'`, or `'other'` for an `INTERVAL` or a `UNION`. This is not the DuckDB type: a `UUID` is a `'string'`, and a `HUGEINT` a `'number'` or a `'bigint'`. For that one, run `DESCRIBE`.
+| The problem                                                          | What to do                                                                       |
+| -------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| a number above 2^53 − 1, such as a long id                           | `id::VARCHAR`, or the option `bigint: 'bigint'`                                  |
+| an `INTERVAL`                                                        | `epoch(wait)` for seconds, or `wait::VARCHAR`                                    |
+| a date such as `'infinity'`                                          | leave it out, or cast it to `VARCHAR`                                            |
+| a struct without names, such as `(a, b)`                             | give it names: `{'a': a, 'b': b}`                                                |
+| two columns with one name, as in `SELECT *` with a `JOIN`            | rename one with `AS`, join with `USING (id)`, or use `SELECT * EXCLUDE (b.name)` |
+| a `UNION` with a `DECIMAL`, `TIME`, `INTERVAL`, list or struct in it | take one member out with `union_extract(…)`, or cast it to `VARCHAR`             |
 
-## Dates and time zones
+Three types give no error, so cast them to `VARCHAR` yourself when you need them exactly:
 
-A `DATE` arrives as midnight UTC, and a `TIMESTAMP` as its wall-clock time in UTC. Format both in UTC, or people west of it see the day before:
+- `BIT` and `BIGNUM` arrive as DuckDB's own bytes.
+- A `DECIMAL` with more than about 15 digits is rounded.
 
-```html
-{{ order.ordered_on | date: 'mediumDate' : 'UTC' }}
-```
+## Dates and time zones {#dates-and-time-zones}
 
-A `Date` that you pass as a value is sent as its instant in UTC, so one made from a row matches that row.
+A `DATE` arrives as midnight in UTC. Format it in UTC too. If you do not, people in America see the day before:
 
-A date the user picked is different: it is midnight in their time zone, which east of UTC is still the day before. Pass those as text:
+<Example name="guide/dates" />
 
-```ts
-import { formatDate } from '@angular/common';
+The same is true for a `TIMESTAMP`.
 
-sql`SELECT * FROM orders WHERE ordered_on = ${formatDate(picked, 'yyyy-MM-dd', 'en-US')}`;
-sql`SELECT * FROM visits WHERE started_at >= ${formatDate(from, 'yyyy-MM-dd HH:mm:ss', 'en-US')}`;
-```
+### A date that the user picks
+
+Send it as text, `'2026-03-01'`. An `<input type="date">` already gives you that:
+
+<Example name="guide/picked-date" />
+
+A date picker that gives a `Date` is different. The date starts at midnight where the user is, and east of UTC that is still the day before in UTC. Turn it into text first: `formatDate(picked, 'yyyy-MM-dd', 'en-US')`. For a `TIMESTAMP`, use `'yyyy-MM-dd HH:mm:ss'`.
+
+A `Date` that you made from a value in a row needs none of this. It matches that row, unless the `TIMESTAMP` has microseconds. A `Date` has only milliseconds.
+
+## Names and types of the columns {#columns}
+
+`tableToColumns()` tells you what is in each column, also when there are no rows:
+
+<Example name="guide/columns" />
+
+The type is one of `'number'`, `'bigint'`, `'string'`, `'boolean'`, `'date'`, `'timestamp'`, `'timestamptz'`, `'time'`, `'list'`, `'struct'`, `'map'`, `'blob'` or `'other'`.
+
+It says what you get in JavaScript, not DuckDB's own type. A `UUID` is a `'string'`, for example. For DuckDB's type, run `DESCRIBE orders`.
+
+The [SQL editor](/components/sql-editor#columns) gives you the same list as `runner.columns()`.

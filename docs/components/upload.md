@@ -1,70 +1,77 @@
 ---
-description: Drop CSV, Parquet and JSON files into DuckDB tables, from Angular.
+description: Turn CSV, Parquet and JSON files into DuckDB tables, from Angular.
 ---
 
 # File upload
 
-`ngx-duckkit-upload` turns files that people drop or pick into DuckDB tables. Nothing is sent to a server.
+People drop files, or choose them, and each one becomes a table. Nothing goes to a server.
+
+<Example name="components/file-upload" live />
+
+A file `Q1 Sales.csv` becomes the table `q1_sales`. When a file does not work, the list says why.
+
+## Install
 
 ```bash
 npm install ngx-duckkit-upload ngx-duckkit @duckdb/duckdb-wasm
 ```
 
-For the styled component, [set up the styles](/components/#styles).
+Then [set up the styles](/components/#styles).
 
-## Use it
+## dk-file-upload {#dk-file-upload}
 
-```html
-<dk-file-upload (imported)="schema.reload()" />
-```
+| Input or output      | What it is for                                                                              |
+| -------------------- | ------------------------------------------------------------------------------------------- |
+| `(imported)`         | The files that are tables now, each with its `table` and `rowCount`                         |
+| `[importer]`         | Your own [`fileImports()`](#fileimports), to change its options                             |
+| `[maxSize]`          | The largest file to take, in bytes                                                          |
+| `disabled`           | Takes no files                                                                              |
+| `class`, `[classes]` | Classes for the upload, and for its parts: `dropzone`, `button`, `hint`, `item` and `error` |
 
-`Q1 Sales.csv` becomes the table `q1_sales`. The component lists each file with its rows, or why it failed.
+What you put between the tags replaces the text under the button.
 
-| Input or output | Purpose                                                            |
-| --------------- | ------------------------------------------------------------------ |
-| `[importer]`    | Your own `fileImports()`, to give it options                       |
-| `[maxSize]`     | The largest file to take, in bytes                                 |
-| `disabled`      | Takes no files; the browser does not open a dropped one either     |
-| `[classes]`     | Classes for `dropzone`, `button`, `hint`, `item` and `error`       |
-| `(imported)`    | The files that became tables, each with its `table` and `rowCount` |
+## fileImports() {#fileimports}
 
-Content replaces the text under the button.
+This is the part that makes the tables. Give it options here:
 
-## fileImports()
+<Example name="components/upload-options" region="importer" live />
 
-```ts
-import { FILE_READERS, fileImports } from 'ngx-duckkit-upload';
+| Option       | What it does                                                                                                              |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------- |
+| `onConflict` | When there is a table with that name: `'rename'` makes `sales_2`, `'replace'` replaces it. `'rename'` if you leave it out |
+| `schema`     | The schema for the tables. `main` if you leave it out                                                                     |
+| `readers`    | Which files to read, and the DuckDB function for each. CSV, TSV, Parquet, JSON and JSON Lines if you leave it out         |
+| `injector`   | Only when you call it outside a class field or a constructor                                                              |
 
-readonly importer = fileImports({
-  onConflict: 'replace',
-  readers: { ...FILE_READERS, '.log': 'read_csv' },
-});
-```
+It gives you:
 
-| Option       | Purpose                                                                                                      |
-| ------------ | ------------------------------------------------------------------------------------------------------------ |
-| `onConflict` | When the table exists: `'rename'` (default) makes `sales_2`, `'replace'` replaces it                         |
-| `schema`     | The schema for the tables. Defaults to `main`                                                                |
-| `readers`    | File extensions, and the DuckDB function that reads each. Defaults to CSV, TSV, Parquet, JSON and JSON Lines |
+| Member        | What it does                                                                                         |
+| ------------- | ---------------------------------------------------------------------------------------------------- |
+| `add(files)`  | Makes the tables, one after the other. The promise gives the files when all are done. It never fails |
+| `imports()`   | Every file and its `status`: `'waiting'`, `'loading'`, `'done'` or `'error'`                         |
+| `dismiss(id)` | Takes a file off the list. Its table stays                                                           |
+| `accept`      | The file types, for a dropzone                                                                       |
 
-It gives `add(files)`, `imports()` with the state of each file, `dismiss(id)`, and `accept` for a dropzone.
+## Good to know
 
-Rows of a CSV file that are shorter than the others get `NULL` in the columns they lack.
+- The tables are gone after a reload, unless you [keep the database](/guide/persistence).
+- A file is in memory twice for a moment: once as a file and once as a table.
+- When a row in a CSV file is shorter than the others, its missing columns are `NULL`.
+- DuckDB gets its Parquet and JSON readers from `extensions.duckdb.org` when it first needs them. CSV needs no download.
 
-The tables are gone after a reload, unless you [keep the database](/guide/persistence).
+## Headless: dkDropzone {#headless-dkdropzone}
 
-::: info Size
-A file is read into memory, copied into a table and let go of, so for a moment it takes twice its size. DuckDB downloads its Parquet and JSON readers from `extensions.duckdb.org` on first use.
-:::
+It takes the files and checks them. The rest is yours:
 
-## Headless: dkDropzone
+<Example name="components/dropzone" live />
 
-Takes files and checks them, and leaves the rest to you:
+| Input or output | What it is for                                                                         |
+| --------------- | -------------------------------------------------------------------------------------- |
+| `(dropped)`     | The files that it takes                                                                |
+| `(rejected)`    | The files that it does not take, each with a `reason`: `'type'`, `'size'` or `'count'` |
+| `[accept]`      | The file types                                                                         |
+| `[maxSize]`     | The largest file, in bytes                                                             |
+| `[multiple]`    | `false` for one file at a time                                                         |
+| `[disabled]`    | Takes no files                                                                         |
 
-```html
-<div dkDropzone #zone="dkDropzone" [accept]="importer.accept" (dropped)="importer.add($event)">
-  <button type="button" (click)="zone.open()">Choose files</button>
-</div>
-```
-
-It has `accept`, `multiple`, `maxSize` and `disabled`. `(rejected)` gives each file it did not take, with the reason: `type`, `size` or `count`. While files are over it, it has a `data-dragging` attribute, for `data-dragging:bg-accent` in Tailwind.
+`open()` opens the file picker of the browser. While files are over it, the element has a `data-dragging` attribute for your CSS.

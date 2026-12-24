@@ -1,17 +1,17 @@
-# SQL editor with error hints
+---
+description: Run SQL that the user types, and say what is wrong with it.
+---
 
-A plain text field and `sqlResource()`, with nothing else to install. For highlighting, completion and marks in the text, use the [SQL editor component](/components/sql-editor).
+# A small SQL editor
 
-Runs SQL that the user typed, and shows where it went wrong. The query below has a typo: press _Run_ to see the hint.
+A plain text field that runs what the user types. There is a mistake in the query: press **Run** to see what DuckDB says about it.
 
-<LiveExample name="sql-editor" />
+<Example name="examples/sql-editor" live />
 
-## The code
+## How it works
 
-<<< ../../apps/demo/src/app/examples/sql-editor.ts
+- `toSqlQuery()` says that you trust the whole text. Use it only for SQL that the user wrote, and never to put values into a text.
+- `SqlQueryError` gives the names that DuckDB suggests, and the `position` of the mistake.
+- `SELECT * FROM orders` without a `LIMIT` gives 100,000 rows here. In an app, set a limit.
 
-## What to notice
-
-- `toSqlQuery()` marks the text as trusted. Use it only when the whole text is the user's own query, never to add values.
-- `SqlQueryError` also has `position`, to mark the place in an editor.
-- Add a `LIMIT` around queries whose size you do not control.
+For colors, suggestions and marks in the text, use the [SQL editor component](/components/sql-editor).

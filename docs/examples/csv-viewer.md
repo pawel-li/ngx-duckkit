@@ -1,17 +1,17 @@
+---
+description: Read a CSV file that the user picks, without an upload.
+---
+
 # Open a CSV file
 
-This is the code to do it yourself. The [upload component](/components/upload) also takes dropped files, Parquet and JSON.
+Pick a CSV file from your computer. DuckDB reads it in the page and finds out what the columns are. The file does not leave your browser.
 
-The user picks a CSV file and DuckDB reads it in the page. Nothing is uploaded. DuckDB works out the columns and their types.
+<Example name="examples/csv-viewer" live />
 
-<LiveExample name="csv-viewer" />
+## How it works
 
-## The code
+- `database()` gives the DuckDB-WASM API, here to give DuckDB the text of the file.
+- The query returns `undefined` until there is a table, so nothing runs before that.
+- For a very large file, use `registerFileHandle()`. It does not read all of it into memory first.
 
-<<< ../../apps/demo/src/app/examples/csv-viewer.ts
-
-## What to notice
-
-- `database()` gives the DuckDB-WASM API, here to register a file.
-- The resource stays idle until there is a table, because its query function returns `undefined`.
-- For a very large file, use `registerFileHandle()`, which does not read it all into memory first.
+The [file upload](/components/upload) does this for you. It also takes dropped files, Parquet and JSON.

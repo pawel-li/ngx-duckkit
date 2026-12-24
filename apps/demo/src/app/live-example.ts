@@ -1,49 +1,63 @@
-import { DecimalPipe, NgComponentOutlet } from '@angular/common';
+import { NgComponentOutlet } from '@angular/common';
 import {
-  ChangeDetectionStrategy,
   Component,
   Type,
+  effect,
   inject,
   input,
+  output,
 } from '@angular/core';
-import { DuckDB } from 'ngx-duckkit';
+import { DuckDB, DuckDBStatus } from 'ngx-duckkit';
+import { Tailwind } from './components/tailwind';
 import { startTime } from './demo/load-time';
 
-/** An example on a docs page, with a notice above it while DuckDB starts. */
+/** What the card around an example shows about its database. */
+export interface LiveStatus {
+  readonly state: DuckDBStatus;
+  /** How long DuckDB took to start, if this example started it. */
+  readonly seconds: number | undefined;
+  /** Why DuckDB is not running. */
+  readonly message: string | undefined;
+}
+
+/**
+ * An example on a docs page. Its look comes from
+ * `docs/.vitepress/theme/live-example.css`.
+ */
 @Component({
   selector: 'app-live-example',
-  imports: [DecimalPipe, NgComponentOutlet],
+  imports: [NgComponentOutlet, Tailwind],
   template: `
-    @switch (duckdb.status()) {
-      @case ('loading') {
-        <p class="notice">
-          Starting DuckDB in a Web Worker. Its WebAssembly file (about 8 MB)
-          downloads once; the browser caches it after that.
-        </p>
+    @if (tailwind()) {
+      @defer (on immediate) {
+        <app-tailwind
+          class="live-example"
+          [component]="component()"
+        />
       }
-      @case ('ready') {
-        @if (startTime(); as ms) {
-          <p class="notice">
-            DuckDB took {{ ms / 1000 | number: '1.1-1' }} s to start and
-            generate 100,000 orders. The queries after that run in this page,
-            with no server.
-          </p>
-        }
-      }
-      @case ('error') {
-        <p class="notice error">
-          DuckDB is not running: {{ duckdb.error()?.message }}
-        </p>
-      }
+    } @else {
+      <div class="live-example">
+        <ng-container [ngComponentOutlet]="component()" />
+      </div>
     }
-    <ng-container [ngComponentOutlet]="component()" />
   `,
-  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class LiveExample {
   readonly component = input.required<Type<unknown>>();
+  /** Whether it has styled components, which need Tailwind CSS. */
+  readonly tailwind = input(false);
+  readonly status = output<LiveStatus>();
 
-  protected readonly duckdb = inject(DuckDB);
-  /** How long DuckDB took to start, shown so the timings include the cold start. */
-  protected readonly startTime = startTime();
+  constructor() {
+    const duckdb = inject(DuckDB);
+    const started = startTime();
+    effect(() => {
+      const ms = started();
+      this.status.emit({
+        state: duckdb.status(),
+        seconds: ms === undefined ? undefined : ms / 1000,
+        message: duckdb.error()?.message,
+      });
+    });
+  }
 }

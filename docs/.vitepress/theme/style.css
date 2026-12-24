@@ -1,9 +1,11 @@
-/* Amber, as a rubber duck. */
+/* Amber, as a rubber duck. As text it is darker, to read well on gray and in a tip too. */
 :root {
-  --vp-c-brand-1: #b45309;
-  --vp-c-brand-2: #92400e;
+  --vp-c-brand-1: #9a4408;
+  --vp-c-brand-2: #7c3609;
   --vp-c-brand-3: #b45309;
   --vp-c-brand-soft: rgb(180 83 9 / 12%);
+  --vp-home-hero-name-color: var(--vp-c-brand-3);
+  --vp-code-lang-color: var(--vp-c-text-2);
 }
 
 .dark {
@@ -11,4 +13,66 @@
   --vp-c-brand-2: #f59e0b;
   --vp-c-brand-3: #b45309;
   --vp-c-brand-soft: rgb(251 191 36 / 14%);
+  --vp-home-hero-name-color: var(--vp-c-brand-1);
+}
+
+/* Names in the first column of a table stay on one line. */
+.vp-doc td:first-child code {
+  white-space: nowrap;
+}
+
+/*
+ * The home page has a live example where VitePress puts a picture: under the text on a small
+ * screen, and next to it on a large one.
+ */
+.VPHome .VPHero .image {
+  order: 2;
+  min-width: 0;
+  margin: 40px 0 0;
+}
+
+.VPHome .VPHero .image-container {
+  display: block;
+  width: auto;
+  max-width: 640px;
+  height: auto;
+  text-align: left;
+  transform: none;
+}
+
+.VPHome .VPHero .image-bg {
+  display: none;
+}
+
+.home-example .example {
+  margin-block: 0;
+  box-shadow: var(--vp-shadow-3);
+}
+
+@media (min-width: 960px) {
+  .VPHome .VPHero .container {
+    gap: 48px;
+    align-items: center;
+  }
+
+  .VPHome .VPHero .main {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .VPHome .VPHero .image {
+    flex: 1.1 1 0;
+    margin: 0;
+    min-height: 0;
+  }
+
+  .VPHome .VPHero .image-container {
+    max-width: none;
+  }
+
+  .VPHome .VPHero :is(.name, .text) {
+    max-width: none;
+    font-size: 48px;
+    line-height: 56px;
+  }
 }

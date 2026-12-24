@@ -22,58 +22,70 @@ interface Filters {
   product: string;
 }
 
-const NO_FILTERS: Filters = { region: 'All', minAmount: 0, product: '' };
+const NO_FILTERS: Filters = {
+  region: 'All',
+  minAmount: 0,
+  product: '',
+};
 
-/**
- * The orders explorer's state: filters live in the store, and two `sqlResource`s query the
- * in-browser database whenever they change. No request reaches a server.
- */
+/** The filters, and two queries that follow them. */
 export const OrdersStore = signalStore(
   withState(NO_FILTERS),
   withProps(({ region, minAmount, product }) => {
-    // The slider and the search box change on every input event, and DuckDB finishes every
-    // query it is sent, one at a time. So the queries wait until a value has settled: one query
-    // per pause instead of one per step. The search is trimmed first, so a space runs nothing.
-    const settledMinAmount = debounced(minAmount, 150);
-    const settledSearch = debounced(() => product().trim(), 250);
+    // Waits for a pause: a slider changes many times a second.
+    const amount = debounced(minAmount, 150);
+    const search = debounced(() => product().trim(), 250);
 
-    // One WHERE clause for both queries, built from `sql` fragments so every value is bound.
-    // Each query hands in its own tag, so the store needs no import of `sql`.
-    const where = (sql: SqlTag) => {
-      const search = settledSearch.value();
-      return sql`WHERE amount >= ${settledMinAmount.value()}
-        ${region() === 'All' ? sql`` : sql`AND region = ${region()}`}
-        ${search ? sql`AND product ILIKE ${`%${search}%`}` : sql``}`;
-    };
+    // Both queries have the same filters.
+    const where = (sql: SqlTag) => sql`
+      WHERE amount >= ${amount.value()}
+      ${region() === 'All' ? sql`` : sql`AND region = ${region()}`}
+      AND product ILIKE '%' || ${search.value()} || '%'`;
 
-    // While a new query runs, value() holds the rows of the last one, so the page does not flash empty.
+    // Shows the old rows until the new ones are here.
     const options = { defaultValue: [], keepPrevious: true };
 
     return {
       _summary: sqlResource<RegionSummary>(
-        ({ sql }) =>
-          sql`SELECT region, count(*) AS orders, sum(amount) AS revenue
-              FROM orders ${where(sql)}
-              GROUP BY region ORDER BY revenue DESC`,
+        ({ sql }) => sql`
+          SELECT
+            region,
+            count(*) AS orders,
+            sum(amount) AS revenue
+          FROM orders ${where(sql)}
+          GROUP BY region
+          ORDER BY revenue DESC`,
         options,
       ),
       _top: sqlResource<Order>(
-        ({ sql }) =>
-          sql`SELECT * FROM orders ${where(sql)} ORDER BY amount DESC, id LIMIT 8`,
+        ({ sql }) => sql`
+          SELECT * FROM orders ${where(sql)}
+          ORDER BY amount DESC, id
+          LIMIT 8`,
         options,
       ),
     };
   }),
   withComputed(({ _summary, _top }) => ({
-    // value() throws after an error, which the page shows on its own.
-    summary: computed(() => (_summary.hasValue() ? _summary.value() : [])),
+    // After an error value() throws, and the page shows the error.
+    summary: computed(() =>
+      _summary.hasValue() ? _summary.value() : [],
+    ),
     top: computed(() => (_top.hasValue() ? _top.value() : [])),
   })),
   withComputed(({ summary, _summary, _top }) => ({
-    orderCount: computed(() => summary().reduce((sum, r) => sum + r.orders, 0)),
-    revenue: computed(() => summary().reduce((sum, r) => sum + r.revenue, 0)),
-    maxRevenue: computed(() => Math.max(1, ...summary().map((r) => r.revenue))),
-    loading: computed(() => _summary.isLoading() || _top.isLoading()),
+    orderCount: computed(() =>
+      summary().reduce((sum, r) => sum + r.orders, 0),
+    ),
+    revenue: computed(() =>
+      summary().reduce((sum, r) => sum + r.revenue, 0),
+    ),
+    maxRevenue: computed(() =>
+      Math.max(1, ...summary().map((r) => r.revenue)),
+    ),
+    loading: computed(
+      () => _summary.isLoading() || _top.isLoading(),
+    ),
     error: computed(() => _summary.error() ?? _top.error()),
   })),
   withMethods((store) => ({

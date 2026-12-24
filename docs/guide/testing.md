@@ -1,57 +1,49 @@
 ---
-description: Test your SQL against a real DuckDB in Vitest, with no browser.
+description: Test your SQL with a real DuckDB in Vitest, without a browser.
 ---
 
 # Testing
 
-`ngx-duckkit/testing` runs your queries on a real DuckDB in Node, so a unit test checks the SQL itself and not a mock of it. It is the same engine as in the browser, without the Web Worker. It works in `ng test` with Vitest and jsdom, and in Vitest by itself.
+`ngx-duckkit/testing` runs your queries on a real DuckDB in Node. So your test checks the SQL itself, and not a mock of it.
 
-There is nothing more to install. Use `provideDuckDBTesting()` where the app has `provideDuckDB()`, and create the tables that the test needs in `init`:
+It works in `ng test` with Vitest and jsdom, and in Vitest alone. There is nothing more to install.
 
-<<< ../../apps/demo/src/app/testing/region-totals.spec.ts
+## Test a component
 
-This is the component it tests:
+Use `provideDuckDBTesting()` where the app has `provideDuckDB()`. Create the tables that the test needs in `init`. `fixture.whenStable()` waits until the rows are on the page:
 
-<<< ../../apps/demo/src/app/testing/region-totals.ts
+<Example name="testing/region-totals" files="region-totals.spec.ts region-totals.ts" />
 
-`fixture.whenStable()` waits until DuckDB has started, the queries have run and the template shows their rows. It waits again after you change a signal that a query reads.
+It waits again after you change a signal that a query reads.
 
-## Options
+## Test a store or a service
 
-`provideDuckDBTesting()` takes [`tables`, `init` and `bigint`](/api#provide-duckdb), which work as in `provideDuckDB()`. The other options concern the browser.
+There is no fixture, so wait with `ApplicationRef.whenStable()`. This tests the store from the [NgRx page](/guide/ngrx):
 
-## A database for each test
+<Example name="guide/ngrx-store" files="ngrx-store.spec.ts ngrx-store.ts" />
 
-Every `TestBed` gets an empty database with the default settings, and loads `tables` and runs `init` for it. Tables, settings and registered files do not pass from one test to the next. TestBed shuts the database down after each test, and later calls on it reject.
+To test one query, call `TestBed.inject(DuckDB).query()` and compare the rows.
 
-The first test in a file waits about half a second for DuckDB to start, or some seconds on a busy CI machine: if it times out, raise Vitest's `testTimeout`. The next ones use the same engine with a new database, which takes about 10 ms. Tests that need two databases at once, for two injectors, start a second engine.
+## Test a table from your API
 
-## A store or a service
+[`fromHttp()`](/guide/loading-data#from-your-own-api) works with Angular's `HttpTestingController`. The tables load with the first query, so create the component before you answer the request:
 
-Without a component, wait with `ApplicationRef.whenStable()`:
+<Example name="guide/load-tables" files="load-tables.spec.ts load-tables.ts" />
 
-::: code-group
+## A new database for each test
 
-<<< ../../apps/demo/src/app/testing/orders.store.spec.ts
+Every `TestBed` gets an empty database. It loads `tables` and runs `init` for it. Nothing goes from one test to the next.
 
-<<< ../../apps/demo/src/app/testing/orders.store.ts
+The first test in a file waits for DuckDB to start: one or two seconds, or longer on a busy CI machine. If it times out, raise Vitest's `testTimeout`. Each test after it needs about 10 ms more.
 
-:::
+`provideDuckDBTesting()` takes [`tables`, `init` and `bigint`](/api#provide-duckdb). The other options are for the browser.
 
-To check a query alone, call `TestBed.inject(DuckDB).query()` and compare the rows it returns.
+## What is different from the browser
 
-## Loading from an API
+- **DuckDB cannot read a URL.** Use `fromHttp()`, create the table in `init`, or give it the content with `registerFileText()` or `registerFileBuffer()`.
+- **File names are files on your disk**, from the folder that the tests run in. `FROM 'fixtures/orders.csv'` reads a file, and `COPY … TO 'orders.csv'` writes one, which stays there.
+- **Parquet and JSON need a download**, as in the browser. The first test that reads them gets the reader from `extensions.duckdb.org`, and keeps it in `~/.duckdb/extensions`. Give that test more time, and cache the folder in CI.
+- **A query blocks the test while it runs**, as there is no worker. So you cannot test a worker that fails.
+- **Some of the DuckDB-WASM API is missing**, such as `registerFileURL()`, `open()` and `insertArrowTable()`. The error says what to use instead.
 
-Tables that load with [`fromHttp()`](/guide/loading-data#from-your-own-api) work with Angular's `HttpTestingController`. Start a query first, as they load only then:
-
-<<< ../../apps/demo/src/app/testing/http.spec.ts
-
-## What differs from the browser
-
-- **DuckDB cannot read a URL.** `FROM 'https://…'` fails with `No files found`, and so does a URL in `tables`. Use `fromHttp()`, create the table in the test's `init`, or register the content with `registerFileText()` or `registerFileBuffer()`.
-- **File names are files on your disk**, relative to the folder the tests run from. `FROM 'fixtures/orders.csv'` reads a fixture, and `COPY … TO 'orders.csv'` writes a real file, which stays there after the test.
-- **Parquet and JSON need a download**, as in the browser. The first test that reads them fetches the reader from `extensions.duckdb.org` and keeps it in `~/.duckdb/extensions`, so later runs work offline. Give that first test a longer timeout, and cache the folder in CI. Without a network, and without the file, the query fails with an error that says so. CSV needs no download.
-- **Queries block the test while they run**, as there is no worker. A failing worker cannot be tested here.
-- **Some of the DuckDB-WASM API is missing**, such as `registerFileURL()`, `open()` and `insertArrowTable()`. Calling it gives an error that says what to use instead.
-
-It does not run in Vitest's browser mode. There, use `provideDuckDB()`.
+It does not work in Vitest's browser mode. Use `provideDuckDB()` there.
