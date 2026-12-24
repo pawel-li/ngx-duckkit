@@ -1,0 +1,278 @@
+import {
+  ArrowTable,
+  DuckDB,
+  DuckkitError,
+  SqlColumn,
+  SqlQuery,
+  SqlQueryError,
+  SqlRow,
+  sqlIdentifier,
+  tableToColumns,
+  tableToRows,
+} from 'ngx-duckkit';
+import { SqlStatement } from './statements';
+
+/** A `SET` or `RESET` that does not say for which connections. */
+const PLAIN_SET =
+  /^(?:re)?set(?=\s+(?!session\b|local\b|global\b|variable\b))/i;
+
+/** A statement that gives rows only with `RETURNING`. */
+const WRITE = /^(?:create|insert|update|delete|merge|copy)\b/i;
+
+/** The type of a column of an ENUM, and not of a list of them. */
+const ENUM = /^ENUM\(.*\)$/s;
+
+/** The rows of a statement with their columns, which are there also without rows. */
+export interface StatementResult {
+  readonly rows: SqlRow[];
+  readonly columns: readonly SqlColumn[];
+}
+
+/** A started DuckDB, with the connection that the queries of the app run on. */
+type Session = Parameters<Parameters<DuckDB['withSession']>[2]>[0];
+type Connection = Session['connection'];
+
+interface Opened {
+  readonly session: Session;
+  readonly connection: Connection;
+  /** Whether it ran a `BEGIN`, until a statement finds that the transaction has ended. */
+  mayHaveBegun: boolean;
+}
+
+/**
+ * A connection apart from the app's, for SQL that a person writes: its transactions, `USE`,
+ * `SET` and temporary tables are its own, and the app's queries run in between the steps of a
+ * long one. It starts with the settings of the app's connection. A setting that DuckDB has only
+ * once, such as `threads`, still changes for all.
+ *
+ * It opens with the first statement, and another one opens when DuckDB has started again.
+ */
+export class SeparateConnection {
+  readonly #duckdb: DuckDB;
+  #opened: Opened | undefined;
+  /** Settles when DuckDB is done with the last statement, also when `run()` has given up. */
+  #last: Promise<unknown> = Promise.resolve();
+
+  constructor(duckdb: DuckDB) {
+    this.#duckdb = duckdb;
+  }
+
+  /**
+   * Runs `query`, which is the statement as it is or with a limit around it. One at a time: it
+   * settles once DuckDB is done, and the next has to wait for that.
+   *
+   * The signal also stops the query in the worker, except one that cannot run in steps, such as
+   * with `RETURNING`, with an ENUM inside a list, or in a transaction.
+   */
+  run(
+    statement: SqlStatement,
+    query: SqlQuery,
+    signal?: AbortSignal,
+  ): Promise<StatementResult> {
+    return this.#duckdb.withSession(query, signal, (session, begun) => {
+      const result = this.#run(session, begun, statement, query, signal);
+      this.#last = result.catch(() => undefined);
+      return result;
+    });
+  }
+
+  /** Closes it, once DuckDB is done with the last statement. That rolls back what is open. */
+  async close(): Promise<void> {
+    await this.#last;
+    const opened = this.#opened;
+    this.#opened = undefined;
+    // Without its worker, DuckDB-WASM would write to the console that it cannot.
+    if (opened && !opened.session.db.isDetached())
+      await opened.connection.close();
+  }
+
+  async #run(
+    session: Session,
+    begun: () => void,
+    statement: SqlStatement,
+    query: SqlQuery,
+    signal: AbortSignal | undefined,
+  ): Promise<StatementResult> {
+    const opened = await this.#open(session);
+    begun();
+    const tables = await runOn(opened, statement, query.text, signal).catch(
+      (cause: unknown) => {
+        signal?.throwIfAborted();
+        throw new SqlQueryError(query, cause);
+      },
+    );
+    signal?.throwIfAborted();
+    const { bigint } = session;
+    return {
+      rows: tables.flatMap((table) => tableToRows(table, bigint)),
+      // Each batch has the same ones.
+      columns: tableToColumns(tables[0], bigint),
+    };
+  }
+
+  /** Gives the connection on a session: a new one when DuckDB has started again. */
+  async #open(session: Session): Promise<Opened> {
+    const last = this.#opened;
+    if (last?.session === session) return last;
+    this.#opened = undefined;
+    if (last?.mayHaveBegun) {
+      // What comes next would be saved at once, instead of with the COMMIT.
+      const reason: DuckkitError = last.session.failure?.reason;
+      throw new DuckkitError(
+        reason.code,
+        '[ngx-duckkit] DuckDB has started again since the last statement. A transaction that was open is gone, with all that it changed: begin it again.',
+        { cause: reason },
+      );
+    }
+    const connection = await connectLike(session);
+    // This may come late, when the statement already runs on the next one.
+    session.failure?.throwIfAborted();
+    return (this.#opened = { session, connection, mayHaveBegun: false });
+  }
+}
+
+/** Opens a connection with the settings of the app's, such as the time zone or `USE` in `init`. */
+async function connectLike({ db, connection }: Session): Promise<Connection> {
+  const opened = await db.connect();
+  const settings = async (of: Connection) =>
+    tableToRows(
+      await of.query(`SELECT name, value FROM duckdb_settings()`),
+    ) as { name: string; value: string | null }[];
+  try {
+    const theirs = new Map(
+      (await settings(opened)).map(({ name, value }) => [name, value]),
+    );
+    for (const { name, value } of await settings(connection)) {
+      if (value === null || value === theirs.get(name)) continue;
+      // One that cannot be set is left as it is.
+      await opened
+        .query(`SET SESSION ${name} = '${value.replaceAll("'", "''")}'`)
+        .catch(() => undefined);
+    }
+  } catch {
+    // The app's connection cannot answer, as in a transaction that failed: go on without.
+  }
+  await opened.query('SET errors_as_json = true').catch(() => undefined);
+  return opened;
+}
+
+/**
+ * Runs a statement for this connection alone. Settles only when DuckDB is done with it, also
+ * after `signal` aborts.
+ */
+async function runOn(
+  opened: Opened,
+  statement: SqlStatement,
+  text: string,
+  signal: AbortSignal | undefined,
+): Promise<readonly ArrowTable[]> {
+  const { connection } = opened;
+  if (await inTransaction(opened)) {
+    // As it is: what follows tries things that may fail, and from DuckDB 2 on any error ends the
+    // transaction, so that its COMMIT keeps nothing and does not say so.
+    // Nor can it be stopped, once it runs.
+    signal?.throwIfAborted();
+    return [await connection.query(text)];
+  }
+  opened.mayHaveBegun = statement.begins;
+  const set = PLAIN_SET.exec(statement.code)?.[0];
+  if (set !== undefined) {
+    // A plain SET changes some settings, such as `default_null_order`, for every connection.
+    const session = `${set} SESSION${text.slice(set.length)}`;
+    try {
+      return [await connection.query(session)];
+    } catch {
+      // It has no value per connection, as `threads`, or it is wrong: then this says how.
+    }
+  } else {
+    const streamed = await toStreamed(connection, statement, text);
+    try {
+      if (streamed) return await stream(connection, streamed, signal);
+    } catch (error) {
+      // Streaming reports these in another shape. What does not parse has not run.
+      const parsed = !(error as Error).message?.startsWith(
+        '{"exception_type":"Parser"',
+      );
+      if (parsed && streamed === text) throw error;
+    }
+  }
+  // Not what was just cancelled, nor what nobody waits for: this one cannot be stopped.
+  signal?.throwIfAborted();
+  return [await connection.query(text)];
+}
+
+async function inTransaction(opened: Opened): Promise<boolean> {
+  if (!opened.mayHaveBegun) return false;
+  // Outside a transaction, each query has one of its own.
+  const id = async () =>
+    tableToRows(
+      await opened.connection.query('SELECT txid_current() AS id'),
+    )[0]['id'];
+  try {
+    if ((await id()) === (await id())) return true;
+  } catch {
+    // Only a transaction that failed does not answer.
+    return true;
+  }
+  opened.mayHaveBegun = false;
+  return false;
+}
+
+/**
+ * The text to stream for the result that `query()` gives, if there is one. DuckDB-WASM leaves out
+ * the values of an ENUM when it streams, so those are read as text, which they become anyway.
+ */
+async function toStreamed(
+  connection: Connection,
+  { code, reads }: SqlStatement,
+  text: string,
+): Promise<string | undefined> {
+  if (WRITE.test(code)) return /\breturning\b/i.test(code) ? undefined : text;
+  try {
+    const columns = tableToRows(await connection.query(`DESCRIBE ${text}`)) as {
+      column_name: string;
+      column_type: string;
+    }[];
+    const enums = columns.filter((it) => it.column_type.includes('ENUM('));
+    if (enums.length === 0) return text;
+    // Not one inside a list or a struct, nor text that is no query, such as a table's name.
+    if (!reads || enums.some((it) => !ENUM.test(it.column_type)))
+      return undefined;
+    const casts = enums.map(({ column_name }) => {
+      const { text: name } = sqlIdentifier(column_name);
+      return `${name}::VARCHAR AS ${name}`;
+    });
+    return `SELECT * REPLACE (${casts.join(', ')}) FROM (${text}\n)`;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Runs in short steps, between which the worker answers other connections, and stops the query
+ * when `signal` aborts.
+ */
+async function stream(
+  connection: Connection,
+  text: string,
+  signal: AbortSignal | undefined,
+): Promise<readonly ArrowTable[]> {
+  signal?.throwIfAborted();
+  const sending = connection.send(text);
+  // Makes send() reject. Should it fail, the query goes on to its end, and this waits for it.
+  const cancel = () => void connection.cancelSent().catch(() => undefined);
+  signal?.addEventListener('abort', cancel);
+  // Only until the result is there: after that there is nothing to cancel, only rows to leave.
+  const reader = await sending.finally(() =>
+    signal?.removeEventListener('abort', cancel),
+  );
+  const batches: ArrowTable[] = [];
+  for await (const batch of reader) {
+    signal?.throwIfAborted();
+    batches.push(batch);
+  }
+  // The columns are known, and their names checked, also when there are no rows.
+  return batches.length > 0
+    ? batches
+    : [{ numRows: 0, schema: reader.schema, getChildAt: () => null }];
+}

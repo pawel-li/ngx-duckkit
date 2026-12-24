@@ -18,6 +18,7 @@ import {
   SqlRow,
   toSqlQuery,
 } from 'ngx-duckkit';
+import { SeparateConnection, StatementResult } from './connection';
 import {
   SqlStatement,
   limitRows,
@@ -113,7 +114,7 @@ export function sqlRunner(options: SqlRunnerOptions = {}): SqlRunner {
   if (!options.injector) assertInInjectionContext(sqlRunner);
   const injector = options.injector ?? inject(Injector);
   // Its own, so that what people write does not change or hold up the queries of the app.
-  const connection = injector.get(DuckDB).separateConnection();
+  const connection = new SeparateConnection(injector.get(DuckDB));
   const limit = () => options.limit?.();
 
   /** A new object for each `run()`, so the same text runs again. */
@@ -153,7 +154,9 @@ export function sqlRunner(options: SqlRunnerOptions = {}): SqlRunner {
   // What still writes finishes first.
   injector
     .get(DestroyRef)
-    .onDestroy(() => void last.then(() => connection.close()));
+    .onDestroy(
+      () => void last.then(() => connection.close()).catch(() => undefined),
+    );
 
   const start = (
     { steps, limit: max }: Plan,
@@ -250,28 +253,26 @@ export function sqlRunner(options: SqlRunnerOptions = {}): SqlRunner {
 
 const NO_COLUMNS: readonly SqlColumn[] = [];
 
-type SeparateConnection = ReturnType<DuckDB['separateConnection']>;
-type Result = Awaited<ReturnType<SeparateConnection['query']>>;
-
 /** Runs the statements up to the first that fails, and gives the result of the last one. */
 async function execute(
   connection: SeparateConnection,
   steps: readonly Step[],
   signal: AbortSignal | undefined,
-): Promise<Result> {
-  let result: Result = { rows: [], columns: NO_COLUMNS };
+): Promise<StatementResult> {
+  let result: StatementResult = { rows: [], columns: NO_COLUMNS };
   let began = false;
   let open = false;
   try {
     // One by one: DuckDB-WASM returns the rows of the first of several statements.
     for (const { query, statement } of steps) {
-      result = await connection.query(query, { signal });
+      result = await connection.run(statement, query, signal);
       began ||= statement.begins;
     }
   } finally {
     // When the text has ended it already, there is nothing to roll back, and DuckDB rejects.
     if (began) {
-      open = await connection.query(toSqlQuery('ROLLBACK')).then(
+      const [rollback] = splitStatements('ROLLBACK');
+      open = await connection.run(rollback, toSqlQuery(rollback.text)).then(
         () => true,
         () => false,
       );

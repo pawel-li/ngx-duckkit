@@ -17,6 +17,8 @@ const LIMIT_PREFIX = 'FROM (';
 /** One statement of an SQL text, without its semicolon. */
 export interface SqlStatement {
   readonly text: string;
+  /** The text with comments as spaces and quoted parts as `_`, each as long as it was. */
+  readonly code: string;
   /** Where it starts in the text it came from. */
   readonly from: number;
   /** Whether it only returns rows, so that a limit can go around it. */
@@ -62,6 +64,7 @@ export function splitStatements(text: string): SqlStatement[] {
     const from = index + part.indexOf(code);
     return {
       text: text.slice(from, from + code.length),
+      code,
       from,
       reads: READS.test(code) && !WRITES.test(code),
       begins: BEGINS.test(code),
