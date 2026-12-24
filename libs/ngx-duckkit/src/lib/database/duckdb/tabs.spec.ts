@@ -194,6 +194,32 @@ describe('DuckDB in several tabs', () => {
       expect(init).toHaveBeenCalledTimes(4);
     });
 
+    it('refresh a table that is too old once, for all of them', async () => {
+      const source = vi.fn(async () => csv('id,item', '1,duck'));
+      const options = { tables: { orders: { source, maxAge: 60_000 } } };
+      const earlier = openTab(options);
+      await earlier.query('UPDATE ngx_duckkit.loads SET loaded_at = 0');
+      earlier.close();
+
+      let answer!: (file: DuckDBTableFile) => void;
+      source.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+      const tabs = [openTab(options), openTab(options)];
+      // Both have seen how old it is before the first of them has the new rows.
+      await Promise.all(tabs.map(({ duckdb }) => duckdb.database()));
+      await until(() => expect(source).toHaveBeenCalledTimes(2));
+      answer(csv('id,item', '1,swan'));
+
+      for (const { changes, items } of tabs) {
+        await until(() => expect(changes()).toBe(1));
+        await expect(items()).resolves.toEqual(['swan']);
+      }
+      // Its turn comes after that of the second tab, which has nothing left to do.
+      await browser
+        .openTab()
+        .locks.request('ngx-duckkit:app.db:refresh:orders', () => undefined);
+      expect(source).toHaveBeenCalledTimes(2);
+    });
+
     it('run init one after another', async () => {
       const log: string[] = [];
       const init = (tab: string) => async () => {
@@ -493,21 +519,27 @@ describe('DuckDB in several tabs', () => {
       await expect(third.items()).resolves.toEqual([]);
     });
 
-    it('a write that was under way says that it may be done', async () => {
-      const [host, writer, other] = await openTabs(3);
-      hold = /^INSERT/;
-      const writing = failure(
-        writer.query(`INSERT INTO orders VALUES (1, 'duck')`, 'orders'),
-      );
-      await held();
-      host.close();
-      await expect(writing).resolves.toMatchObject(CLOSED);
-      // So what shows the table looks again.
-      for (const tab of [writer, other])
-        await until(() => expect(tab.changes()).toBe(1));
-      await expect(writer.items()).resolves.toEqual([]);
-      expect(writer.duckdb.status()).toBe('ready');
-    });
+    it.each([
+      `INSERT INTO orders VALUES (1, 'duck')`,
+      // These start as a query that only reads, and must not run twice.
+      `WITH one AS (SELECT 1, 'duck') INSERT INTO orders FROM one`,
+      `SELECT 1; TRUNCATE orders`,
+    ])(
+      'a write that was under way says that it may be done: %s',
+      async (text) => {
+        const [host, writer, other] = await openTabs(3);
+        hold = /orders/;
+        const writing = failure(writer.query(text, 'orders'));
+        await held();
+        host.close();
+        await expect(writing).resolves.toMatchObject(CLOSED);
+        // So what shows the table looks again.
+        for (const tab of [writer, other])
+          await until(() => expect(tab.changes()).toBe(1));
+        await expect(writer.items()).resolves.toEqual([]);
+        expect(writer.duckdb.status()).toBe('ready');
+      },
+    );
 
     it('a write that had not begun runs once', async () => {
       const [host, guest] = await openTabs(2);

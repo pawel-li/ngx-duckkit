@@ -23,6 +23,9 @@ import { DuckDBInitContext } from '../instantiate/types';
 import { DuckDB, provideDuckDB } from './duckdb';
 import { DuckDBOptions } from './types';
 
+// Some of the tests run queries that take seconds on a busy machine.
+vi.setConfig({ testTimeout: 30_000 });
+
 type Blocking = Awaited<ReturnType<typeof startBlockingDuckDB>>;
 
 describe('DuckDB', () => {

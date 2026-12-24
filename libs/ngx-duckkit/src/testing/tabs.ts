@@ -138,12 +138,16 @@ export function fakeBrowser() {
     return tab;
   };
 
+  const namesOf = (map: Map<string, LockRequest[]>, tab: FakeTab) =>
+    [...map].flatMap(([name, list]) =>
+      list.some((request) => request.tab === tab) ? [name] : [],
+    );
+
   return {
     openTab,
     /** The names of the locks that a tab has. */
-    locksOf: (tab: FakeTab) =>
-      [...held].flatMap(([name, list]) =>
-        list.some((request) => request.tab === tab) ? [name] : [],
-      ),
+    locksOf: (tab: FakeTab) => namesOf(held, tab),
+    /** The names of the locks that it is in line for. */
+    waitsOf: (tab: FakeTab) => namesOf(queued, tab),
   };
 }

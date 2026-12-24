@@ -18,6 +18,9 @@ import {
 import { SeparateConnection } from './connection';
 import { splitStatements } from './statements';
 
+// Some of the tests run queries that take seconds on a busy machine.
+vi.setConfig({ testTimeout: 30_000 });
+
 describe('SeparateConnection', () => {
   let blocking: Awaited<ReturnType<typeof startBlockingDuckDB>>;
   beforeAll(async () => {

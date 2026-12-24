@@ -1,3 +1,42 @@
+## 0.4.0 (2026-12-24)
+
+### 🚀 Features
+
+- keepPrevious holds the last rows of sqlResource() while a new query runs ([8cff14b](https://github.com/pawel-li/ngx-duckkit/commit/8cff14b))
+- load tables by name with provideDuckDB({ tables }) and fromHttp() ([0ec400f](https://github.com/pawel-li/ngx-duckkit/commit/0ec400f))
+- add ngx-duckkit/testing, to test SQL against a real DuckDB in Vitest ([ca8ff41](https://github.com/pawel-li/ngx-duckkit/commit/ca8ff41))
+- opfs() keeps the database in the browser after a reload ([3f03393](https://github.com/pawel-li/ngx-duckkit/commit/3f03393))
+- refresh a table with DuckDB.refresh(), and follow it with table() in sqlResource() ([9afe978](https://github.com/pawel-li/ngx-duckkit/commit/9afe978))
+- changes in DuckDB.query(), which has the resources follow that show the tables a write changes ([3b7ed29](https://github.com/pawel-li/ngx-duckkit/commit/3b7ed29))
+- DuckDB.toFile(), which gives the rows of a query as a CSV, Parquet or JSON file ([6cbc947](https://github.com/pawel-li/ngx-duckkit/commit/6cbc947))
+- ng add ngx-duckkit, and extensions, for DuckDB to get its Parquet and JSON readers from your own server ([8f6d972](https://github.com/pawel-li/ngx-duckkit/commit/8f6d972))
+- tables that refresh with only what changed, or once they are older than maxAge ([27177f3](https://github.com/pawel-li/ngx-duckkit/commit/27177f3))
+- opfs('app.db', { shared: true }), a database that all tabs of the app use at once ([afa267b](https://github.com/pawel-li/ngx-duckkit/commit/afa267b))
+- **sql-editor:** give the columns of a result, and show dates in the workbench ([257a426](https://github.com/pawel-li/ngx-duckkit/commit/257a426))
+- **sql-editor:** cancel a query that runs, in the worker too ([b078484](https://github.com/pawel-li/ngx-duckkit/commit/b078484))
+- **testing:** load tables in provideDuckDBTesting() ([f676154](https://github.com/pawel-li/ngx-duckkit/commit/f676154))
+- **testing:** run on DuckDB 2 too, and test it in CI ([5623585](https://github.com/pawel-li/ngx-duckkit/commit/5623585))
+
+### 🩹 Fixes
+
+- refresh a table in its own schema, and never from an empty file ([84909e3](https://github.com/pawel-li/ngx-duckkit/commit/84909e3))
+- keep responses, stored tables and destroyed resources as they should be ([6a48c48](https://github.com/pawel-li/ngx-duckkit/commit/6a48c48))
+- refresh a table from the server, not from DuckDB's copy or the browser's cache ([5ae8959](https://github.com/pawel-li/ngx-duckkit/commit/5ae8959))
+- fail for an empty file, keep the columns of a refreshed table without rows, and say when an extension did not download ([7d15326](https://github.com/pawel-li/ngx-duckkit/commit/7d15326))
+- **schema-tree:** read the schema again when a query restarts DuckDB at once ([b39c75c](https://github.com/pawel-li/ngx-duckkit/commit/b39c75c))
+- **sql-editor:** keep a statement whole after a block comment with a quote in it ([5905794](https://github.com/pawel-li/ngx-duckkit/commit/5905794))
+- **sql-editor:** do not quote the added limit in the error for a string that is not closed ([4515a43](https://github.com/pawel-li/ngx-duckkit/commit/4515a43))
+- **upload:** read a CSV title with the delimiter in it as a title, not as a row ([74f7ff3](https://github.com/pawel-li/ngx-duckkit/commit/74f7ff3))
+- **upload:** do not rename a table because another database has one with its name ([7a3f853](https://github.com/pawel-li/ngx-duckkit/commit/7a3f853))
+
+### 🔥 Performance
+
+- read rows from Arrow's buffers, about ten times as fast ([8f9cb6a](https://github.com/pawel-li/ngx-duckkit/commit/8f9cb6a))
+
+### ❤️ Thank You
+
+- pawel-li @pawel-li
+
 ## 0.3.2 (2026-12-23)
 
 ### 🩹 Fixes
