@@ -5,6 +5,7 @@ import {
   computed,
   effect,
   inject,
+  untracked,
 } from '@angular/core';
 import { DuckDB, sql, sqlResource } from 'ngx-duckkit';
 import { toCompletion, toSchemaTree } from './schema-nodes';
@@ -84,14 +85,16 @@ export function databaseSchema(
   const nodes = computed(() => toSchemaTree(known()));
 
   const { status } = injector.get(DuckDB);
-  let failed = false;
+  let started = false;
   effect(
     () => {
-      if (status() === 'error') failed = true;
-      if (status() !== 'ready' || !failed) return;
-      failed = false;
+      if (status() !== 'ready') return;
+      // Ready once more, so it failed in between. That can pass unseen: a query that starts it
+      // again at once is faster than this effect.
+      const again = started || untracked(rows.status) === 'error';
+      started = true;
       // The new database has what `init` makes, not what came after it.
-      rows.reload();
+      if (again) rows.reload();
     },
     { injector },
   );

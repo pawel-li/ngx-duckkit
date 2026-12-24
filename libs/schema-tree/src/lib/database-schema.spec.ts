@@ -152,6 +152,52 @@ describe('databaseSchema', () => {
     expect(query).toHaveBeenCalledTimes(2);
   });
 
+  it.each([
+    ['after it was ready', 'ready'],
+    ['before it was ever ready', 'loading'],
+  ])(
+    'reads it again when a query restarts DuckDB at once, %s',
+    async (_, first) => {
+      const status = signal(first);
+      const query = vi.fn(async () => []);
+      if (first === 'loading') {
+        query.mockRejectedValueOnce(new Error('did not start'));
+      }
+      TestBed.resetTestingModule();
+      TestBed.configureTestingModule({
+        providers: [{ provide: DuckDB, useValue: { status, query } }],
+      });
+      const schema = create();
+      await settled();
+      expect(query).toHaveBeenCalledTimes(1);
+
+      // No effect runs in between, so none sees the error.
+      status.set('error');
+      status.set('loading');
+      await settled();
+      expect(query).toHaveBeenCalledTimes(1);
+      status.set('ready');
+      await settled();
+      expect(query).toHaveBeenCalledTimes(2);
+      expect(schema.error()).toBeUndefined();
+    },
+  );
+
+  it('reads the database once when it starts without failing', async () => {
+    const status = signal('idle');
+    const query = vi.fn(async () => []);
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [{ provide: DuckDB, useValue: { status, query } }],
+    });
+    create();
+    for (const next of ['loading', 'ready']) {
+      status.set(next);
+      await settled();
+    }
+    expect(query).toHaveBeenCalledTimes(1);
+  });
+
   it('needs an injection context, or an injector', () => {
     expect(() => databaseSchema()).toThrow(/injection context/);
   });

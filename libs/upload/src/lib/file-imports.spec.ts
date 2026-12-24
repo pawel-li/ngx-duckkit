@@ -91,6 +91,16 @@ describe('fileImports', () => {
     expect(second).toMatchObject({ status: 'done', table: 'ducks_2' });
   });
 
+  it('takes a name that only another database has, but not one of a temporary table', async () => {
+    const connection = await TestBed.inject(DuckDB).connection();
+    await connection.query(`
+      ATTACH ':memory:' AS other; CREATE TABLE other.ducks (i INTEGER);
+      CREATE TEMP TABLE geese (i INTEGER)`);
+    const done = await create().add([csv('ducks.csv', 1), csv('geese.csv', 2)]);
+    expect(done.map((f) => f.table)).toEqual(['ducks', 'geese_2']);
+    expect(await read('ducks')).toHaveLength(1);
+  });
+
   it.each([
     [
       'a short row',
@@ -115,6 +125,29 @@ describe('fileImports', () => {
       [{ id: 1, name: 'a', column2: 'x' }],
     ],
     ['a title', 'Report 2026\n\nid,name\n1,a\n', [{ id: 1, name: 'a' }]],
+    [
+      'a comma in its title',
+      'Sales, December 2026\nid,name,qty\n1,a,3\n2,b,4\n',
+      [
+        { id: 1, name: 'a', qty: 3 },
+        { id: 2, name: 'b', qty: 4 },
+      ],
+    ],
+    [
+      'commas in two titles, over text',
+      'ACME, Inc.\n"Over 1,000 people"\n\nname,city,role\nAnna,Wawa,dev\n',
+      [{ name: 'Anna', city: 'Wawa', role: 'dev' }],
+    ],
+    [
+      'a short header over text',
+      'city,country\nWarsaw,Poland,EU\n',
+      [{ city: 'Warsaw', country: 'Poland', column2: 'EU' }],
+    ],
+    [
+      'a short header, and spaces after every comma',
+      'city, country\nWarsaw, Poland, EU\n',
+      [{ city: 'Warsaw', country: ' Poland', column2: ' EU' }],
+    ],
     [
       'one column of text',
       'text\nHello, world\nBye\n',

@@ -23,7 +23,7 @@ import {
   limitRows,
   splitStatements,
   withoutLimit,
-  withoutLimitBracket,
+  withoutLimitText,
 } from './statements';
 import { SqlEditorError, SqlRunRequest } from './types';
 
@@ -207,10 +207,9 @@ export function sqlRunner(options: SqlRunnerOptions = {}): SqlRunner {
       ? withoutLimit(statement, thrown.position)
       : thrown.position;
     return {
-      message:
-        limited && position === statement.text.length
-          ? withoutLimitBracket(statement, message)
-          : message,
+      message: limited
+        ? withoutLimitText(statement, message, position)
+        : message,
       position: current.from + statement.from + position,
     };
   });
