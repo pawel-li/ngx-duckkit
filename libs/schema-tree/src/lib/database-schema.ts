@@ -30,7 +30,8 @@ export interface DatabaseSchema {
 
 /**
  * Every table and view people made, a row per column. One without columns to show has one row.
- * The count is a `DOUBLE`, which stays a number with `bigint: 'bigint'`.
+ * The count is a `DOUBLE`, which stays a number with `bigint: 'bigint'`. `ngx_duckkit` is where
+ * `DuckDB` keeps when it loaded the app's tables.
  */
 const SCHEMA_QUERY = sql`
   SELECT
@@ -45,7 +46,7 @@ const SCHEMA_QUERY = sql`
     c.is_nullable AS nullable
   FROM (
     SELECT database_name, schema_name, table_name AS name, 'table' AS kind, estimated_size::DOUBLE AS row_count
-    FROM duckdb_tables() WHERE NOT internal
+    FROM duckdb_tables() WHERE NOT internal AND schema_name <> 'ngx_duckkit'
     UNION ALL
     SELECT database_name, schema_name, view_name, 'view', NULL
     FROM duckdb_views() WHERE NOT internal

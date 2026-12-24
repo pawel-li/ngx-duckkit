@@ -37,7 +37,32 @@ provideDuckDB({
 });
 ```
 
-A new file at that URL, or another URL, changes nothing for people who have the table. For newer data, call [`DuckDB.refresh()`](/guide/loading-data#loading-newer-data), which also replaces what people changed in that table.
+A new file at that URL, or another URL, changes nothing for people who have the table. For newer data, call [`DuckDB.refresh()`](/guide/loading-data#loading-newer-data), which also replaces what people changed in that table, or say how old it may get.
+
+## Refreshing old tables {#max-age}
+
+With `maxAge`, in milliseconds, a table that is older when DuckDB starts is refreshed at once:
+
+```ts
+provideDuckDB({
+  storage: opfs('app.db'),
+  tables: {
+    orders: {
+      source: 'https://example.com/orders.parquet',
+      maxAge: 60 * 60 * 1000, // an hour
+    },
+  },
+});
+```
+
+People see the rows that they have right away, and the new ones when they are there, in each resource that names the table with [`table()`](/guide/queries#table). `maxAge: 0` refreshes on every visit.
+
+- Without a connection, it waits until there is one.
+- If the refresh fails, the table stays as it is, the error goes to Angular's `ErrorHandler`, and the next visit tries again.
+- It looks at the age only when DuckDB starts. For a page that stays open, call `refresh()` as often as you need.
+- Together with [`incremental`](/guide/loading-data#incremental), it gets only the rows that changed.
+
+To know the age, ngx-duckkit keeps a small table of its own in the database, in the schema `ngx_duckkit`. It is there only if a table has `maxAge` or `incremental`.
 
 ## init runs on every start
 

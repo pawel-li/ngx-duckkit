@@ -112,6 +112,46 @@ A resource that names the table with `table()` runs again by itself. One that wr
 
 With TanStack Query, [invalidate its queries](/guide/tanstack-query#loading-newer-data) after a refresh.
 
+## Getting only what changed {#incremental}
+
+For a large table of which little changes, have the server give only the rows that did. Write the table as an object, with `incremental` next to its `source`:
+
+```ts
+provideDuckDB({
+  tables: {
+    orders: {
+      source: '/data/orders.parquet',
+      incremental: {
+        changes: (since) => fromHttp(`/api/orders/changes?since=${encodeURIComponent(since)}`, { format: 'json' }),
+        key: 'id',
+        version: 'updated_at',
+        deleted: 'deleted',
+      },
+    },
+  },
+});
+```
+
+`source` still loads the whole table the first time. After that, `refresh('orders')` calls `changes` and merges what it gives into the table: rows with the same `key` are replaced, new ones are added, and those that are marked as `deleted` go. The resources that show the table run again only if a row is different. With [`opfs()`](/guide/persistence), the next visit goes on from there too.
+
+- `changes` gets the highest version that came from the server, and returns a source like any other. It runs in an injection context.
+- `key` is the column that tells the rows apart, or a list of columns.
+- `version` is a column that grows with each change of a row: a number that the server counts up, or a time in UTC. A time arrives in `since` as `2026-12-23T10:00:00.000000Z`.
+- `deleted` is a column that marks deleted rows, with `true`, `1` or the time when. Leave it out if the server deletes nothing, or cannot tell: then a row that is gone stays until the whole table loads again.
+
+`refresh('orders', { full: true })` loads the whole table again. Do so for a new column, as those that the table does not have are left out.
+
+::: tip What the server should do
+
+- Give whole rows, not only the columns that changed. What a row in JSON leaves out becomes `NULL`.
+- Give rows with a version **from** `since` on (`>=`), and better a few seconds before it when `version` is a time: a slow write may be seen late. Rows that are there already do no harm.
+- For no changes, give `[]` or an empty response.
+  :::
+
+When the changes do not fit the columns of the table, such as `7.5` in one of whole numbers, the whole table loads again. A row that people changed stays as it is until the server has a change for it, which wins.
+
+This needs a DuckDB-WASM with DuckDB 1.4 or later, for `MERGE`. The one that npm installs by default has it.
+
 ## Good practice
 
 - **Use the `connection` that `init` receives.** `DuckDB.query()` waits for `init` to finish, so calling it inside `init` waits for ever.

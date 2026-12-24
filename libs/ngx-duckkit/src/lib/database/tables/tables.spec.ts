@@ -5,7 +5,7 @@ import {
   inject,
 } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import type { AsyncDuckDB } from '@duckdb/duckdb-wasm';
+import type { AsyncDuckDB, AsyncDuckDBConnection } from '@duckdb/duckdb-wasm';
 import { nodeDuckDB, startBlockingDuckDB } from '../../../testing/node-duckdb';
 import { DuckkitError } from '../../core/errors/errors';
 import { sql, sqlIdentifier } from '../../core/sql/sql';
@@ -358,6 +358,17 @@ describe('missingTables', () => {
     blocking = await startBlockingDuckDB();
   }, 30_000);
 
+  const missing = async (names: string[], connection: AsyncDuckDBConnection) =>
+    [
+      ...(await missingTables(
+        new Map(names.map((name) => [name, { source: `${name}.csv` }])),
+        {
+          db: connection.bindings,
+          query: (text) => connection.query(text),
+        },
+      )),
+    ].map(([name]) => name);
+
   it('leaves out the tables and views that exist, in any case, but not those elsewhere', async () => {
     const { db } = nodeDuckDB(blocking);
     const connection = await db.connect();
@@ -365,16 +376,9 @@ describe('missingTables', () => {
       CREATE TABLE "Orders" (i INTEGER); CREATE VIEW seen AS SELECT 1 AS i;
       CREATE SCHEMA raw; CREATE TABLE raw.trips (i INTEGER);
       ATTACH ':memory:' AS other; CREATE TABLE other.ponds (i INTEGER)`);
-    const tables = {
-      orders: 'a.csv',
-      SEEN: 'b.csv',
-      trips: 'c.csv',
-      ponds: 'd.csv',
-    };
-    await expect(missingTables(tables, { db, connection })).resolves.toEqual({
-      trips: 'c.csv',
-      ponds: 'd.csv',
-    });
+    await expect(
+      missing(['orders', 'SEEN', 'trips', 'ponds'], connection),
+    ).resolves.toEqual(['trips', 'ponds']);
   });
 
   it('compares names as DuckDB does, where only A to Z have two cases', async () => {
@@ -383,11 +387,10 @@ describe('missingTables', () => {
     await connection.query(
       `CREATE TABLE "ΟΔΟΣ" (i INTEGER); CREATE TABLE "Żuraw" (i INTEGER)`,
     );
-    const tables = { ΟΔΟΣ: 'a.csv', Żuraw: 'b.csv', żuraw: 'c.csv' };
     // DuckDB takes the last one for a table of its own.
-    await expect(missingTables(tables, { db, connection })).resolves.toEqual({
-      żuraw: 'c.csv',
-    });
+    await expect(
+      missing(['ΟΔΟΣ', 'Żuraw', 'żuraw'], connection),
+    ).resolves.toEqual(['żuraw']);
   });
 });
 

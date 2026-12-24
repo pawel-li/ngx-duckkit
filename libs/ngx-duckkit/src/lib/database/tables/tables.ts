@@ -1,23 +1,71 @@
 import { Injector, runInInjectionContext } from '@angular/core';
 import { DUCKKIT_ERROR_CODE } from '../../core/errors/constants';
 import { tableToRows } from '../../core/rows/rows';
-import { sqlIdentifier } from '../../core/sql/sql';
 import { abortable, throwIfAborted } from '../../core/tasks/tasks';
 import { AbortSignals } from '../../core/tasks/types';
+import { currentSchema, foldCase, tableName } from '../catalog/catalog';
+import { createWithVersion } from '../changes/changes';
 import { reasonOf } from '../duckdb/errors';
 import type { DuckDBInitContext } from '../duckdb/types';
-import { withFile } from '../files/files';
+import { tableReader, withFile } from '../files/files';
 import { DuckDBStartError } from '../instantiate/errors';
+import { TableLoads, readLoads } from '../loads/loads';
 import { TABLE_READERS } from './constants';
 import {
+  DuckDBIncrementalRefresh,
   DuckDBTableContext,
   DuckDBTableFile,
   DuckDBTableFormat,
   DuckDBTableLoader,
+  DuckDBTableOptions,
+  DuckDBTableSource,
   DuckDBTables,
-  TableSchema,
+  StartedTables,
   TableTarget,
 } from './types';
+
+/** One of the `tables` with its options, of which a source alone has none. */
+export function optionsOf(
+  table: DuckDBTableSource | DuckDBTableOptions,
+): DuckDBTableOptions {
+  return typeof table === 'object' ? table : { source: table };
+}
+
+/**
+ * Creates `tables` when DuckDB starts. In a database that is `kept` from one visit to the next,
+ * only those that it does not have.
+ */
+export async function startTables(
+  tables: DuckDBTables,
+  { db, connection }: DuckDBInitContext,
+  injector: Injector,
+  signals: AbortSignals,
+  kept: boolean,
+): Promise<StartedTables> {
+  const all = new Map(
+    Object.entries(tables).map(([name, table]) => [name, optionsOf(table)]),
+  );
+  let missing: ReadonlyMap<string, DuckDBTableOptions> = all;
+  let loads = new TableLoads();
+  let old: string[] = [];
+  if (all.size === 0) return { loads, old };
+
+  const target: TableTarget = { db, query: (text) => connection.query(text) };
+  if (kept) {
+    // The others are from an earlier visit, with what people changed since.
+    missing = await abortable(missingTables(all, target), signals);
+    loads = await abortable(readLoads(all, target), signals);
+    old = [...all]
+      .filter(
+        ([name, options]) => !missing.has(name) && loads.isOld(name, options),
+      )
+      .map(([name]) => name);
+  }
+  await loadTables(missing, target, injector, signals, loads);
+  // A USE may come later, in init or in a query.
+  const schema = await abortable(currentSchema(target), signals);
+  return { schema, loads, old };
+}
 
 /**
  * Creates `tables`, replacing those that a failed start left in a database that outlives it.
@@ -26,36 +74,40 @@ import {
  * The tables are then created one by one, in the order given. The first that fails ends it,
  * with a {@link DuckDBStartError} that names the table, and aborts the other downloads.
  */
-export async function loadTables(
-  tables: DuckDBTables,
-  database: DuckDBInitContext,
+async function loadTables(
+  tables: ReadonlyMap<string, DuckDBTableOptions>,
+  target: TableTarget,
   injector: Injector,
   signals: AbortSignals,
+  loads: TableLoads,
 ): Promise<void> {
+  const loadedAt = Date.now();
   const stop = new AbortController();
   const context: DuckDBTableContext = {
     signal: stop.signal,
     refresh: false,
   };
-  const target: TableTarget = {
-    db: database.db,
-    query: (text) => database.connection.query(text),
-  };
-  const loading = Object.entries(tables).map(([name, source]) => {
+  const loading = [...tables].map(([name, options]) => {
+    const { source } = options;
     const file: Promise<string | DuckDBTableFile> =
       typeof source === 'string'
         ? Promise.resolve(source)
         : getFile(source, context, injector);
     // One that fails is reported in its turn, or not at all if another failed before it.
     file.catch(() => undefined);
-    return { name, file };
+    return { name, file, options };
   });
 
   try {
-    for (const { name, file } of loading) {
+    for (const { name, file, options } of loading) {
       try {
         const source = await abortable(file, signals);
-        await abortable(createTable(name, source, target, signals), signals);
+        const create = () =>
+          createTable(name, source, target, signals, options.incremental);
+        await abortable(
+          loads.replace(name, options, loadedAt, create),
+          signals,
+        );
       } catch (cause) {
         throw new DuckDBStartError(
           DUCKKIT_ERROR_CODE.START_FAILED,
@@ -94,37 +146,18 @@ export async function download(
   return { data: new Uint8Array(await response.arrayBuffer()), format };
 }
 
-/** Where a connection creates tables now, which a `USE` changes. */
-export async function currentSchema({
-  connection,
-}: DuckDBInitContext): Promise<TableSchema> {
-  const [row] = tableToRows(
-    await connection.query(
-      'SELECT current_database() AS database, current_schema() AS schema',
-    ),
-  );
-  return [String(row['database']), String(row['schema'])];
-}
-
 /** Those of `tables` that the database does not have yet, as one kept from an earlier visit may. */
 export async function missingTables(
-  tables: DuckDBTables,
-  { connection }: DuckDBInitContext,
-): Promise<DuckDBTables> {
+  tables: ReadonlyMap<string, DuckDBTableOptions>,
+  { query }: TableTarget,
+): Promise<Map<string, DuckDBTableOptions>> {
   const rows = tableToRows(
-    await connection.query(
+    await query(
       'SELECT table_name AS name FROM information_schema.tables WHERE table_catalog = current_database() AND table_schema = current_schema()',
     ),
   );
   const existing = new Set(rows.map(({ name }) => foldCase(String(name))));
-  return Object.fromEntries(
-    Object.entries(tables).filter(([name]) => !existing.has(foldCase(name))),
-  );
-}
-
-/** A name as DuckDB compares it: only A to Z are the same in both cases, so `Ż` and `ż` differ. */
-function foldCase(name: string): string {
-  return name.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+  return new Map([...tables].filter(([name]) => !existing.has(foldCase(name))));
 }
 
 /** The format that the extension of a URL's path gives. Throws when it gives none. */
@@ -146,29 +179,36 @@ export function formatIn(name: string): DuckDBTableFormat | undefined {
     : undefined;
 }
 
-/** Creates a table from its file, replacing one with its name only once the file has been read. */
+/**
+ * Creates a table from its file, replacing one with its name only once the file has been read.
+ * Gives the version that one with `incremental` reaches.
+ */
 export async function createTable(
   name: string,
   source: string | DuckDBTableFile,
-  { db, query, schema }: TableTarget,
+  target: TableTarget,
   signals: AbortSignals,
-): Promise<void> {
-  const create = (path: string, format: DuckDBTableFormat) =>
-    query(
-      `CREATE OR REPLACE TABLE ${tableName(name, schema)} AS FROM ${TABLE_READERS[format]}('${path.replaceAll("'", "''")}')`,
-    );
+  incremental?: DuckDBIncrementalRefresh,
+): Promise<string | undefined> {
+  const table = tableName(name, target.schema);
+  const create = async (path: string, format: DuckDBTableFormat) => {
+    const file = tableReader(path, format);
+    if (incremental) return createWithVersion(table, file, incremental, target);
+    await target.query(`CREATE OR REPLACE TABLE ${table} AS FROM ${file}`);
+    return undefined;
+  };
 
-  if (typeof source === 'string') {
-    await create(absolute(source), formatOf(source));
-    return;
-  }
+  if (typeof source === 'string')
+    return create(absolute(source), formatOf(source));
 
   // DuckDB would make a table of it that has neither rows nor the right columns. A loader that
   // gives the same array twice does this, as the first load emptied it.
   if (source.data.byteLength === 0) throw new Error('the file is empty.');
-  await withFile(db, source.data, async (path) => {
+  // Nor does this one have the columns to check. The next refresh loads the whole table.
+  if (isEmptyArray(source)) incremental = undefined;
+  return withFile(target.db, source.data, (path) => {
     throwIfAborted(signals);
-    await create(path, source.format);
+    return create(path, source.format);
   });
 }
 
@@ -179,11 +219,6 @@ export function isEmptyArray({ data, format }: DuckDBTableFile): boolean {
     data.byteLength < 100 &&
     /^\s*\[\s*\]\s*$/.test(new TextDecoder().decode(data))
   );
-}
-
-/** The quoted name of a table, with its schema when that need not be the current one. */
-export function tableName(name: string, schema?: TableSchema): string {
-  return (schema ? sqlIdentifier(...schema, name) : sqlIdentifier(name)).text;
 }
 
 /** DuckDB takes a relative URL for a local file, so it needs the page's base URL in front. */

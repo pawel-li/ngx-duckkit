@@ -19,11 +19,14 @@ export type {
 } from './lib/database/duckdb/types';
 export { fromHttp } from './lib/database/from-http/from-http';
 export type { FromHttpOptions } from './lib/database/from-http/types';
+export type { RefreshOptions } from './lib/database/refresh/types';
 export type {
+  DuckDBIncrementalRefresh,
   DuckDBTableContext,
   DuckDBTableFile,
   DuckDBTableFormat,
   DuckDBTableLoader,
+  DuckDBTableOptions,
   DuckDBTableSource,
   DuckDBTables,
 } from './lib/database/tables/types';

@@ -25,17 +25,27 @@ A plain string does not compile, as values may be pasted into it. For SQL that y
 
 Creates a database for the application, or for one route and its children. It starts on the first query, and shuts down with its injector. Without it, `DuckDB` and `sqlResource()` throw.
 
-| Option        | Purpose                                                                                                                                                                                         |
-| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tables`      | `{ name: source }`: tables to load before the first query. A source is the URL of a file, `fromHttp()`, or a function that returns `{ data, format }`. See [Loading data](/guide/loading-data). |
-| `init`        | `({ db, connection }) => …`: runs once, after `tables` have loaded and before the first query. See [With your own SQL](/guide/loading-data#with-your-own-sql).                                  |
-| `bundles`     | Where DuckDB's files come from. Defaults to jsDelivr: see [Serving DuckDB yourself](/guide/self-hosting).                                                                                       |
-| `extensions`  | The folder with DuckDB's extensions, such as its readers for Parquet and JSON. Defaults to `extensions.duckdb.org`: see [Extensions](/guide/self-hosting#extensions).                           |
-| `storage`     | `opfs('app.db')` keeps the database after a reload: see [Keeping data](/guide/persistence).                                                                                                     |
-| `config`      | Passed to DuckDB-WASM's `open()`.                                                                                                                                                               |
-| `logger`      | A DuckDB-WASM logger. Defaults to none.                                                                                                                                                         |
-| `bigint`      | How 64-bit integers arrive: `'number'` (default) or `'bigint'`. See [Results](/guide/results).                                                                                                  |
-| `instantiate` | Starts the database your way, or gives one you have. It stays yours to shut down.                                                                                                               |
+| Option        | Purpose                                                                                                                                                                                                                       |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tables`      | `{ name: source }`: tables to load before the first query. A source is the URL of a file, `fromHttp()`, or a function that returns `{ data, format }`. Or `{ name: { source, maxAge, incremental } }`: see [Tables](#tables). |
+| `init`        | `({ db, connection }) => …`: runs once, after `tables` have loaded and before the first query. See [With your own SQL](/guide/loading-data#with-your-own-sql).                                                                |
+| `bundles`     | Where DuckDB's files come from. Defaults to jsDelivr: see [Serving DuckDB yourself](/guide/self-hosting).                                                                                                                     |
+| `extensions`  | The folder with DuckDB's extensions, such as its readers for Parquet and JSON. Defaults to `extensions.duckdb.org`: see [Extensions](/guide/self-hosting#extensions).                                                         |
+| `storage`     | `opfs('app.db')` keeps the database after a reload: see [Keeping data](/guide/persistence).                                                                                                                                   |
+| `config`      | Passed to DuckDB-WASM's `open()`.                                                                                                                                                                                             |
+| `logger`      | A DuckDB-WASM logger. Defaults to none.                                                                                                                                                                                       |
+| `bigint`      | How 64-bit integers arrive: `'number'` (default) or `'bigint'`. See [Results](/guide/results).                                                                                                                                |
+| `instantiate` | Starts the database your way, or gives one you have. It stays yours to shut down.                                                                                                                                             |
+
+### Tables {#tables}
+
+A table in `tables` is a source, or an object with these:
+
+| Option        | Purpose                                                                                                                                                             |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `source`      | Where the whole table comes from: see [Loading data](/guide/loading-data)                                                                                           |
+| `maxAge`      | How old a table that `storage` keeps may be when DuckDB starts, in milliseconds. An older one is refreshed: see [Refreshing old tables](/guide/persistence#max-age) |
+| `incremental` | `{ changes, key, version, deleted }`: has `refresh()` get only the rows that changed. See [Getting only what changed](/guide/loading-data#incremental)              |
 
 ## DuckDB {#duckdb}
 
@@ -45,7 +55,7 @@ Inject it for writes, one-off queries and the DuckDB-WASM API.
 | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `query<T>(query, { signal, changes })` | A promise of the rows. Rejects with one of the [errors](/guide/errors), or the signal's reason. DuckDB [still ends](/guide/good-to-know#one-connection) a query that it runs. `changes` names the tables that a [write](/guide/queries#changes) changes |
 | `toFile(query, name, { signal })`      | A promise of a `File` with the rows, as CSV, Parquet or JSON: see [Saving rows as a file](/guide/results#to-file)                                                                                                                                       |
-| `refresh(table)`                       | Loads one of the `tables` again and replaces it: see [Loading newer data](/guide/loading-data#loading-newer-data)                                                                                                                                       |
+| `refresh(table, { full })`             | Loads one of the `tables` again and replaces it, or gets only what changed if it is `incremental` and not `full`: see [Loading newer data](/guide/loading-data#loading-newer-data)                                                                      |
 | `status()`                             | `'idle'`, `'loading'`, `'ready'` or `'error'`                                                                                                                                                                                                           |
 | `error()`                              | Why the status is `'error'`. The next query tries again                                                                                                                                                                                                 |
 | `database()`                           | DuckDB-WASM's `AsyncDuckDB`, to register files or insert Arrow tables                                                                                                                                                                                   |

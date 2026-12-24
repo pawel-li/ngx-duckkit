@@ -3,7 +3,7 @@ import { InstantiateDuckDBOptions } from '../instantiate/types';
 import { BigIntMode, SqlColumn, SqlRow } from '../../core/rows/types';
 import { SqlQueryInit } from '../../core/sql/types';
 import { TaskQueue } from '../../core/tasks/tasks';
-import { DuckDBTables, TableSchema } from '../tables/types';
+import { DuckDBTables, StartedTables } from '../tables/types';
 
 /** The started database and the connection every query runs on, as {@link DuckDBOptions.init} receives them. */
 export interface DuckDBInitContext {
@@ -13,13 +13,11 @@ export interface DuckDBInitContext {
 }
 
 /** A started database, with what `DuckDB` needs to run queries on it. */
-export interface DuckDBSession extends DuckDBInitContext {
+export interface DuckDBSession extends DuckDBInitContext, StartedTables {
   /** Hands queries to the worker one at a time, so those aborted while they wait never reach it. */
   readonly queue: TaskQueue;
   /** Aborts when the worker fails; `undefined` for a database `instantiateDuckDB()` did not start. */
   readonly failure: AbortSignal | undefined;
-  /** Where `tables` were created, if there are any. */
-  readonly schema: TableSchema | undefined;
 }
 
 /** Options for {@link provideDuckDB}. */

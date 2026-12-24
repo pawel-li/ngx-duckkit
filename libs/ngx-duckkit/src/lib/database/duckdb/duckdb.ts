@@ -1,6 +1,7 @@
 import {
   DestroyRef,
   EnvironmentProviders,
+  ErrorHandler,
   Injectable,
   Injector,
   WritableSignal,
@@ -15,7 +16,11 @@ import { toStartError } from '../instantiate/errors';
 import { WORKER_FAILURES } from '../instantiate/constants';
 import { instantiateDuckDB } from '../instantiate/instantiate';
 import { DUCKKIT_ERROR_CODE } from '../../core/errors/constants';
-import { DuckkitError, messageOf } from '../../core/errors/errors';
+import {
+  DuckkitError,
+  isDuckkitError,
+  messageOf,
+} from '../../core/errors/errors';
 import { SqlResultError } from '../../core/rows/errors';
 import { tableToColumns, tableToRows } from '../../core/rows/rows';
 import { ArrowTable, SqlRow } from '../../core/rows/types';
@@ -23,16 +28,9 @@ import { sqlIdentifier, toSqlQuery } from '../../core/sql/sql';
 import { SqlParam, SqlQuery, SqlQueryInit } from '../../core/sql/types';
 import { TaskQueue, abortable, throwIfAborted } from '../../core/tasks/tasks';
 import { AbortSignals } from '../../core/tasks/types';
-import {
-  createTable,
-  currentSchema,
-  download,
-  getFile,
-  isEmptyArray,
-  loadTables,
-  missingTables,
-  tableName,
-} from '../tables/tables';
+import { TableRefresher } from '../refresh/refresh';
+import { RefreshOptions } from '../refresh/types';
+import { startTables } from '../tables/tables';
 import {
   BEGIN,
   DUCKDB_OPTIONS,
@@ -43,10 +41,9 @@ import {
   SEVERAL,
   WRITE,
 } from './constants';
-import { TableTarget } from '../tables/types';
 import { COPY_PREFIX } from '../to-file/constants';
 import { writableFormat, writeFile } from '../to-file/to-file';
-import { SqlQueryError, reasonOf } from './errors';
+import { SqlQueryError } from './errors';
 import {
   DuckDBInitContext,
   DuckDBOptions,
@@ -106,9 +103,13 @@ export class DuckDB {
   #started: Promise<DuckDBSession> | undefined;
   /** How often each table changed, by its name in lower case, as DuckDB compares names. */
   readonly #versions = new Map<string, WritableSignal<number>>();
-  /** Counts the calls to `refresh()`, and notes the last one that replaced each table. */
-  #refreshes = 0;
-  readonly #refreshed = new Map<string, number>();
+  readonly #refresher = new TableRefresher({
+    tables: this.#options.tables ?? {},
+    injector: this.#injector,
+    destroyed: this.#destroyed.signal,
+    start: () => this.#start(),
+    changed: (table) => this.#changed([table]),
+  });
 
   /** `idle` until the first query, `loading` while DuckDB downloads, `tables` load and `init` runs, then `ready` or `error`. A worker that fails later gives `error` too. */
   readonly status = this.#status.asReadonly();
@@ -227,68 +228,40 @@ export class DuckDB {
   }
 
   /**
-   * Loads one of the `tables` of `provideDuckDB()` again from its source, and replaces it. Each
-   * `sqlResource()` that names it with `table()` then runs its query again.
+   * Gets one of the `tables` of `provideDuckDB()` again from its source, and replaces it. One with
+   * `incremental` gets only the rows that changed, and merges them in. Each `sqlResource()` that
+   * names the table with `table()` then runs its query again, if anything is different.
    *
-   * Queries run on the old rows while the file downloads, and wait only while DuckDB creates the
-   * table. The browser asks the server for the file, also when its cache has a copy. When two refreshes of a
-   * table overlap, the one called last wins. Tables that `init` made from it are not updated.
+   * Queries run on the old rows while the file downloads, and wait only while DuckDB changes the
+   * table. The browser asks the server for the file, also when its cache has a copy. When two
+   * refreshes of a table overlap, the one called last wins. Tables that `init` made from it are not
+   * updated.
    *
    * Rejects with a `DuckkitError`: `unknown-table` for a name that is not in `tables`, or
    * `refresh-failed`, and then the table keeps its rows. Otherwise it rejects as `query()` does
    * when DuckDB does not start, the worker fails or the injector is destroyed.
    */
-  async refresh(table: string): Promise<void> {
-    const { tables } = this.#options;
-    if (!tables || !Object.hasOwn(tables, table)) {
-      throw new DuckkitError(
-        DUCKKIT_ERROR_CODE.UNKNOWN_TABLE,
-        `[ngx-duckkit] There is no table "${table}" in the tables of provideDuckDB().`,
-      );
-    }
-    const turn = ++this.#refreshes;
-    const { db, connection, queue, failure, schema } = await this.#start();
-    const signals = [failure, this.#destroyed.signal];
-    const target: TableTarget = {
-      db,
-      schema,
-      query: (text) =>
-        connection.query(text).catch((cause: unknown) => {
-          throw new SqlQueryError(toSqlQuery(text), cause);
-        }),
-    };
-    const stop = new AbortController();
+  refresh(table: string, options: RefreshOptions = {}): Promise<void> {
+    return this.#refresher.refresh(table, options);
+  }
+
+  /** Refreshes a table from an earlier visit, once the browser is online. */
+  async #refreshOld(table: string, signals: AbortSignals): Promise<void> {
     try {
-      const source = tables[table];
-      const file = await abortable(
-        typeof source === 'string'
-          ? download(source, stop.signal)
-          : getFile(
-              source,
-              { signal: stop.signal, refresh: true },
-              this.#injector,
-            ),
-        signals,
-      );
-      await queue.run(async () => {
-        // A refresh called after this one was faster, so its rows are newer.
-        if ((this.#refreshed.get(table) ?? 0) > turn) return;
-        // Without rows, the file does not say what the columns are, so the table keeps its own.
-        if (isEmptyArray(file))
-          await target.query(`DELETE FROM ${tableName(table, schema)}`);
-        else await createTable(table, file, target, signals);
-        this.#refreshed.set(table, turn);
-        this.#changed([table]);
-      }, signals);
-    } catch (cause) {
-      throwIfAborted(signals);
-      throw new DuckkitError(
-        DUCKKIT_ERROR_CODE.REFRESH_FAILED,
-        `[ngx-duckkit] The table "${table}" did not refresh: ${reasonOf(cause)}`,
-        { cause },
-      );
-    } finally {
-      stop.abort();
+      if (!navigator.onLine) {
+        const online = new Promise((resolve) =>
+          addEventListener('online', resolve, { once: true }),
+        );
+        await abortable(online, signals);
+      }
+      await this.refresh(table);
+    } catch (error) {
+      // Nobody waits for it. That the worker failed is in `error()`.
+      if (
+        isDuckkitError(error) &&
+        error.code === DUCKKIT_ERROR_CODE.REFRESH_FAILED
+      )
+        this.#injector.get(ErrorHandler).handleError(error);
     }
   }
 
@@ -443,19 +416,14 @@ export class DuckDB {
       connecting = db.connect();
       const connection = await abortable(connecting, signals);
       const context: DuckDBInitContext = { db, connection };
-      const { tables, init, storage, instantiate } = this.#options;
-      if (tables) {
-        // Kept from an earlier visit, with what people changed since.
-        const missing =
-          storage && !instantiate
-            ? await abortable(missingTables(tables, context), signals)
-            : tables;
-        await loadTables(missing, context, this.#injector, signals);
-      }
-      // A USE may come later, in init or in a query.
-      const schema = tables
-        ? await abortable(currentSchema(context), signals)
-        : undefined;
+      const { tables = {}, init, storage, instantiate } = this.#options;
+      const started = await startTables(
+        tables,
+        context,
+        this.#injector,
+        signals,
+        storage !== undefined && !instantiate,
+      );
       if (init) {
         const done = runInInjectionContext(this.#injector, () => init(context));
         await abortable(Promise.resolve(done), signals);
@@ -474,7 +442,8 @@ export class DuckDB {
         this.#fail(failure.reason);
       });
       this.#status.set('ready');
-      return { ...context, queue: new TaskQueue(), failure, schema };
+      for (const table of started.old) void this.#refreshOld(table, signals);
+      return { ...context, ...started, queue: new TaskQueue(), failure };
     } catch (cause) {
       const error = toStartError(cause);
       if (!destroyed.aborted) this.#fail(error);
