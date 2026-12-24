@@ -71,6 +71,7 @@ const EXAMPLES: Record<string, () => Promise<object>> = {
   'guide/validate-rows': () => import('./app/guide/validate-rows'),
   'guide/wait-for-value': () => import('./app/guide/wait-for-value'),
   'home/revenue': () => import('./app/home/revenue'),
+  'testing/latest-orders': () => import('./app/testing/latest-orders'),
   'testing/region-totals': () => import('./app/testing/region-totals'),
 };
 

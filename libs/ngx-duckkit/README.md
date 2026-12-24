@@ -82,6 +82,10 @@ It pays off when people look at the same data in many ways: dashboards, explorer
 
 For apps where people bring their own files and write their own SQL, there is an [SQL editor](https://pawel-li.github.io/ngx-duckkit/components/sql-editor), a [schema tree](https://pawel-li.github.io/ngx-duckkit/components/schema-tree) and a [file upload](https://pawel-li.github.io/ngx-duckkit/components/upload), each in a package of its own. See them [together in a workbench](https://pawel-li.github.io/ngx-duckkit/demo/).
 
+## Testing
+
+With `ngx-duckkit/testing`, your tests run their SQL [on a real DuckDB in Node](https://pawel-li.github.io/ngx-duckkit/guide/testing), or answer the queries of a component [without DuckDB](https://pawel-li.github.io/ngx-duckkit/guide/testing#without-duckdb). Neither needs a browser.
+
 ## Documentation
 
 [Getting started](https://pawel-li.github.io/ngx-duckkit/guide/getting-started) · [Writing queries](https://pawel-li.github.io/ngx-duckkit/guide/queries) · [Results and types](https://pawel-li.github.io/ngx-duckkit/guide/results) · [Errors](https://pawel-li.github.io/ngx-duckkit/guide/errors) · [Testing](https://pawel-li.github.io/ngx-duckkit/guide/testing) · [Examples](https://pawel-li.github.io/ngx-duckkit/examples/revenue-by-region) · [API](https://pawel-li.github.io/ngx-duckkit/api) · [Keeping data after a reload](https://pawel-li.github.io/ngx-duckkit/guide/persistence) · [Good to know before production](https://pawel-li.github.io/ngx-duckkit/guide/good-to-know)

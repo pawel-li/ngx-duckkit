@@ -118,7 +118,7 @@ src/
       errors/            the base error class and every error code
       schema/            checks rows with a Standard Schema, a parse method or a function
   testing/               helpers for this repository's specs: spies, stand-in schemas (not published)
-testing/src/             `ngx-duckkit/testing`: DuckDB in Node, for the tests of apps
+testing/src/             `ngx-duckkit/testing`, for the tests of apps: DuckDB in Node, and a stub
 ```
 
 A layer imports only from the layers below it: `resource` → `database` → `core`. A query runs through them in that order: `sqlResource()` hands its query function the `sql` tag to build it with, `DuckDB` runs it in the worker, `rows` turns the result into plain objects, and `schema` checks them when a parser is given.
@@ -191,7 +191,7 @@ What is in `apps/demo/src/app`:
 | -------------------------------------------------------- | --------------------------------------------------------------------- |
 | `home/*`, `getting-started/*`, `guide/*`, `components/*` | The examples on the pages with these names                            |
 | `examples/*`                                             | The components on the docs' example pages                             |
-| `testing/*`                                              | The component on the docs' Testing page, with its test                |
+| `testing/*`                                              | The components on the docs' Testing page, with their tests            |
 | `demo/orders.store.ts`                                   | NgRx SignalStore: filters in state, two `sqlResource`s that read them |
 | `demo/orders-explorer.*`                                 | The filters, totals, bars and table on top of the store               |
 | `demo/seed.ts`                                           | `seedOrders()`: makes the 100,000 orders with SQL, in the page        |
@@ -201,6 +201,8 @@ What is in `apps/demo/src/app`:
 #### Tests
 
 The unit tests run real SQL. `libs/ngx-duckkit/testing` starts DuckDB-WASM's Node build, which needs no Web Worker, and wraps it in the async API the library uses, so the specs need no browser. It is published as `ngx-duckkit/testing`; this repository's specs add spies to it, in `libs/ngx-duckkit/src/testing/node-duckdb.ts`. For what happens while a query runs, that file also starts DuckDB in a thread of Node.
+
+That package also has `provideDuckDBStub()`, which runs no SQL. `stub-parity.spec.ts` takes the same steps with it and with a real DuckDB, and compares them.
 
 ```bash
 # Every project's unit tests (Vitest)

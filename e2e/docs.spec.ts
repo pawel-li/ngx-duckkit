@@ -255,6 +255,11 @@ const CHECKS: Record<string, (live: Locator) => Promise<void>> = {
       live.getByRole('slider').fill('490'),
     );
   },
+  'testing/latest-orders': async (live) => {
+    await expect(items(live)).toHaveCount(5);
+    await changes(live.getByRole('list'), () => choose(live, 'APAC'));
+    await expect(items(live)).toHaveCount(5);
+  },
 
   'guide/transaction': async (live) => {
     await expect(items(live)).toHaveText(['North 12 ducks', 'South 3 ducks']);

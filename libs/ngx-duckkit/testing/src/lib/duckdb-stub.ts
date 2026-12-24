@@ -1,0 +1,277 @@
+import {
+  DestroyRef,
+  inject,
+  Injectable,
+  signal,
+  untracked,
+  WritableSignal,
+} from '@angular/core';
+import {
+  DuckDB,
+  DUCKKIT_ERROR_CODE,
+  DuckDBStartError,
+  DuckkitError,
+  toSqlQuery,
+} from 'ngx-duckkit';
+import type {
+  DuckDBStatus,
+  QueryOptions,
+  RefreshOptions,
+  SqlQueryInit,
+  SqlRow,
+} from 'ngx-duckkit';
+import { describeMatch, matches } from './describe';
+import {
+  isWorkerFailure,
+  TestCall,
+  TestRefresh,
+  TestRequest,
+  toError,
+} from './test-call';
+import { DuckDBTestingController } from './testing-controller';
+import type { DuckDBRequestMatch, DuckDBTestRefresh, StubHost } from './types';
+
+/**
+ * What `provideDuckDBStub()` provides: `DuckDB` for the app, and the controller for the test.
+ *
+ * With `Pick`, which leaves out what is private, this does not compile when `DuckDB` gets a member
+ * that is not here, or changes one.
+ */
+@Injectable()
+export class DuckDBStub
+  extends DuckDBTestingController
+  implements Pick<DuckDB, keyof DuckDB>, StubHost
+{
+  readonly #status = signal<DuckDBStatus>('idle');
+  readonly #error = signal<DuckkitError | undefined>(undefined);
+  readonly #versions = new Map<string, WritableSignal<number>>();
+  /** All calls, in order, also those that have an answer. */
+  readonly #calls: TestCall[] = [];
+  #destroyed = false;
+
+  readonly status = this.#status.asReadonly();
+  readonly error = this.#error.asReadonly();
+
+  constructor() {
+    super();
+    inject(DestroyRef).onDestroy(() => {
+      this.#destroyed = true;
+      // They do not reject, unlike those of DuckDB: a test may end while something loads, and
+      // Vitest fails for a rejection that nobody handles.
+      for (const call of this.#calls) call.cancel();
+    });
+  }
+
+  // DuckDB, for the app.
+
+  async query<T = SqlRow>(
+    input: SqlQueryInit,
+    { signal, changes }: QueryOptions = {},
+  ): Promise<T[]> {
+    const request = new TestRequest(this, toSqlQuery(input), changes);
+    return (await this.#wait(request, signal)) as T[];
+  }
+
+  async toFile(
+    input: SqlQueryInit,
+    name: string,
+    { signal }: Pick<QueryOptions, 'signal'> = {},
+  ): Promise<File> {
+    const request = new TestRequest(this, toSqlQuery(input), [], name);
+    return new File([(await this.#wait(request, signal)) as BlobPart], name);
+  }
+
+  async refresh(table: string, options: RefreshOptions = {}): Promise<void> {
+    await this.#wait(new TestRefresh(this, table, options));
+  }
+
+  tableVersion(table: string): number {
+    return this.#version(table)();
+  }
+
+  async database(): Promise<never> {
+    throw noDuckDB();
+  }
+
+  async connection(): Promise<never> {
+    throw noDuckDB();
+  }
+
+  /** The SQL editor runs its queries with this. */
+  async withSession(): Promise<never> {
+    throw noDuckDB();
+  }
+
+  // The controller, for the test.
+
+  match(match: DuckDBRequestMatch): TestRequest[] {
+    const found = this.#matching(match);
+    for (const request of found) request.found = true;
+    return found;
+  }
+
+  expectOne(match: DuckDBRequestMatch): TestRequest {
+    const found = this.#matching(match);
+    if (found.length !== 1)
+      throw this.#unexpected(
+        `one query that matches ${describeMatch(match)}`,
+        found,
+        ' A component runs its queries when Angular checks it, so call TestBed.tick() first.',
+      );
+    found[0].found = true;
+    return found[0];
+  }
+
+  expectNone(match: DuckDBRequestMatch): void {
+    const found = this.#matching(match);
+    if (found.length > 0)
+      throw this.#unexpected(
+        `no query that matches ${describeMatch(match)}`,
+        found,
+      );
+  }
+
+  expectRefresh(table: string): DuckDBTestRefresh {
+    const refresh = this.#open().find(
+      (call): call is TestRefresh =>
+        call instanceof TestRefresh && foldCase(call.table) === foldCase(table),
+    );
+    if (!refresh) throw this.#unexpected(`refresh("${table}")`, []);
+    refresh.found = true;
+    return refresh;
+  }
+
+  verify({ ignoreCancelled = false } = {}): void {
+    const open = this.#open().filter(
+      (call) => call.waiting || !ignoreCancelled,
+    );
+    if (open.length === 0) return;
+    throw new Error(
+      `[ngx-duckkit] Expected no open queries, found ${open.length}:${list(open)}\nwhenStable() waits for each that is not cancelled, so answer those first.`,
+    );
+  }
+
+  failStart(reason: string | Error = 'failStart() was called.'): void {
+    this.#assertStatus('failStart()', 'loading');
+    const cause = toError(reason);
+    this.#fail(
+      cause instanceof DuckDBStartError
+        ? cause
+        : new DuckDBStartError(DUCKKIT_ERROR_CODE.START_FAILED, cause.message, {
+            cause,
+          }),
+    );
+  }
+
+  failWorker(reason: string | Error = 'failWorker() was called.'): void {
+    this.#assertStatus('failWorker()', 'loading', 'ready');
+    // DuckDB may have done a write, and ended before it said so.
+    this.#changed(
+      this.#calls.flatMap((call) => (call.waiting ? call.changes : [])),
+    );
+    const cause = toError(reason);
+    this.#fail(
+      isWorkerFailure(cause)
+        ? cause
+        : new DuckkitError(
+            DUCKKIT_ERROR_CODE.WORKER_FAILED,
+            `[ngx-duckkit] The DuckDB worker failed: ${cause.message}`,
+            { cause },
+          ),
+    );
+  }
+
+  answered(changed: readonly string[]): void {
+    this.#status.set('ready');
+    this.#changed(changed);
+  }
+
+  /** Has a call wait for its answer. The first one starts DuckDB, and so does the next after it failed. */
+  async #wait(call: TestCall, signal?: AbortSignal): Promise<unknown> {
+    signal?.throwIfAborted();
+    if (this.#destroyed)
+      throw new DuckkitError(
+        DUCKKIT_ERROR_CODE.DESTROYED,
+        '[ngx-duckkit] DuckDB was used after its injector was destroyed.',
+      );
+    // The first query may come from a computed(), which must not write signals.
+    untracked(() => {
+      if (this.#status() === 'ready') return;
+      this.#status.set('loading');
+      this.#error.set(undefined);
+    });
+    signal?.addEventListener('abort', () => call.cancel(signal.reason), {
+      once: true,
+    });
+    this.#calls.push(call);
+    return call.answer;
+  }
+
+  #fail(error: DuckkitError): void {
+    this.#status.set('error');
+    this.#error.set(error);
+    for (const call of this.#calls) call.reject(error);
+  }
+
+  #changed(tables: readonly string[]): void {
+    for (const table of tables)
+      this.#version(table).update((version) => version + 1);
+  }
+
+  #version(table: string): WritableSignal<number> {
+    const name = foldCase(table);
+    let version = this.#versions.get(name);
+    if (!version) this.#versions.set(name, (version = signal(0)));
+    return version;
+  }
+
+  #assertStatus(method: string, ...allowed: DuckDBStatus[]): void {
+    const status = this.#status();
+    if (allowed.includes(status)) return;
+    throw new Error(
+      `[ngx-duckkit] ${method} works while DuckDB.status() is ${allowed.join(' or ')}, and it is ${status}. DuckDB starts with the first query, and has started once a query has its answer.`,
+    );
+  }
+
+  /** What a failed expectation says: what was expected, and what there is. */
+  #unexpected(expected: string, found: readonly TestCall[], hint = ''): Error {
+    const message = `[ngx-duckkit] Expected ${expected}, found`;
+    if (found.length > 0)
+      return new Error(`${message} ${found.length}:${list(found)}`);
+    const open = this.#open();
+    return new Error(
+      open.length > 0
+        ? `${message} none. Open are:${list(open)}`
+        : `${message} none. Nothing is open.${hint}`,
+    );
+  }
+
+  #open(): TestCall[] {
+    return this.#calls.filter((call) => call.open);
+  }
+
+  #matching(match: DuckDBRequestMatch): TestRequest[] {
+    return this.#open().filter(
+      (call): call is TestRequest =>
+        call instanceof TestRequest && matches(call, match),
+    );
+  }
+}
+
+/** One line for each. */
+function list(calls: readonly TestCall[]): string {
+  return calls
+    .map((call) => `\n- ${call}${call.cancelled ? ' (cancelled)' : ''}`)
+    .join('');
+}
+
+function noDuckDB(): Error {
+  return new Error(
+    '[ngx-duckkit] provideDuckDBStub() has no DuckDB for database(), connection() or the SQL editor. Use provideDuckDBTesting() for this test, which runs a real one.',
+  );
+}
+
+/** A name as DuckDB compares it, copied from the core: only A to Z are the same in both cases. */
+function foldCase(name: string): string {
+  return name.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+}

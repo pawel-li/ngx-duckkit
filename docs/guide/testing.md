@@ -1,12 +1,15 @@
 ---
-description: Test your SQL with a real DuckDB in Vitest, without a browser.
+description: Test your SQL with a real DuckDB in Vitest, or a component without DuckDB. Neither needs a browser.
 ---
 
 # Testing
 
-`ngx-duckkit/testing` runs your queries on a real DuckDB in Node. So your test checks the SQL itself, and not a mock of it.
+`ngx-duckkit/testing` has two ways to test:
 
-It works in `ng test` with Vitest and jsdom, and in Vitest alone. There is nothing more to install.
+- `provideDuckDBTesting()` runs your queries on a real DuckDB in Node. So your test checks the SQL itself, and not a mock of it. Start with this one.
+- [`provideDuckDBStub()`](#without-duckdb) runs no SQL: your test answers each query. Use it for what a component shows while it loads or after an error, and for rows that are hard to make.
+
+Both work in `ng test` with Vitest and jsdom, and in Vitest alone. There is nothing more to install.
 
 ## Test a component
 
@@ -46,4 +49,35 @@ The first test in a file waits for DuckDB to start: one or two seconds, or longe
 - **A query blocks the test while it runs**, as there is no worker. So you cannot test a worker that fails.
 - **Some of the DuckDB-WASM API is missing**, such as `registerFileURL()`, `open()` and `insertArrowTable()`. The error says what to use instead.
 
-It does not work in Vitest's browser mode. Use `provideDuckDB()` there.
+`provideDuckDBTesting()` does not work in Vitest's browser mode. Use `provideDuckDB()` there.
+
+## Test without DuckDB {#without-duckdb}
+
+With `provideDuckDBStub()`, no WebAssembly and no worker starts. Each query waits until your test answers it. `DuckDBTestingController` gives you the queries, as Angular's `HttpTestingController` gives you the requests:
+
+<Example name="testing/latest-orders" files="latest-orders.spec.ts latest-orders.ts" />
+
+- `TestBed.tick()` has the component run its queries. Call it again after you change a signal that a query reads.
+- `expectOne()` takes a part of the SQL, a regular expression, a query from the `sql` tag, or a function. White space does not count. The values are in `request.query.params`.
+- `flush()` answers with rows. `error()` answers with the message of DuckDB, or with an object for the other fields of a [`SqlQueryError`](/guide/errors).
+- `whenStable()` waits for every query that has no answer. So answer them first, or the test runs out of time.
+
+A query that needs the rows of another one starts later. Wait for it with `await vi.waitFor(() => duckdb.expectOne('FROM products'))`.
+
+### Writes, files and `refresh()` {#stub-writes}
+
+- **A write**: `flush([])` answers it. Then the queries that name one of its [`changes`](/guide/queries#changes) with `table()` run again.
+- **`toFile()`**: `flush()` takes what is in the file. `request.file` is its name.
+- **`refresh('orders')`**: `expectRefresh('orders')` finds it, to answer it with `flush()` or `error()`.
+
+### When DuckDB fails {#stub-failures}
+
+`failStart()` is for when DuckDB does not start, as without a network, and `failWorker()` for when [its worker fails](/guide/good-to-know#if-the-worker-fails). Every query that waits gets the same error, and `DuckDB.status()` is `'error'`. The next query starts DuckDB again.
+
+### What it does not know {#stub-limits}
+
+- **A mistake in your SQL passes**, and so do rows that the query would not give. Test the SQL with `provideDuckDBTesting()`.
+- **It has no tables.** There is no `tables` and no `init`, and `refresh()` takes any name. So does `toFile()`, and its file has no MIME type.
+- **Queries wait side by side**, and you can answer them in any order. DuckDB runs one at a time.
+- **`DuckDB.status()` is `'loading'` until the first answer**, and not only while DuckDB starts.
+- **`database()`, `connection()` and the queries of the [SQL editor](/components/sql-editor) fail.** A page with the editor on it still works.

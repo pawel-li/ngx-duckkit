@@ -112,7 +112,37 @@ These are for the Angular CLI.
 
 ## ngx-duckkit/testing {#testing}
 
-`provideDuckDBTesting(options?)` runs a real DuckDB in Node, with a new database for each test. It takes `tables`, `init` and `bigint`. See [Testing](/guide/testing).
+For the tests of your app. See [Testing](/guide/testing).
+
+| Export                           | What it does                                                                                                                                         |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `provideDuckDBTesting(options?)` | Runs a real DuckDB in Node, with a new database for each test. It takes `tables`, `init` and `bigint`                                                |
+| `provideDuckDBStub()`            | Runs no SQL, and starts no DuckDB. Your test [answers each query](/guide/testing#without-duckdb), with the `DuckDBTestingController` that it injects |
+
+### DuckDBTestingController {#testing-controller}
+
+A query is open until your test has found it. `match` is a part of the SQL, a regular expression, a query from the `sql` tag, or a function that gets the request.
+
+| Member                        | What it does                                                                                                     |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `expectOne(match)`            | Gives the one open query that matches. Throws when there is none, or more than one                               |
+| `match(match)`                | Gives all open queries that match, which may be none                                                             |
+| `expectNone(match)`           | Throws when an open query matches                                                                                |
+| `expectRefresh(table)`        | Gives the open `refresh()` of a table, to answer it with `flush()` or `error(reason)`. Throws when there is none |
+| `verify({ ignoreCancelled })` | Throws when a query or a `refresh()` is still open. Call it after each test                                      |
+| `failStart(reason?)`          | DuckDB does not start. All that waits fails with one `DuckDBStartError`                                          |
+| `failWorker(reason?)`         | The worker of DuckDB fails. All that waits fails with one `worker-failed` error                                  |
+
+What `expectOne()` and `match()` give has these:
+
+| Member          | What it is                                                                                                                                   |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `query`         | The query, as `{ text, params }`                                                                                                             |
+| `file`          | The name of the file, for `toFile()`                                                                                                         |
+| `changes`       | The tables that the query says it [writes to](/guide/queries#changes)                                                                        |
+| `cancelled`     | Whether nobody waits for it any more, as when a newer query replaced it                                                                      |
+| `flush(answer)` | Answers with rows, or with what is in the file for `toFile()`                                                                                |
+| `error(reason)` | Answers with an error: the message of DuckDB, an object with `kind`, `message` and other fields of a `SqlQueryError`, or an `Error` of yours |
 
 ## Types
 
@@ -127,6 +157,6 @@ These are for the Angular CLI.
 | Database        | `DuckDBOptions`, `DuckDBInitContext`, `DuckDBStatus`, `QueryOptions`, `RefreshOptions`, `InstantiateDuckDBOptions`, `DuckDBStorage`, `OpfsOptions`                                                                |
 | Tables          | `DuckDBTables`, `DuckDBTableOptions`, `DuckDBIncrementalRefresh`, `IncrementalOptions`, `DuckDBTableSource`, `DuckDBTableLoader`, `DuckDBTableContext`, `DuckDBTableFile`, `DuckDBTableFormat`, `FromHttpOptions` |
 | Errors          | `DuckkitErrorCode`, `DuckDBStartErrorCode`, `SqlResultErrorCode`                                                                                                                                                  |
-| Testing         | `DuckDBTestingOptions`                                                                                                                                                                                            |
+| Testing         | `DuckDBTestingOptions`, `DuckDBRequestMatch`, `DuckDBTestRequest`, `DuckDBQueryErrorInit`, `DuckDBTestRefresh`                                                                                                    |
 
 :::

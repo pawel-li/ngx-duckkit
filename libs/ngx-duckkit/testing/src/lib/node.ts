@@ -5,7 +5,7 @@ export function nodeProcess(): NodeProcess {
   const { process } = globalThis as unknown as { process?: NodeProcess };
   if (!process?.getBuiltinModule)
     throw new Error(
-      '[ngx-duckkit] ngx-duckkit/testing runs in Node. In tests that run in a browser, use provideDuckDB().',
+      '[ngx-duckkit] provideDuckDBTesting() runs in Node. In tests that run in a browser, use provideDuckDB() or provideDuckDBStub().',
     );
   return process;
 }
