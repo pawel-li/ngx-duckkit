@@ -44,6 +44,19 @@ const choose = (live: Locator, option: string) =>
 const press = (live: Locator, name: string) =>
   live.getByRole('button', { name, exact: true }).click();
 
+/** Opens the running version in the card of an example. */
+async function openLive(card: Locator): Promise<Locator> {
+  const tab = card.getByRole('tab', { name: 'Live' });
+  // A click does nothing before the scripts of a page that just loaded have run.
+  await expect(async () => {
+    await tab.click();
+    await expect(tab).toHaveAttribute('aria-selected', 'true', {
+      timeout: 500,
+    });
+  }).toPass();
+  return card.getByRole('tabpanel', { name: 'Live' });
+}
+
 /** What `act` does must change the text of an element. */
 async function changes(element: Locator, act: () => Promise<unknown>) {
   const before = (await element.textContent()) ?? '';
@@ -126,7 +139,7 @@ const CHECKS: Record<string, (live: Locator) => Promise<void>> = {
     await press(live, 'Add');
     await expect(items(live)).toHaveText(["it's a duck"]);
     await page.reload();
-    await page.getByRole('tab', { name: 'Live' }).first().click();
+    await openLive(page.getByRole('group', { name: 'Example kept-notes.ts' }));
     await expect(items(live)).toHaveText(["it's a duck"]);
   },
   // It comes after the notes, which have the file open.
@@ -146,9 +159,9 @@ const CHECKS: Record<string, (live: Locator) => Promise<void>> = {
     await write(live, 'from the first tab');
     const second = await live.page().context().newPage();
     await second.goto(live.page().url());
-    const card = second.getByRole('group', { name: 'Example shared-notes.ts' });
-    await card.getByRole('tab', { name: 'Live' }).click();
-    const there = card.getByRole('tabpanel', { name: 'Live' });
+    const there = await openLive(
+      second.getByRole('group', { name: 'Example shared-notes.ts' }),
+    );
     await expect(items(there)).toHaveText(['from the first tab']);
     await write(there, 'from the second');
     await expect(items(live)).toHaveText([
@@ -460,8 +473,7 @@ for (const { path, examples } of PAGES) {
     for (const [i, name] of examples.entries()) {
       await test.step(name, async () => {
         const card = cards.nth(i);
-        const live = card.getByRole('tabpanel', { name: 'Live' });
-        await card.getByRole('tab', { name: 'Live' }).click();
+        const live = await openLive(card);
         await expect(live.getByText('Starting DuckDB')).toHaveCount(0);
         if (name !== 'workbench' && !NEED_STORAGE.includes(name)) {
           await expect(card.locator('.note')).toHaveText(
