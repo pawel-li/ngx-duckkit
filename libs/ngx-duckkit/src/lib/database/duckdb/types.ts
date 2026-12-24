@@ -16,7 +16,8 @@ export interface DuckDBOptions extends InstantiateDuckDBOptions {
    *
    * A table that already exists, as a database from `instantiate` may have, is replaced. With
    * `storage` it is kept, and not downloaded again. Give an object with the `source` to add a
-   * `maxAge`, after which it is, or what `refresh()` needs to get only the rows that changed.
+   * `maxAge`, after which it is, or `incremental()`, with which `refresh()` gets only the rows that
+   * changed.
    *
    * @example
    * ```ts

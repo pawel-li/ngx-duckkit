@@ -5,7 +5,6 @@ import { abortable, throwIfAborted } from '../../core/tasks/tasks';
 import { AbortSignals } from '../../core/tasks/types';
 import { currentSchema, foldCase, tableName } from '../catalog/catalog';
 import { TableTarget } from '../catalog/types';
-import { createWithVersion } from '../changes/changes';
 import { DuckDBStartError, reasonOf } from '../errors/errors';
 import { formatOf, isEmptyArray, tableReader, withFile } from '../files/files';
 import { DuckDBTableFile, DuckDBTableFormat } from '../files/types';
@@ -171,7 +170,7 @@ export async function createTable(
   const table = tableName(name, target.schema);
   const create = async (path: string, format: DuckDBTableFormat) => {
     const file = tableReader(path, format);
-    if (incremental) return createWithVersion(table, file, incremental, target);
+    if (incremental) return incremental.create(table, file, target);
     await target.query(`CREATE OR REPLACE TABLE ${table} AS FROM ${file}`);
     return undefined;
   };

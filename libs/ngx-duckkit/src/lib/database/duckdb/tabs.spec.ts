@@ -10,6 +10,7 @@ import { fakeBrowser } from '../../../testing/tabs';
 import { sql, toSqlQuery } from '../../core/sql/sql';
 import { SqlQueryError } from '../errors/errors';
 import { DuckDBTableFile } from '../files/types';
+import { incremental } from '../incremental/incremental';
 import { selfHostedBundles } from '../instantiate/instantiate';
 import { DatabaseTabs } from '../tabs/tabs';
 import { DuckDB, provideDuckDB } from './duckdb';
@@ -392,14 +393,14 @@ describe('DuckDB in several tabs', () => {
         tables: {
           orders: {
             source: async () => csv('id,item,version', '1,duck,1'),
-            incremental: {
+            incremental: incremental({
               key: 'id',
               version: 'version',
               changes: (since) => {
                 asked.push(since);
                 return async () => files.shift() ?? csv('id,item,version');
               },
-            },
+            }),
           },
         },
       });

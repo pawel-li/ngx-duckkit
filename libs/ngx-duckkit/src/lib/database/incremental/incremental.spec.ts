@@ -12,7 +12,8 @@ import { DuckDB, provideDuckDB } from '../duckdb/duckdb';
 import { DuckDBOptions } from '../duckdb/types';
 import { DuckDBTableFile, DuckDBTableFormat } from '../files/types';
 import { WORKER_FAILURES } from '../instantiate/constants';
-import { DuckDBIncrementalRefresh } from '../tables/types';
+import { incremental } from './incremental';
+import { IncrementalOptions } from './types';
 
 // Each test waits for DuckDB, which takes seconds on a busy machine.
 vi.setConfig({ testTimeout: 30_000 });
@@ -46,7 +47,7 @@ describe('DuckDB.refresh() of an incremental table', () => {
   function setup(
     whole: (() => Answer)[],
     changes: (() => Answer)[] = [],
-    incremental: Partial<DuckDBIncrementalRefresh> = {},
+    how: Partial<IncrementalOptions> = {},
     options: DuckDBOptions = {},
   ) {
     const { db, calls } = nodeDuckDB(blocking);
@@ -61,7 +62,7 @@ describe('DuckDB.refresh() of an incremental table', () => {
           tables: {
             orders: {
               source: load as () => Promise<DuckDBTableFile>,
-              incremental: {
+              incremental: incremental({
                 key: 'id',
                 version: 'version',
                 changes: (since) => {
@@ -70,8 +71,8 @@ describe('DuckDB.refresh() of an incremental table', () => {
                   return async () =>
                     next?.() ?? expect.unreachable('No more changes.');
                 },
-                ...incremental,
-              },
+                ...how,
+              }),
             },
           },
           ...options,
@@ -882,7 +883,7 @@ describe('DuckDB.refresh() of an incremental table', () => {
     [{ key: ['id', 'shop'] }, 'id', /no column "shop"/],
   ])(
     'fails to start when the whole table lacks a column of %j',
-    async (incremental, column, message) => {
+    async (how, column, message) => {
       const { duckdb, rows } = setup(
         [
           () =>
@@ -894,7 +895,7 @@ describe('DuckDB.refresh() of an incremental table', () => {
             ),
         ],
         [],
-        incremental,
+        how,
       );
       const error = await caught(rows());
       expect(error).toMatchObject({

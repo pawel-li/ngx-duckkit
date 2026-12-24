@@ -3,7 +3,12 @@ import {
   Component,
   inject,
 } from '@angular/core';
-import { DuckDB, provideDuckDB, sqlResource } from 'ngx-duckkit';
+import {
+  DuckDB,
+  incremental,
+  provideDuckDB,
+  sqlResource,
+} from 'ngx-duckkit';
 
 export const appConfig: ApplicationConfig = {
   providers: [
@@ -12,7 +17,7 @@ export const appConfig: ApplicationConfig = {
       tables: {
         stock: {
           source: '/ngx-duckkit/data/stock.csv',
-          incremental: {
+          incremental: incremental({
             // There is no server behind this page, so the answer
             // is always the same. Yours looks at `since`.
             changes: (since) =>
@@ -20,7 +25,7 @@ export const appConfig: ApplicationConfig = {
             key: 'id',
             version: 'version',
             deleted: 'deleted',
-          },
+          }),
         },
       },
     }),

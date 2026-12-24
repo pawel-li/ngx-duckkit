@@ -2,6 +2,7 @@ import { ApplicationConfig, Component, inject, signal } from '@angular/core';
 import {
   DuckDB,
   fromHttp,
+  incremental,
   isDuckkitError,
   opfs,
   provideDuckDB,
@@ -128,12 +129,12 @@ export const refreshConfig: ApplicationConfig = {
         orders: {
           source: 'data/orders.csv',
           ...(maxAge === null ? {} : { maxAge: Number(maxAge) }),
-          incremental: {
+          incremental: incremental({
             key: 'id',
             version: 'version',
             deleted: 'gone',
             changes: (since) => fromHttp(`data/orders.csv?since=${since}`),
-          },
+          }),
         },
       },
       init: () => starts.update((n) => n + 1),

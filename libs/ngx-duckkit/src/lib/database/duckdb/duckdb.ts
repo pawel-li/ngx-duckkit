@@ -265,7 +265,7 @@ export class DuckDB {
 
   /**
    * Gets one of the `tables` of `provideDuckDB()` again from its source, and replaces it. One with
-   * `incremental` gets only the rows that changed, and merges them in. Each `sqlResource()` that
+   * `incremental()` gets only the rows that changed, and merges them in. Each `sqlResource()` that
    * names the table with `table()` then runs its query again, if anything is different.
    *
    * Queries run on the old rows while the file downloads, and wait only while DuckDB changes the

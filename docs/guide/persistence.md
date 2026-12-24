@@ -49,7 +49,7 @@ People see the old rows at once. The new ones follow by themselves, in every res
 - When the browser is offline, this waits for a connection.
 - If it fails, the table stays as it is. The error goes to Angular's `ErrorHandler`, and the next visit tries again.
 - It looks at the age only when DuckDB starts. For a page that stays open all day, call `refresh()` yourself.
-- With [`incremental`](/guide/loading-data#incremental), it gets only the rows that changed.
+- With [`incremental()`](/guide/loading-data#incremental), it gets only the rows that changed.
 
 To know the age, ngx-duckkit adds a small table of its own to your database, in the schema `ngx_duckkit`.
 

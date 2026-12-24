@@ -10,8 +10,10 @@ import { toSqlQuery } from '../../core/sql/sql';
 import { DuckDB, provideDuckDB } from '../duckdb/duckdb';
 import { DuckDBOptions } from '../duckdb/types';
 import { DuckDBTableFile } from '../files/types';
+import { incremental } from '../incremental/incremental';
+import { IncrementalOptions } from '../incremental/types';
 import { selfHostedBundles } from '../instantiate/instantiate';
-import { DuckDBIncrementalRefresh, DuckDBTables } from '../tables/types';
+import { DuckDBTables } from '../tables/types';
 
 // Each test waits for DuckDB, which takes seconds on a busy machine.
 vi.setConfig({ testTimeout: 60_000 });
@@ -100,9 +102,9 @@ describe('tables that storage keeps', () => {
   }
 
   /** Changes to a table, each time the next of `files`, and the versions that they were asked from. */
-  function incremental(...files: DuckDBTableFile[]) {
+  function changing(...files: DuckDBTableFile[]) {
     const asked: string[] = [];
-    const options: DuckDBIncrementalRefresh = {
+    const options: IncrementalOptions = {
       key: 'id',
       version: 'version',
       changes: (since) => {
@@ -115,12 +117,14 @@ describe('tables that storage keeps', () => {
 
   it('get only what changed since the last visit', async () => {
     const load = source(csv('id,version', '1,1', '2,2'));
-    const { asked, options } = incremental(
+    const { asked, options } = changing(
       csv('id,version', '2,3'),
       csv('id,version', '3,4'),
       csv('id,version', '4,5'),
     );
-    const tables = { orders: { source: load, incremental: options } };
+    const tables = {
+      orders: { source: load, incremental: incremental(options) },
+    };
 
     const first = visit(tables);
     await first.duckdb.refresh('orders');
@@ -151,15 +155,18 @@ describe('tables that storage keeps', () => {
       csv('id,version,changed', '1,900,5'),
       csv('id,version,changed', '1,901,6'),
     );
-    const { asked, options } = incremental(
-      csv('id,version,changed', '1,902,7'),
-    );
-    const first = visit({ orders: { source: load, incremental: options } });
+    const { asked, options } = changing(csv('id,version,changed', '1,902,7'));
+    const first = visit({
+      orders: { source: load, incremental: incremental(options) },
+    });
     await first.rows();
     first.close();
 
     const { duckdb, rows } = visit({
-      orders: { source: load, incremental: { ...options, version: 'changed' } },
+      orders: {
+        source: load,
+        incremental: incremental({ ...options, version: 'changed' }),
+      },
     });
     await duckdb.refresh('orders');
     expect(asked).toEqual([]);
@@ -179,8 +186,10 @@ describe('tables that storage keeps', () => {
       csv('id,version', '1,1'),
       csv('id,version', '1,2'),
     );
-    const { asked, options } = incremental();
-    const tables = { orders: { source: load, incremental: options } };
+    const { asked, options } = changing();
+    const tables = {
+      orders: { source: load, incremental: incremental(options) },
+    };
     const first = visit(tables);
     await first.rows();
 
@@ -210,14 +219,14 @@ describe('tables that storage keeps', () => {
   });
 
   it('keep what the library notes where they are, also after a USE', async () => {
-    const { asked, options } = incremental(
+    const { asked, options } = changing(
       csv('id,version', '1,2'),
       csv('id,version', '1,3'),
     );
     const tables = {
       orders: {
         source: source(csv('id,version', '1,1')),
-        incremental: options,
+        incremental: incremental(options),
       },
     };
     const init: DuckDBOptions['init'] = async ({ connection }) => {
@@ -294,12 +303,16 @@ describe('tables that storage keeps', () => {
 
     it('get only what changed, if they are incremental', async () => {
       const load = source(csv('id,version', '1,1'));
-      const { asked, options } = incremental(
+      const { asked, options } = changing(
         csv('id,version', '2,2'),
         csv('id,version'),
       );
       const tables = {
-        orders: { source: load, maxAge: MINUTE, incremental: options },
+        orders: {
+          source: load,
+          maxAge: MINUTE,
+          incremental: incremental(options),
+        },
       };
       const first = visit(tables);
       await first.rows();

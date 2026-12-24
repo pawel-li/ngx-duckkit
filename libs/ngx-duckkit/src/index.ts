@@ -10,7 +10,8 @@ export type {
 
 // database: DuckDB-WASM inside Angular.
 export { DuckDB, provideDuckDB } from './lib/database/duckdb/duckdb';
-export { SqlQueryError, DuckDBStartError } from './lib/database/errors/errors';
+export { DuckDBStartError, SqlQueryError } from './lib/database/errors/errors';
+export type { DuckDBStartErrorCode } from './lib/database/errors/types';
 export type {
   DuckDBInitContext,
   DuckDBStorage,
@@ -23,6 +24,8 @@ export type {
 } from './lib/database/duckdb/types';
 export { fromHttp } from './lib/database/from-http/from-http';
 export type { FromHttpOptions } from './lib/database/from-http/types';
+export { incremental } from './lib/database/incremental/incremental';
+export type { IncrementalOptions } from './lib/database/incremental/types';
 export type { RefreshOptions } from './lib/database/refresh/types';
 export type {
   DuckDBIncrementalRefresh,
@@ -42,7 +45,6 @@ export {
 } from './lib/database/instantiate/instantiate';
 export { opfs } from './lib/database/opfs/opfs';
 export type { OpfsOptions } from './lib/database/opfs/types';
-export type { DuckDBStartErrorCode } from './lib/database/errors/types';
 
 // core: plain TypeScript, no Angular or DuckDB-WASM.
 export { DUCKKIT_ERROR_CODE } from './lib/core/errors/constants';

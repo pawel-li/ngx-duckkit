@@ -1,4 +1,5 @@
-import { TableSchema } from '../catalog/types';
+import { AbortSignals } from '../../core/tasks/types';
+import { TableSchema, TableTarget } from '../catalog/types';
 import { DuckDBTableFile } from '../files/types';
 import type { TableLoads } from '../loads/loads';
 
@@ -27,27 +28,39 @@ export type DuckDBTableLoader = (
  */
 export type DuckDBTableSource = string | DuckDBTableLoader;
 
-/** How `DuckDB.refresh()` gets only what changed: see {@link DuckDBTableOptions.incremental}. */
+/** What came of merging changes into a table. */
+export interface MergedChanges {
+  /** Whether a row of the table is different now. */
+  readonly changed: boolean;
+  /** The highest version among the changes. */
+  readonly since: string | undefined;
+}
+
+/** How `DuckDB.refresh()` gets only what changed in a table: see `incremental()`. */
 export interface DuckDBIncrementalRefresh {
-  /**
-   * Where the rows come from that changed since the last time. `since` is the highest value of
-   * `version` that came from the server, as text: a time as `2026-12-23T10:00:00.000000Z`. It runs
-   * in an injection context, as a {@link DuckDBTableLoader} does.
-   *
-   * Give whole rows, with the columns of the table. An empty array or an empty response means that
-   * nothing changed. Rows that did not change do no harm, so the server had better give those
-   * with `version >= since` than miss one.
-   */
-  readonly changes: (since: string) => DuckDBTableSource;
-  /** The column, or the columns, that tell the rows apart. */
-  readonly key: string | readonly string[];
-  /** The column that grows with every change of a row: a number from the server, or a time in UTC. */
+  /** @internal The column that grows with every change of a row. */
   readonly version: string;
+  /** @internal Where the rows come from that changed since the version `since`. */
+  readonly changes: (since: string) => DuckDBTableSource;
   /**
-   * The column that marks a row as deleted on the server, with `true`, `1` or a time. Without it,
-   * a row that is gone from the server stays until the whole table is loaded again.
+   * @internal Creates a table by its quoted name from `file`, which goes after `FROM`. Gives the
+   * highest version in it.
    */
-  readonly deleted?: string;
+  create(
+    table: string,
+    file: string,
+    target: TableTarget,
+  ): Promise<string | undefined>;
+  /**
+   * @internal Merges rows that changed into a table. Gives `undefined`, and leaves the table alone,
+   * when it has to be loaded again as a whole.
+   */
+  merge(
+    name: string,
+    file: DuckDBTableFile,
+    target: TableTarget,
+    signals: AbortSignals,
+  ): Promise<MergedChanges | undefined>;
 }
 
 /** A table with more than its source: see {@link DuckDBTables}. */
@@ -59,7 +72,10 @@ export interface DuckDBTableOptions {
    * fails, the error goes to Angular's `ErrorHandler`. Offline, it waits for a connection.
    */
   readonly maxAge?: number;
-  /** Has `DuckDB.refresh()` get only the rows that changed, and merge them into the table. */
+  /**
+   * Has `DuckDB.refresh()` get only the rows that changed, and merge them into the table: give it
+   * `incremental()`.
+   */
   readonly incremental?: DuckDBIncrementalRefresh;
 }
 
