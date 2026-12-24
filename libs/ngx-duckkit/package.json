@@ -29,6 +29,14 @@
     "@angular/core": "^22.0.0",
     "@duckdb/duckdb-wasm": "^1.29.0 || ^1.33.1-dev0"
   },
+  "ng-update": {
+    "packageGroup": [
+      "ngx-duckkit",
+      "ngx-duckkit-sql-editor",
+      "ngx-duckkit-schema-tree",
+      "ngx-duckkit-upload"
+    ]
+  },
   "sideEffects": false,
   "publishConfig": {
     "access": "public"

@@ -23,8 +23,16 @@
   },
   "peerDependencies": {
     "@angular/core": "^22.0.0",
-    "ngx-duckkit": "^0.3.2",
+    "ngx-duckkit": "0.3.2",
     "tailwind-merge": "^3.0.0"
+  },
+  "ng-update": {
+    "packageGroup": [
+      "ngx-duckkit",
+      "ngx-duckkit-sql-editor",
+      "ngx-duckkit-schema-tree",
+      "ngx-duckkit-upload"
+    ]
   },
   "sideEffects": false,
   "publishConfig": {
