@@ -654,9 +654,7 @@ describe('sqlRunner', () => {
       const runner = create(() => 100);
       const endless = async () => {
         poll.mockClear();
-        runner.run(
-          'SELECT sum(sqrt(a.i * b.i)) FROM range(3000000) a(i), range(3000000) b(i)',
-        );
+        runner.run('SELECT sum(sqrt(i)) FROM range(9000000000000) r(i)');
         TestBed.tick();
         await vi.waitFor(() => expect(poll).toHaveBeenCalled());
       };
@@ -700,7 +698,7 @@ describe('sqlRunner', () => {
       const { db, duckdb, runner } = await createInWorker();
       runner.run(`
         INSERT INTO ducks VALUES ('Teal');
-        INSERT INTO ducks SELECT sum(sqrt(a.i * b.i)) FROM range(3000000) a(i), range(3000000) b(i);
+        INSERT INTO ducks SELECT sum(sqrt(i)) FROM range(9000000000000) r(i);
         INSERT INTO ducks VALUES ('Mallard')`);
       await settled();
       expect(runner.rows.error()).toMatchObject({ code: 'query-timeout' });

@@ -257,9 +257,11 @@ describe('SeparateConnection', () => {
   });
 
   describe('in a worker', () => {
-    /** Hours of work, for a test that ends in seconds. */
-    const ENDLESS =
-      'SELECT sum(sqrt(a.i * b.i)) AS s FROM range(3000000) a(i), range(3000000) b(i)';
+    /**
+     * Hours of work, for a test that ends in seconds. Not a join of two ranges: on a slow machine
+     * DuckDB now and then runs one in a single step, and reads no message to stop until its end.
+     */
+    const ENDLESS = 'SELECT sum(sqrt(i)) AS s FROM range(9000000000000) r(i)';
 
     let db: Awaited<ReturnType<typeof startWorkerDuckDB>>;
     beforeEach(async () => {
