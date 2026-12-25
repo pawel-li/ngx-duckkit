@@ -59,8 +59,9 @@ export default defineConfig({
         'refresh.spec.ts',
         'components.spec.ts',
       ],
-      // Each test has a WebKit of its own, but they share one OPFS, which takes one start at a time.
-      fullyParallel: name !== 'webkit',
+      // Each test has a WebKit of its own, but they all share one OPFS. There, DuckDB takes the
+      // files of another one that runs for leftovers, and deletes them. So one at a time.
+      workers: name === 'webkit' ? 1 : undefined,
     })),
   ],
 });

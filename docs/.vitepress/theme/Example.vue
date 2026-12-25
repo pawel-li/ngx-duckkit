@@ -90,9 +90,9 @@ async function start() {
   if (started.value) return;
   started.value = true;
   if (page) return;
+  // A full URL, as Vite's dev server refuses to import a path in public/.
+  const url = new URL(withBase('/live/main.js'), location.href).href;
   try {
-    // A full URL, as Vite's dev server refuses to import a path in public/.
-    const url = new URL(withBase('/live/main.js'), location.href).href;
     const { mount } = await import(/* @vite-ignore */ url);
     if (left) return;
     // Angular gets an element of its own, which Vue knows nothing about.
@@ -106,8 +106,23 @@ async function start() {
     setTimeout(() => (shown.value ||= status.value.state !== 'loading'), 100);
   } catch (error) {
     console.error(error);
-    failed.value = true;
+    failed.value = !(await reload(url));
   }
+}
+
+/**
+ * Reloads the page, but only once. A deploy removes the files of the one before it, and a tab
+ * that was open at the time still asks for them.
+ */
+async function reload(url: string): Promise<boolean> {
+  if (left || history.state?.reloadedFor) return false;
+  // This also replaces the main.js in the browser's cache, which names the files that are gone.
+  const main = await fetch(url, { cache: 'no-cache' }).catch(() => undefined);
+  if (left || !main?.ok) return false;
+  // A reload keeps the state of the history entry.
+  history.replaceState({ ...history.state, reloadedFor: props.name }, '');
+  location.reload();
+  return true;
 }
 
 function select(next: Tab) {
@@ -123,6 +138,8 @@ async function onArrow() {
 }
 
 onMounted(() => {
+  // The reader was at this example when the page had to reload.
+  if (history.state?.reloadedFor === props.name) select('live');
   if (!props.live || !card.value) return;
   // DuckDB is a large download, so wait until the reader gets here.
   observer = new IntersectionObserver((entries) => {
