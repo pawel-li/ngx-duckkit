@@ -67,6 +67,21 @@ async function both(
   expect(await run(true)).toEqual(real);
 }
 
+/** A DuckDB whose worker stays busy with `SELECT 1`. */
+async function busyDuckDB() {
+  const { db } = nodeDuckDB(await takeEngine());
+  const connect = db.connect.bind(db);
+  const busy = vi.fn(() => new Promise<never>(() => undefined));
+  db.connect = async () => {
+    const connection = await connect();
+    const { query } = connection;
+    connection.query = (text: string) =>
+      text === 'SELECT 1' ? busy() : query(text);
+    return connection;
+  };
+  return { db, busy };
+}
+
 /** What a promise rejects with. */
 function caught(promise: Promise<unknown>): Promise<DuckkitError> {
   return promise.then(
@@ -363,17 +378,7 @@ describe('the stub and a real DuckDB', () => {
       };
     };
 
-    const { db } = nodeDuckDB(await takeEngine());
-    const connect = db.connect.bind(db);
-    // A worker that stays busy with the first query.
-    const busy = vi.fn(() => new Promise<never>(() => undefined));
-    db.connect = async () => {
-      const connection = await connect();
-      const { query } = connection;
-      connection.query = (text: string) =>
-        text === 'SELECT 1' ? busy() : query(text);
-      return connection;
-    };
+    const { db, busy } = await busyDuckDB();
     WORKER_FAILURES.set(db, worker);
     const failed = new DuckkitError(
       'worker-failed',
@@ -391,6 +396,49 @@ describe('the stub and a real DuckDB', () => {
 
     const stub = await steps(setup(provideDuckDBStub()), () =>
       TestBed.inject(DuckDBTestingController).failWorker('out of memory'),
+    );
+    expect(stub).toEqual(real);
+  });
+
+  it('give the error of a timeout, and end with restart()', async () => {
+    const steps = async (duckdb: DuckDB, timeOut: () => void) => {
+      duckdb.restart();
+      const seen: unknown[] = [duckdb.status()];
+      const see = () => seen.push(duckdb.status(), duckdb.error()?.message);
+      const query = toSqlQuery('SELECT 1');
+      const slow = caught(
+        duckdb.exec(query, { timeout: 200, changes: ['orders'] }),
+      );
+      timeOut();
+      seen.push(fieldsOf(await slow));
+      see();
+      const waiting = caught(duckdb.query(toSqlQuery('SELECT 2')));
+      duckdb.restart();
+      see();
+      const error = duckdb.error() as DuckkitError;
+      seen.push((await waiting) === error, fieldsOf(error));
+      duckdb.restart();
+      seen.push(duckdb.error() === error);
+      duckdb.query(toSqlQuery('SELECT 3')).catch(() => undefined);
+      see();
+      return seen;
+    };
+    const { db } = await busyDuckDB();
+    const real = await steps(
+      setup(provideDuckDB({ instantiate: async () => db })),
+      () => undefined,
+    );
+    expect(real[1]).toMatchObject({ code: 'query-timeout' });
+
+    const stub = await steps(setup(provideDuckDBStub()), () =>
+      TestBed.inject(DuckDBTestingController)
+        .expectOne('SELECT 1')
+        .error(
+          new DuckkitError(
+            'query-timeout',
+            '[ngx-duckkit] The query took longer than its timeout of 200 ms.',
+          ),
+        ),
     );
     expect(stub).toEqual(real);
   });

@@ -101,6 +101,14 @@ While a new query runs, `value()` goes back to `defaultValue`, so a list is empt
 
 :::
 
+## Waiting until people stop typing {#debounce}
+
+When people type fast, only the first query and the last one run: those in between are dropped while they [wait for their turn](/guide/good-to-know#one-connection). To wait until they stop typing, put Angular's `debounced()` between the signal and the query:
+
+<Example name="guide/debounce" />
+
+`debounced()` gives a resource, so read its `value()`. Angular still marks it as experimental.
+
 ## One row, or one value {#one-row}
 
 `sqlResource.first()` gives you the first row in place of a list. `sqlResource.scalar()` gives you a single value, such as a count:
@@ -154,7 +162,20 @@ A resource is for reading. To write, inject `DuckDB`, and say in `changes` which
 - When one fails, DuckDB keeps what those before it did, and does not run those after it. Resources that follow `changes` run again then too.
 - With a syntax error anywhere, it runs none of them.
 - They cannot have values: DuckDB takes those for one statement at a time. With a `${…}` in the text, `exec()` fails, and runs nothing.
-- Do not write `BEGIN` in it. When a statement fails, the transaction stays open, and every later query of your app is in it. For all or nothing, use [a connection of your own](/guide/good-to-know#connection-is-shared).
+- For all or nothing, use [a connection of your own](/guide/good-to-know#connection-is-shared), and not a `BEGIN` in `exec()`.
+
+## A time limit {#timeout}
+
+With `timeout`, in milliseconds, you do not wait for a slow query for ever. After that time it fails with the code [`query-timeout`](/guide/errors#other-errors):
+
+<Example name="guide/time-limit" />
+
+- `sqlResource()`, `query()`, `queryArrow()`, `exec()` and `toFile()` take it, and so does the [SQL editor](/components/sql-editor#timeout).
+- It counts from when DuckDB gets the query. Waiting for the download, or for the queries before it, does not count, as a fast query would then fail because of a slow one. To limit the whole wait, use `signal: AbortSignal.timeout(5000)`.
+- **DuckDB does not stop.** It cannot stop a query on the connection that your app shares. So the query goes on to its end, and the queries behind it wait, with a `timeout` or without.
+- **A write is still done**, unless it fails or DuckDB ends first. Resources that follow its `changes` run again once it is.
+
+If you cannot wait for the end, call [`DuckDB.restart()`](/guide/good-to-know#restart), as the example does.
 
 ## Outside a component {#outside-a-component}
 

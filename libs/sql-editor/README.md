@@ -32,6 +32,8 @@ export class Query {
 }
 ```
 
+With `sqlRunner({ timeout: 10_000 })`, a statement that takes more than ten seconds [stops](https://pawel-li.github.io/ngx-duckkit/components/sql-editor#timeout).
+
 ## Make it yours
 
 - **Styled:** `ngx-duckkit-sql-editor/ui` has the component above. It uses your [Tailwind CSS 4 theme](https://pawel-li.github.io/ngx-duckkit/components/#styles) and takes `class` and `classes`.

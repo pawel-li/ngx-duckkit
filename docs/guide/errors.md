@@ -70,15 +70,16 @@ A row does not match your schema: `row-invalid`. It has `issues`, `index` and `q
 
 These are plain `DuckkitError`s:
 
-| `code`           | Why                                                                                                                    |
-| ---------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `no-provider`    | There is no `provideDuckDB()` in your app                                                                              |
-| `destroyed`      | `DuckDB` was used after its app was destroyed, or the injector of its route                                            |
-| `worker-failed`  | DuckDB crashed, broke or is gone: see [If the worker fails](/guide/good-to-know#if-the-worker-fails)                   |
-| `tab-closed`     | The tab that ran a [shared database](/guide/persistence#tab-closed) closed during a write, which may be done or not    |
-| `refresh-failed` | `refresh()` could not [load the table again](/guide/loading-data#loading-newer-data). The original error is in `cause` |
-| `unknown-table`  | `refresh()` got a name that is not in your `tables`                                                                    |
-| `row-changed`    | With [`validate: 'first'`](/guide/validation#first), the schema changed the first row                                  |
+| `code`           | Why                                                                                                                                                          |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `no-provider`    | There is no `provideDuckDB()` in your app                                                                                                                    |
+| `destroyed`      | `DuckDB` was used after its app was destroyed, or the injector of its route                                                                                  |
+| `worker-failed`  | DuckDB crashed, broke or is gone: see [If the worker fails](/guide/good-to-know#if-the-worker-fails). Or [`restart()`](/guide/good-to-know#restart) ended it |
+| `query-timeout`  | DuckDB took longer than the [`timeout`](/guide/queries#timeout) of the query. It may still work on it, and do a write                                        |
+| `tab-closed`     | The tab that ran a [shared database](/guide/persistence#tab-closed) closed during a write, which may be done or not                                          |
+| `refresh-failed` | `refresh()` could not [load the table again](/guide/loading-data#loading-newer-data). The original error is in `cause`                                       |
+| `unknown-table`  | `refresh()` got a name that is not in your `tables`                                                                                                          |
+| `row-changed`    | With [`validate: 'first'`](/guide/validation#first), the schema changed the first row                                                                        |
 
 A query that you cancel, or that a newer one replaces, fails with an `AbortError`, as in `fetch()`.
 
@@ -114,6 +115,7 @@ The values are in `query.params`. But `query.text` can hold some too, such as wh
 :::
 
 - The log says what DuckDB did. So it has a query that was cancelled while it ran, but not one that was cancelled before its turn, or that could not be sent. A row that does not match your schema is no error here, because DuckDB ran the query.
+- A query that ran into its [`timeout`](/guide/queries#timeout) comes when DuckDB is done with it, with the time that it took in the end, and without an `error` if it worked. When `restart()` ended it, that is the `error`. It is a `query-timeout` only when the time was over before DuckDB began to run the query.
 - A query that runs again, because the tab that ran a [shared database](/guide/persistence#tabs) closed, has an entry for each time.
 - Not logged are the queries of the [SQL editor](/components/sql-editor), of `tables`, `refresh()` and `init`, those on a connection that you use yourself, and the small ones of ngx-duckkit itself. The one of `databaseSchema()` is logged, under that name.
 - `log` runs outside Angular's zone. What it throws goes to Angular's `ErrorHandler`, and the query goes on.

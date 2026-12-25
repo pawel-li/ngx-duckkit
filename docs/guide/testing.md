@@ -52,7 +52,7 @@ The first test in a file waits for DuckDB to start: one or two seconds, or longe
 - **DuckDB cannot read a URL.** Use `fromHttp()`, create the table in `init`, or give it the content with `registerFileText()` or `registerFileBuffer()`.
 - **File names are files on your disk**, from the folder that the tests run in. `FROM 'fixtures/orders.csv'` reads a file, and `COPY … TO 'orders.csv'` writes one, which stays there.
 - **Parquet and JSON need a download**, as in the browser. The first test that reads them gets the reader from `extensions.duckdb.org`, and keeps it in `~/.duckdb/extensions`. Give that test more time, and cache the folder in CI.
-- **A query blocks the test while it runs**, as there is no worker. So you cannot test a worker that fails.
+- **A query blocks the test while it runs**, as there is no worker. So you cannot test a worker that fails, or a `timeout`. The [stub](#stub-failures) can do both.
 - **Some of the DuckDB-WASM API is missing**, such as `registerFileURL()`, `open()` and `insertArrowTable()`. The error says what to use instead.
 
 `provideDuckDBTesting()` does not work in Vitest's browser mode. Use `provideDuckDB()` there.
@@ -80,6 +80,14 @@ A query that needs the rows of another one starts later. Wait for it with `await
 ### When DuckDB fails {#stub-failures}
 
 `failStart()` is for when DuckDB does not start, as without a network, and `failWorker()` for when [its worker fails](/guide/good-to-know#if-the-worker-fails). Every query that waits gets the same error, and `DuckDB.status()` is `'error'`. The next query starts DuckDB again.
+
+For a [`timeout`](/guide/queries#timeout), answer the query with its error. Time alone does nothing here:
+
+```ts
+request.error(new DuckkitError(DUCKKIT_ERROR_CODE.QUERY_TIMEOUT, 'Too slow'));
+```
+
+DuckDB still does a write after that. If your test needs it, call `changeTables(['orders'])`.
 
 ### What it does not know {#stub-limits}
 

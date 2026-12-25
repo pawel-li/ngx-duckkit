@@ -724,6 +724,60 @@ describe('DuckDB in several tabs', () => {
     });
   });
 
+  describe('restart()', () => {
+    it.each([
+      ['the one that runs it', 0],
+      ['another one', 1],
+    ])('ends DuckDB for all, when %s calls it', async (_, caller) => {
+      // Before the library takes it.
+      const ended = vi.spyOn(kept.Worker.prototype, 'terminate');
+      const tabs = await openTabs(3);
+      await tabs[2].query(`INSERT INTO orders VALUES (1, 'duck')`);
+      hold = /stuck/;
+      const stuck = failure(tabs[2].query(`SELECT 'stuck'`));
+      await held();
+
+      tabs[caller].duckdb.restart();
+      const restarted = {
+        code: 'worker-failed',
+        message: expect.stringContaining('DuckDB.restart() ended DuckDB'),
+      };
+      expect(await stuck).toMatchObject(restarted);
+      for (const { duckdb } of tabs) {
+        await until(() => expect(duckdb.status()).toBe('error'));
+        expect(duckdb.error()).toMatchObject(restarted);
+      }
+      expect(ended.mock.contexts).toContain(workers[0]);
+      // The database is a file here, so what was saved is there.
+      for (const tab of tabs)
+        await expect(tab.items()).resolves.toEqual(['duck']);
+      expect(workers).toHaveLength(2);
+    });
+  });
+
+  describe('a query on a connection of the app itself', () => {
+    it.each([
+      ['the tab that runs DuckDB', 0],
+      ['another tab', 1],
+    ])('fails in %s when the worker does, and later ones too', async (_, i) => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const tabs = await openTabs(2);
+      const connection = await (await tabs[i].duckdb.database()).connect();
+      hold = /stuck/;
+      const stuck = failure(connection.query(`SELECT 'stuck'`));
+      await held();
+      workers[0].dispatchEvent(
+        new ErrorEvent('error', { message: 'out of memory' }),
+      );
+      const message = '[ngx-duckkit] The DuckDB worker failed: out of memory';
+      expect(await stuck).toMatchObject({ message });
+      expect(await failure(connection.query('SELECT 1'))).toMatchObject({
+        message,
+      });
+      expect(await failure(connection.close())).toMatchObject({ message });
+    });
+  });
+
   describe('when DuckDB is broken', () => {
     /** Has the first worker run a DuckDB of its own, as a trap would break it for all tests. */
     let own: KeptDuckDB;

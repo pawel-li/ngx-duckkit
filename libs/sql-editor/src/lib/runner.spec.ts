@@ -651,6 +651,91 @@ describe('sqlRunner', () => {
     });
   });
 
+  describe('timeout', () => {
+    async function createInWorker() {
+      const db = await startWorkerDuckDB();
+      TestBed.resetTestingModule();
+      TestBed.configureTestingModule({
+        providers: [
+          provideDuckDB({
+            instantiate: async () => db,
+            init: ({ connection }) =>
+              connection.query('CREATE TABLE ducks (name VARCHAR)'),
+          }),
+        ],
+      });
+      const duckdb = TestBed.inject(DuckDB);
+      await duckdb.database();
+      const runner = TestBed.runInInjectionContext(() =>
+        sqlRunner({ limit: () => 100, timeout: 200 }),
+      );
+      return { db, duckdb, runner };
+    }
+
+    it('stops a statement, and does not run those after it', async () => {
+      const { db, duckdb, runner } = await createInWorker();
+      runner.run(`
+        INSERT INTO ducks VALUES ('Teal');
+        INSERT INTO ducks SELECT sum(sqrt(a.i * b.i)) FROM range(3000000) a(i), range(3000000) b(i);
+        INSERT INTO ducks VALUES ('Mallard')`);
+      await settled();
+      expect(runner.rows.error()).toMatchObject({ code: 'query-timeout' });
+      expect(runner.error()).toEqual({
+        message:
+          '[ngx-duckkit] The query took longer than its timeout of 200 ms.',
+      });
+      await expect(duckdb.query(sql`FROM ducks`)).resolves.toEqual([
+        { name: 'Teal' },
+      ]);
+
+      runner.run('SELECT 1 AS n');
+      await settled();
+      expect(runner.rows.value()).toEqual([{ n: 1 }]);
+      await db.terminate();
+    });
+
+    it('has the error at once where DuckDB goes on, and the next run after that', async () => {
+      const { db, duckdb, runner } = await createInWorker();
+      const runQuery = db.runQuery.bind(db);
+      let goOn: () => void = () => undefined;
+      const ran = vi
+        .spyOn(db, 'runQuery')
+        .mockImplementation(async (id, text) => {
+          if (text.includes('slow'))
+            await new Promise<void>((resolve) => (goOn = resolve));
+          return runQuery(id, text);
+        });
+      runner.run(`
+        BEGIN;
+        INSERT INTO ducks VALUES ('slow');
+        COMMIT`);
+      const before = duckdb.schemaVersion();
+      TestBed.tick();
+      await vi.waitFor(
+        () => {
+          TestBed.tick();
+          expect(runner.rows.status()).toBe('error');
+        },
+        { timeout: 10_000 },
+      );
+      expect(runner.rows.error()).toMatchObject({ code: 'query-timeout' });
+      const texts = () => ran.mock.calls.map(([, text]) => text);
+      expect(texts()).not.toContain('ROLLBACK');
+      // It is not known yet whether something has changed.
+      expect(duckdb.schemaVersion()).toBe(before);
+
+      runner.run('FROM ducks');
+      TestBed.tick();
+      goOn();
+      await settled();
+      expect(duckdb.schemaVersion()).toBe(before);
+      expect(runner.rows.value()).toEqual([]);
+      expect(texts()).toContain('ROLLBACK');
+      expect(texts()).not.toContain('COMMIT');
+      await db.terminate();
+    });
+  });
+
   it('needs an injection context, or an injector', () => {
     expect(() => sqlRunner()).toThrow(/injection context/);
   });

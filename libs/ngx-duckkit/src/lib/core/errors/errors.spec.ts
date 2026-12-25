@@ -21,6 +21,7 @@ describe('DUCKKIT_ERROR_CODE', () => {
       | 'storage-in-use'
       | 'worker-failed'
       | 'tab-closed'
+      | 'query-timeout'
       | 'unknown-table'
       | 'refresh-failed'
       | 'query-failed'

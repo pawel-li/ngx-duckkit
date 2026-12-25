@@ -1,4 +1,5 @@
-import { TaskQueue, abortable, untilAborted } from './tasks';
+import { MAX_DELAY } from './constants';
+import { TaskQueue, TimeLimit, abortable, untilAborted } from './tasks';
 
 describe('abortable', () => {
   it('settles like the promise while no signal aborts', async () => {
@@ -61,5 +62,38 @@ describe('TaskQueue', () => {
     await expect(a).rejects.toThrow('a');
     await expect(b).resolves.toBe('b');
     expect(log).toEqual(['start a', 'end a', 'start b', 'end b']);
+  });
+});
+
+describe('TimeLimit', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+  const reason = new Error('late');
+
+  it('counts from begin(), and anew when that comes again', () => {
+    const limit = new TimeLimit(100, () => reason);
+    vi.advanceTimersByTime(1000);
+    limit.begin();
+    vi.advanceTimersByTime(99);
+    limit.begin();
+    vi.advanceTimersByTime(99);
+    expect(limit.signal.aborted).toBe(false);
+    vi.advanceTimersByTime(1);
+    expect(limit.signal.reason).toBe(reason);
+  });
+
+  it('counts no more after end()', () => {
+    const limit = new TimeLimit(100, () => reason);
+    limit.begin();
+    limit.end();
+    vi.advanceTimersByTime(1000);
+    expect(limit.signal.aborted).toBe(false);
+  });
+
+  it.each([Infinity, MAX_DELAY + 1])('does not take %s for no time', (ms) => {
+    const limit = new TimeLimit(ms, () => reason);
+    limit.begin();
+    vi.advanceTimersByTime(1000);
+    expect(limit.signal.aborted).toBe(false);
   });
 });

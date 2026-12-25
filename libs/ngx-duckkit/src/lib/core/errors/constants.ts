@@ -21,7 +21,7 @@ export const DUCKKIT_ERROR_CODE = {
   STORAGE_UNSUPPORTED: 'storage-unsupported',
   /** `DuckDBStartError`: the database in `opfs()` is open somewhere else, such as in another tab. */
   STORAGE_IN_USE: 'storage-in-use',
-  /** `DuckkitError`: the worker DuckDB runs in failed after it had started. The next query starts a new one. */
+  /** `DuckkitError`: the worker DuckDB runs in failed after it had started, or `DuckDB.restart()` ended it. The next query starts a new one. */
   WORKER_FAILED: 'worker-failed',
   /** `DuckkitError`: the tab that ran a shared `opfs()` database closed before it answered, so a write may be done or not. The next query works again. */
   TAB_CLOSED: 'tab-closed',
@@ -31,6 +31,8 @@ export const DUCKKIT_ERROR_CODE = {
   REFRESH_FAILED: 'refresh-failed',
   /** `SqlQueryError`: DuckDB rejected the query, such as for a syntax error or a missing table. */
   QUERY_FAILED: 'query-failed',
+  /** `DuckkitError`: DuckDB took longer for the query than its `timeout`. It may still be at it, and do a write. */
+  QUERY_TIMEOUT: 'query-timeout',
   /** `SqlResultError`: two columns of the result have the same name. */
   DUPLICATE_COLUMNS: 'duplicate-columns',
   /** `SqlResultError`: a column holds values that cannot be read exactly, such as `INTERVAL`. */

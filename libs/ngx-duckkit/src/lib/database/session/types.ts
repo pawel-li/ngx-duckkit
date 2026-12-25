@@ -1,7 +1,8 @@
 import { DuckkitError } from '../../core/errors/errors';
 import { BigIntMode } from '../../core/rows/types';
-import { TaskQueue } from '../../core/tasks/tasks';
+import { TaskQueue, TimeLimit } from '../../core/tasks/tasks';
 import { DuckDBInitContext } from '../instantiate/types';
+import { QueryWatch } from '../log/log';
 import { QueryLog } from '../log/types';
 import { StartedTables } from '../tables/types';
 
@@ -20,3 +21,12 @@ export interface DuckDBSession extends DuckDBInitContext, StartedTables {
   /** Where the queries of the app are logged, if it wants that. */
   readonly log: QueryLog | undefined;
 }
+
+/** What `DuckDB.withSession()` runs. It calls `begun` when DuckDB is about to get the query. */
+export type SessionTask<T> = (
+  session: DuckDBSession,
+  begun: () => void,
+  watch: QueryWatch | undefined,
+  /** There with a `timeout`. */
+  limit: TimeLimit | undefined,
+) => Promise<T>;

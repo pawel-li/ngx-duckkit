@@ -86,6 +86,16 @@ export interface QueryOptions {
   /** Rejects the returned promise with the signal's reason once it aborts. */
   readonly signal?: AbortSignal;
   /**
+   * How long DuckDB may take for the query, in milliseconds. After that, the promise rejects with a
+   * `DuckkitError` (`query-timeout`). It counts from when DuckDB gets the query, and not while that
+   * waits for DuckDB to start or for the queries before it, which are not its fault. To limit the
+   * whole wait, use `signal: AbortSignal.timeout(ms)`.
+   *
+   * DuckDB cannot stop a query on the connection that all share. So it goes on to its end, writes
+   * included, and the queries behind it wait. `DuckDB.restart()` ends it at once.
+   */
+  readonly timeout?: number;
+  /**
    * The tables that the query writes to, such as `['orders']`. Each `sqlResource()` that names one
    * of them with `table()` runs its query again once DuckDB has run this one, and in the other
    * tabs too when they share the database. So does the schema tree. A query that fails changes nothing, so they stay as

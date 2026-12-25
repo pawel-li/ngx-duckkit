@@ -35,6 +35,14 @@ export function workerFailed(why: string, cause?: unknown): DuckkitError {
   );
 }
 
+/** The error of a query that took longer than its `timeout`. */
+export function queryTimedOut(timeout: number): DuckkitError {
+  return new DuckkitError(
+    DUCKKIT_ERROR_CODE.QUERY_TIMEOUT,
+    `[ngx-duckkit] The query took longer than its timeout of ${timeout} ms.`,
+  );
+}
+
 /**
  * Thrown when DuckDB rejects a query, such as for a syntax error or a missing table, with the
  * code `query-failed`. `query` is what ran and `cause` the original error. The message is

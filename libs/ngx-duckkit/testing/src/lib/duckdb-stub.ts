@@ -103,7 +103,7 @@ export class DuckDBStub
   async toFile(
     input: SqlQueryInit,
     name: string,
-    { signal }: Pick<QueryOptions, 'signal'> = {},
+    { signal }: Pick<QueryOptions, 'signal' | 'timeout'> = {},
   ): Promise<File> {
     const request = new TestRequest(this, toSqlQuery(input), [], name);
     return new File([(await this.#wait(request, signal)) as BlobPart], name);
@@ -111,6 +111,17 @@ export class DuckDBStub
 
   async refresh(table: string, options: RefreshOptions = {}): Promise<void> {
     await this.#wait(new TestRefresh(this, table, options));
+  }
+
+  restart(): void {
+    const status = this.#status();
+    if (this.#destroyed || status === 'idle' || status === 'error') return;
+    this.failWorker(
+      new DuckkitError(
+        DUCKKIT_ERROR_CODE.WORKER_FAILED,
+        '[ngx-duckkit] DuckDB.restart() ended DuckDB. The next query starts it again.',
+      ),
+    );
   }
 
   tableVersion(table: string): number {

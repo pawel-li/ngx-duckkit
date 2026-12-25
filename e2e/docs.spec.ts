@@ -201,6 +201,19 @@ const CHECKS: Record<string, (live: Locator) => Promise<void>> = {
     await live.getByRole('searchbox').fill('boots du');
     await expect(items(live)).toHaveText(Array(5).fill(/Duck boots/));
   },
+  'guide/debounce': async (live) => {
+    await expect(items(live)).toHaveText(
+      Array(5).fill(/Rubber duck|Duck boots/),
+    );
+    await live.getByRole('searchbox').fill('boots');
+    await expect(items(live)).toHaveText(Array(5).fill(/Duck boots/));
+  },
+  'guide/time-limit': async (live) => {
+    await expect(live.getByText('Total:')).toBeVisible();
+    await live.getByRole('button', { name: 'Add up for hours' }).click();
+    await live.getByRole('button', { name: 'Start again' }).click();
+    await expect(live.getByText('Total:')).toBeVisible();
+  },
   'guide/sort-by': (live) =>
     changes(live.getByRole('table'), () => choose(live, 'quantity')),
   'guide/keep-previous': async (live) => {

@@ -28,6 +28,12 @@ export interface SqlResourceOptions<T> {
   keepPrevious?: boolean;
   /** Equality function for the rows; when it says two results are equal, `value()` does not notify. */
   equal?: ValueEqualityFn<T[]>;
+  /**
+   * How long DuckDB may take for the query, in milliseconds. After that, the resource is in the `error`
+   * state with a `DuckkitError` (`query-timeout`), and `reload()` tries again. It does not count while
+   * the query waits for others, and DuckDB goes on with it: see `timeout` in `QueryOptions`.
+   */
+  timeout?: number;
   /** Injector to create the resource in. Defaults to the current injection context. */
   injector?: Injector;
   /**

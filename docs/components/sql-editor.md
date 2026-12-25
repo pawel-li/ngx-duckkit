@@ -35,9 +35,10 @@ It takes the editor's `run` event, and gives you a resource with the rows.
 | `limited()` | Whether there were more rows than the limit                             |
 | `cancel()`  | [Stops](#cancel) a query                                                |
 
-It has two options:
+It has three options:
 
 - `limit`: a function that gives the most rows to return, so `SELECT *` from a large table does not fill the memory. When the limit changes, the last query runs again, unless it writes.
+- `timeout`: how long a statement [may take](#timeout), in milliseconds.
 - `injector`: only when you call it outside a class field or a constructor.
 
 A text can have several statements. They run one after the other and stop at the first mistake. You get the rows of the last one.
@@ -70,6 +71,14 @@ DuckDB works in steps of about 0.1 seconds and stops after one. A step takes lon
 :::
 
 A new `run()` also stops the one before it, when that one only reads.
+
+### A time limit {#timeout}
+
+With `sqlRunner({ timeout: 10_000 })`, a statement that takes longer than 10 seconds fails. `error()` says so, and `rows.error()` has the code [`query-timeout`](/guide/errors#other-errors).
+
+- Each statement has the whole time. After one that takes too long, those that follow do not run.
+- DuckDB stops, and undoes what that statement wrote. This works for statements that write too, unlike `cancel()`. What the statements before it did stays.
+- What [cannot be stopped](#cancel) goes on, and a write with `RETURNING` is then done all the same. The error is there at once, but the next run waits until DuckDB is done. A transaction is rolled back then.
 
 ### Columns {#columns}
 

@@ -33,10 +33,20 @@ import {
 import { toSqlQuery } from '../../core/sql/sql';
 import { toSentQuery } from '../../core/sql/sent-query';
 import { SqlQuery, SqlQueryInit } from '../../core/sql/types';
-import { TaskQueue, abortable, throwIfAborted } from '../../core/tasks/tasks';
+import {
+  TaskQueue,
+  TimeLimit,
+  abortable,
+  throwIfAborted,
+} from '../../core/tasks/tasks';
 import { AbortSignals } from '../../core/tasks/types';
 import { foldCase } from '../catalog/catalog';
-import { SqlQueryError, toStartError } from '../errors/errors';
+import {
+  DuckDBStartError,
+  SqlQueryError,
+  queryTimedOut,
+  toStartError,
+} from '../errors/errors';
 import { WORKER_FAILURES } from '../instantiate/constants';
 import { startDuckDB } from '../instantiate/instantiate';
 import { DuckDBInitContext } from '../instantiate/types';
@@ -45,7 +55,7 @@ import { QueryLog } from '../log/types';
 import { TableRefresher } from '../refresh/refresh';
 import { RefreshOptions } from '../refresh/types';
 import { checkEngine } from '../session/session';
-import { DuckDBSession } from '../session/types';
+import { DuckDBSession, SessionTask } from '../session/types';
 import { startTables } from '../tables/tables';
 import { StartedTables } from '../tables/types';
 import type { SharedChanges } from '../tabs/shared-changes';
@@ -123,6 +133,8 @@ export class DuckDB {
   /** Aborts when the injector is destroyed, which ends every query. */
   readonly #destroyed = new AbortController();
   #started: Promise<DuckDBSession> | undefined;
+  /** Aborts when the database that runs or starts fails. There once it could. */
+  #failing: AbortController | undefined;
   /** How often each table changed, by its name in lower case, as DuckDB compares names. */
   readonly #versions = new Map<string, WritableSignal<number>>();
   /** How often anything changed. */
@@ -219,11 +231,12 @@ export class DuckDB {
    * Rejects with a {@link SqlQueryError} when DuckDB rejects the query, a `SqlResultError`
    * when its result cannot be turned into rows, a `DuckDBStartError` when DuckDB did not
    * start, a `DuckkitError` when the worker fails (`worker-failed`), the injector is destroyed
-   * (`destroyed`) or the tab that ran a shared database closed during a write (`tab-closed`), and
-   * with the signal's reason once it aborts. The first two name the query.
+   * (`destroyed`), the tab that ran a shared database closed during a write (`tab-closed`) or the
+   * query took longer than its `timeout` (`query-timeout`), and with the signal's reason once it
+   * aborts. The first two name the query.
    *
    * A query aborted before its turn never runs; one that DuckDB is running finishes in the
-   * worker, and its result is dropped.
+   * worker, also after its `timeout`, and its result is dropped.
    *
    * For a query that writes, name the tables in `changes`, and the resources that show them follow.
    *
@@ -277,12 +290,13 @@ export class DuckDB {
   /**
    * Runs SQL for what it does, and gives no rows: a write, a `CREATE TABLE`, or a script of several
    * statements. It takes its turn, aborts and rejects as `query()` does. As it leaves the result
-   * alone, one that cannot become rows is no error.
+   * alone, one that cannot become rows is no error. After a `timeout`, DuckDB goes on with it all.
    *
    * A script is not one transaction. When a statement fails, DuckDB keeps what those before it did,
    * and runs none after it. With a syntax error anywhere, it runs none at all. If the script had a
-   * `BEGIN`, that stays open, and every later query of the app is in it: for all or nothing, use a
-   * connection of your own, from `database()`.
+   * `BEGIN`, that stays open, and every later query of the app is in it. Nor may a `BEGIN` and its
+   * `COMMIT` be in two calls, as other queries run in between. For all or nothing, use a connection
+   * of your own, from `database()`.
    *
    * DuckDB takes values for one statement at a time. So a script with `${…}` rejects, and runs
    * nothing.
@@ -303,21 +317,21 @@ export class DuckDB {
   #runInTurn<T>(
     query: SqlQuery,
     read: (table: DuckDBArrowTable, bigint?: BigIntMode) => T,
-    { signal, changes = [], debugName }: QueryOptions = {},
+    { signal, timeout, changes = [], debugName }: QueryOptions = {},
     hasRows = true,
   ): Promise<T> {
     signal?.throwIfAborted();
 
-    return this.withSession(query, signal, async (session, begun, watch) => {
+    const task: SessionTask<T> = async (session, begun, watch, limit) => {
       const { connection, queue, failure, bigint } = session;
       const signals = [signal, failure, this.#destroyed.signal];
       const table = await queue.run(async () => {
         begun();
-        // In the queue, as a write goes on, and changes the tables, also when `signal` aborts.
+        // In the queue, as a write goes on, and changes the tables, also when nobody waits for it.
         const end = this.beginChange(changes);
-        const running = run(connection, query, signals, watch).catch(
+        const running = run(connection, query, signals, watch, limit).catch(
           (cause: unknown) => {
-            throw new SqlQueryError(query, cause);
+            throw toQueryError(query, cause);
           },
         );
         watch?.follow(running, debugName, hasRows);
@@ -336,7 +350,8 @@ export class DuckDB {
         }
       }, signals);
       return read(table, bigint);
-    });
+    };
+    return this.withSession(query, signal, task, timeout);
   }
 
   /**
@@ -354,29 +369,30 @@ export class DuckDB {
   async toFile(
     input: SqlQueryInit,
     name: string,
-    { signal }: Pick<QueryOptions, 'signal'> = {},
+    { signal, timeout }: Pick<QueryOptions, 'signal' | 'timeout'> = {},
   ): Promise<File> {
     const query = toSqlQuery(input);
     // Before DuckDB starts for nothing.
     writableFormat(name);
     signal?.throwIfAborted();
 
-    return this.withSession(query, signal, (session, begun, watch) => {
+    const task: SessionTask<File> = (session, begun, watch, limit) => {
       const { db, connection, queue, failure } = session;
       const signals = [signal, failure, this.#destroyed.signal];
       return queue.run(() => {
         begun();
         return writeFile(db, query, name, (copy) => {
-          const running = run(connection, copy, signals, watch).catch(
+          const running = run(connection, copy, signals, watch, limit).catch(
             (cause: unknown) => {
-              throw new SqlQueryError(query, cause, COPY_PREFIX);
+              throw toQueryError(query, cause, COPY_PREFIX);
             },
           );
           watch?.follow(running, undefined);
           return running;
         });
       }, signals);
-    });
+    };
+    return this.withSession(query, signal, task, timeout);
   }
 
   /**
@@ -386,17 +402,21 @@ export class DuckDB {
    * goes on. `signal` counts only until `task` starts. With a `log`, `task` gets a `watch`, for a
    * query that belongs there.
    *
+   * With a `timeout`, it also rejects that long after `task` has `begun`, and `task` gets the `limit`
+   * that says so: to stop the query, if it can, and to `end()` once DuckDB has answered.
+   *
    * @internal For the ngx-duckkit packages; it may change in any release.
    */
   withSession<T>(
     query: SqlQuery,
     signal: AbortSignal | undefined,
-    task: (
-      session: DuckDBSession,
-      begun: () => void,
-      watch: QueryWatch | undefined,
-    ) => Promise<T>,
+    task: SessionTask<T>,
+    timeout?: number,
   ): Promise<T> {
+    if (timeout !== undefined && !(timeout > 0))
+      throw new RangeError(
+        `[ngx-duckkit] \`timeout\` takes milliseconds, more than 0, and not ${timeout}.`,
+      );
     const called = this.#options.log ? performance.now() : 0;
     return this.#zone.runOutsideAngular(async () => {
       for (let runs = 0; ; ) {
@@ -405,10 +425,20 @@ export class DuckDB {
         const { failure } = session;
         const ends = [failure, this.#destroyed.signal];
         const watch = session.log && new QueryWatch(session.log, query, called);
+        const limit =
+          timeout === undefined
+            ? undefined
+            : new TimeLimit(timeout, () => queryTimedOut(timeout));
+        const begun = () => {
+          runs++;
+          limit?.begin();
+        };
         const run = async () => {
           try {
-            return await task(session, () => void runs++, watch);
+            return await task(session, begun, watch, limit);
           } catch (error) {
+            // DuckDB has answered. What follows may take a while.
+            limit?.end();
             // Not for one that is cancelled, which would wait for the answer.
             await checkEngine(session, error, [signal, ...ends]);
             throw error;
@@ -416,7 +446,7 @@ export class DuckDB {
         };
         try {
           // DuckDB-WASM leaves its calls open when the worker ends.
-          return await abortable(run(), ends);
+          return await abortable(run(), [...ends, limit?.signal]);
         } catch (error) {
           // tableToRows() does not know the query; name it, as SqlQueryError does.
           if (error instanceof SqlResultError) {
@@ -427,6 +457,8 @@ export class DuckDB {
           if (error !== reason || !isTabClosed(reason)) throw error;
           if (runs > before && (runs > 1 || !onlyReads(query.text)))
             throw error;
+        } finally {
+          limit?.end();
         }
       }
     });
@@ -472,6 +504,36 @@ export class DuckDB {
           this.#injector.get(ErrorHandler).handleError(error),
         );
     }
+  }
+
+  /**
+   * Ends DuckDB at once, for a query that does not stop, as after a `timeout`. All that runs or waits
+   * rejects with a `DuckkitError` (`worker-failed`), which is in `error()` too. The next query starts
+   * DuckDB again, with `tables` and `init`. When it does not run, or still downloads, this does nothing.
+   *
+   * **It loses what is only in memory**: tables that you made after the start, and changes to
+   * `tables`. So nothing calls this by itself. With `storage`, what was saved stays, and only the
+   * write that runs is lost. When tabs share the database, DuckDB ends for all of them.
+   *
+   * A database from your own `instantiate` is yours to end: it only loses the connection, and goes on
+   * with the query. `instantiate` is then called again. One from `instantiateDuckDB()` does end.
+   */
+  restart(): void {
+    const failing = this.#failing;
+    if (!failing || this.#destroyed.signal.aborted) return;
+    const error = new DuckkitError(
+      DUCKKIT_ERROR_CODE.WORKER_FAILED,
+      '[ngx-duckkit] DuckDB.restart() ended DuckDB. The next query starts it again.',
+    );
+    const started = this.#started;
+    // First, so that a query from now on does not wait for the start that ends here.
+    this.#started = undefined;
+    failing.abort(error);
+    this.#fail(error);
+    if (this.#options.instantiate)
+      started
+        ?.then(({ db, connection }) => this.#release(db, connection))
+        .catch(() => undefined);
   }
 
   /**
@@ -555,8 +617,11 @@ export class DuckDB {
       this.#started = started;
       // Forget a failed start, so that the next query tries again. This runs after #boot() has
       // returned its promise, even when the start failed before its first `await`.
-      started.catch(() => {
-        if (this.#started === started) this.#started = undefined;
+      started.catch((error: DuckDBStartError) => {
+        // Unless restart() has ended it, and said why.
+        if (this.#started !== started) return;
+        this.#started = undefined;
+        if (!destroyed.aborted) this.#fail(error);
       });
     }
     return abortable(this.#started, [destroyed]);
@@ -572,9 +637,7 @@ export class DuckDB {
       } catch (cause) {
         // The tab that ran it closed meanwhile, which says nothing about the next one.
         if (isTabClosed(cause) && !destroyed.aborted) continue;
-        const error = toStartError(cause);
-        if (!destroyed.aborted) this.#fail(error);
-        throw error;
+        throw toStartError(cause);
       }
     }
   }
@@ -583,6 +646,7 @@ export class DuckDB {
     const destroyed = this.#destroyed.signal;
     let db: AsyncDuckDB | undefined;
     let connecting: Promise<AsyncDuckDBConnection> | undefined;
+    let failing: AbortController | undefined;
     try {
       db = await (this.#options.instantiate?.() ??
         startDuckDB(
@@ -594,10 +658,11 @@ export class DuckDB {
           destroyed,
         ));
       // The app ends a worker of its own itself. We only use its database no more.
-      const failing = WORKER_FAILURES.get(db) ?? new AbortController();
-      const failure = failing.signal;
+      const own = (failing = WORKER_FAILURES.get(db) ?? new AbortController());
+      const failure = own.signal;
       const signals = [failure, destroyed];
       throwIfAborted(signals);
+      this.#failing = own;
       // Before anything is read that another tab may change.
       this.#changes ??= this.#tabs?.changes((tables) => this.#changed(tables));
 
@@ -619,6 +684,7 @@ export class DuckDB {
       // Before any query listens, so that a query started as another rejects gets a new worker.
       failure.addEventListener('abort', () => {
         this.#started = undefined;
+        this.#failing = undefined;
         if (!isTabClosed(failure.reason)) return this.#fail(failure.reason);
         // Nothing is wrong. The tab that people look at runs DuckDB next, rather than one in the
         // background, which the browser may slow down.
@@ -629,7 +695,7 @@ export class DuckDB {
       for (const table of started.old) void this.#refreshOld(table, signals);
       const { bigint } = this.#options;
       const queue = new TaskQueue();
-      const fail = (error: DuckkitError) => failing.abort(error);
+      const fail = (error: DuckkitError) => own.abort(error);
       return {
         ...context,
         ...started,
@@ -641,6 +707,7 @@ export class DuckDB {
         log: this.#queryLog(failure),
       };
     } catch (error) {
+      if (this.#failing === failing) this.#failing = undefined;
       if (db) await this.#release(db, connecting);
       throw error;
     }
@@ -721,7 +788,8 @@ function missingProvider(): never {
 }
 
 /**
- * Runs a query on a connection, with its values as parameters. Tells `watch` when DuckDB gets it.
+ * Runs a query on a connection, with its values as parameters. Tells `watch` when DuckDB gets it, and
+ * `limit` when it has answered.
  *
  * @internal
  */
@@ -730,6 +798,21 @@ export async function run(
   query: SqlQuery,
   signals: AbortSignals,
   watch?: QueryWatch,
+  limit?: TimeLimit,
+): Promise<DuckDBArrowTable> {
+  try {
+    return await send(connection, query, signals, watch, limit);
+  } finally {
+    limit?.end();
+  }
+}
+
+async function send(
+  connection: AsyncDuckDBConnection,
+  query: SqlQuery,
+  signals: AbortSignals,
+  watch: QueryWatch | undefined,
+  limit: TimeLimit | undefined,
 ): Promise<DuckDBArrowTable> {
   if (query.params.length === 0) {
     watch?.begin();
@@ -741,6 +824,8 @@ export async function run(
   watch?.begin();
   const statement = await connection.prepare(text);
   try {
+    // Preparing it took all the time, which belongs in the log.
+    limit?.signal.throwIfAborted();
     if (signals.some((signal) => signal?.aborted)) watch?.cancel();
     throwIfAborted(signals);
     return await statement.query(...params);
@@ -748,6 +833,17 @@ export async function run(
     // A statement that does not close must not hide the result, or the query's own error.
     await statement.close().catch(() => undefined);
   }
+}
+
+/** What a query rejects with: `cause`, if that is an error of ours, such as that it took too long. */
+function toQueryError(
+  query: SqlQuery,
+  cause: unknown,
+  prefix?: string,
+): DuckkitError {
+  return isDuckkitError(cause)
+    ? cause
+    : new SqlQueryError(query, cause, prefix);
 }
 
 /** Whether it does no harm to run a query twice. */

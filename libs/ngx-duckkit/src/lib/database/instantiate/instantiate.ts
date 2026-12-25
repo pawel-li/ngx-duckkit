@@ -6,6 +6,7 @@ import { DuckDBStartError, toStartError, workerFailed } from '../errors/errors';
 import { runStatements } from '../statements/statements';
 import { WORKER_FAILURES } from './constants';
 import { DownloadReport, DownloadWatch } from './download';
+import { refuseAfter } from './refuse';
 import { SilenceWatch } from './silence';
 import { DownloadListener, InstantiateDuckDBOptions } from './types';
 
@@ -93,9 +94,11 @@ async function start(
   try {
     const worker = new Worker(blobUrl ?? script);
     const silence = new SilenceWatch(worker);
-    tab?.attach(worker);
-    const failing = watchErrors(worker, tab?.leaving);
+    const failing = tab?.leaving ?? new AbortController();
     const failure = failing.signal;
+    refuseAfter(failure, worker);
+    tab?.attach(worker);
+    watchErrors(worker, failing);
     db = new duckdb.AsyncDuckDB(logger, worker);
     const watch = new DownloadWatch(wasm);
     const report = tell && new DownloadReport(wasm, tell);
@@ -146,13 +149,10 @@ function useExtensions(db: AsyncDuckDB, folder: string): Promise<void> {
 
 /**
  * Aborts `failing` when `worker` cannot load its script, or fails later, and ends the worker when
- * that aborts for any reason. A tab that shares the database brings its own, which aborts when it
- * takes part no more.
+ * that aborts for any reason. That of a tab that shares the database also aborts when it takes part
+ * no more.
  */
-function watchErrors(
-  worker: Worker,
-  failing = new AbortController(),
-): AbortController {
+function watchErrors(worker: Worker, failing: AbortController): void {
   // DuckDB-WASM has dropped its requests, so it is of no more use: free its memory.
   failing.signal.addEventListener('abort', () => worker.terminate());
   worker.addEventListener('error', (event) =>
@@ -164,7 +164,6 @@ function watchErrors(
       ),
     ),
   );
-  return failing;
 }
 
 /**

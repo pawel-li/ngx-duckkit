@@ -1,3 +1,4 @@
+import { MAX_DELAY } from './constants';
 import { AbortSignals } from './types';
 
 /** Throws the reason of the first of `signals` that has aborted, if any has. */
@@ -30,6 +31,38 @@ export function untilAborted(signal: AbortSignal): Promise<void> {
     if (signal.aborted) resolve();
     signal.addEventListener('abort', () => resolve(), { once: true });
   });
+}
+
+/** Says with `signal` that something took longer than `ms`, from `begin()` to `end()`. */
+export class TimeLimit {
+  readonly #ms: number;
+  readonly #reason: () => Error;
+  readonly #expired = new AbortController();
+  #timer: ReturnType<typeof setTimeout> | undefined;
+
+  constructor(ms: number, reason: () => Error) {
+    this.#ms = ms;
+    this.#reason = reason;
+  }
+
+  get signal(): AbortSignal {
+    return this.#expired.signal;
+  }
+
+  /** Counts from now, also when it did before. */
+  begin(): void {
+    this.end();
+    // A browser takes a longer delay for none at all.
+    if (this.#ms > MAX_DELAY) return;
+    this.#timer = setTimeout(
+      () => this.#expired.abort(this.#reason()),
+      this.#ms,
+    );
+  }
+
+  end(): void {
+    clearTimeout(this.#timer);
+  }
 }
 
 /**

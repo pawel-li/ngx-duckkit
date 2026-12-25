@@ -19,7 +19,7 @@ import {
   toSqlQuery,
 } from 'ngx-duckkit';
 import { ChangeTracker } from './change-tracker';
-import { SeparateConnection, StatementResult } from './connection';
+import { RunOptions, SeparateConnection, StatementResult } from './connection';
 import {
   SqlStatement,
   limitRows,
@@ -36,6 +36,12 @@ export interface SqlRunnerOptions {
    * writes.
    */
   readonly limit?: () => number | undefined;
+  /**
+   * How long DuckDB may take for a statement, in milliseconds. Then `rows` has an error, with the code
+   * `query-timeout`, and the statements after it do not run. DuckDB stops, and undoes that statement,
+   * where `cancel()` could stop it. Otherwise it goes on to its end, and the next run waits for that.
+   */
+  readonly timeout?: number;
   /** Needed only outside an injection context. */
   readonly injector?: Injector;
 }
@@ -167,14 +173,15 @@ export function sqlRunner(options: SqlRunnerOptions = {}): SqlRunner {
     { steps, limit: max }: Plan,
     signal?: AbortSignal,
   ): Promise<SqlRow[]> => {
+    let onTimeout: (error: Error) => void = () => undefined;
+    const timedOut = new Promise<never>((_, reject) => (onTimeout = reject));
     const result = last.then(async () => {
       signal?.throwIfAborted();
-      const { rows: all, columns } = await execute(
-        duckdb,
-        connection,
-        steps,
+      const { rows: all, columns } = await execute(duckdb, connection, steps, {
         signal,
-      );
+        timeout: options.timeout,
+        onTimeout,
+      });
       const limited =
         !!steps.at(-1)?.limited && max !== undefined && all.length > max;
       const rows = limited ? all.slice(0, max) : all;
@@ -182,7 +189,11 @@ export function sqlRunner(options: SqlRunnerOptions = {}): SqlRunner {
       return rows;
     });
     last = result.catch(() => undefined);
-    return result;
+    // The error does not wait until DuckDB has stopped, but the next run does.
+    const settled = Promise.race([result, timedOut]);
+    // One that a newer run replaces has nobody to hear of it.
+    settled.catch(() => undefined);
+    return settled;
   };
 
   /**
@@ -268,7 +279,7 @@ async function execute(
   duckdb: DuckDB,
   connection: SeparateConnection,
   steps: readonly Step[],
-  signal: AbortSignal | undefined,
+  options: RunOptions,
 ): Promise<StatementResult> {
   let result: StatementResult = { rows: [], columns: NO_COLUMNS };
   let began = false;
@@ -278,7 +289,7 @@ async function execute(
     // One by one: DuckDB-WASM returns the rows of the first of several statements.
     for (const { query, statement } of steps) {
       result = await changes.follow(statement, (onStart) =>
-        connection.run(statement, query, signal, onStart),
+        connection.run(statement, query, { ...options, onStart }),
       );
       began ||= statement.begins;
     }

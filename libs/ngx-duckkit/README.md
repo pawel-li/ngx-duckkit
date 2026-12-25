@@ -70,6 +70,10 @@ Name a table with `table('orders')` in a query, and the query runs again by itse
 - after `inject(DuckDB).refresh('orders')`, which [loads it again](https://pawel-li.github.io/ngx-duckkit/guide/loading-data#loading-newer-data), or gets [only the rows that changed](https://pawel-li.github.io/ngx-duckkit/guide/loading-data#incremental)
 - after a write that names it: ``exec(sql`DELETE …`, { changes: ['orders'] })``. See [Writing](https://pawel-li.github.io/ngx-duckkit/guide/queries#changes)
 
+## Queries that take long
+
+With `{ timeout: 5000 }`, a query [fails after five seconds](https://pawel-li.github.io/ngx-duckkit/guide/queries#timeout). DuckDB cannot stop it, so it goes on, unless you call [`inject(DuckDB).restart()`](https://pawel-li.github.io/ngx-duckkit/guide/good-to-know#restart).
+
 ## Files that people pick
 
 `tableResource()` makes a table of a file for as long as the component lives, and `chain()` takes it into a query:

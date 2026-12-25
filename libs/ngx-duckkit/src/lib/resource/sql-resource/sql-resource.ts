@@ -166,9 +166,10 @@ function createResource<V>(
       return (last = next);
     },
     loader: async ({ params, abortSignal }) => {
-      const { debugName } = options;
+      const { debugName, timeout } = options;
       const rows = await duckdb.query(params, {
         signal: abortSignal,
+        timeout,
         debugName,
       });
       return read(rows, params);
