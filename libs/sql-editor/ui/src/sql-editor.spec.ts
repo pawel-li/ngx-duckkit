@@ -2,10 +2,11 @@ import { Component, inject, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { diagnosticCount, forEachDiagnostic } from '@codemirror/lint';
 import { EditorView } from '@codemirror/view';
+import axe from 'axe-core';
 import { nodeDuckDB, startBlockingDuckDB } from '@ngx-duckkit/testing';
 import { DuckDB, provideDuckDB, sql } from 'ngx-duckkit';
 import { sqlRunner } from 'ngx-duckkit-sql-editor';
-import { SqlEditor } from './sql-editor';
+import { SqlEditor, provideSqlEditorLabels } from './sql-editor';
 
 /** The editor connected to `sqlResource()`, as an app does it. */
 @Component({
@@ -36,6 +37,9 @@ class Host {
       .join();
   }
 }
+
+/** jsdom does not draw, so the contrast of colors is checked in e2e. */
+const NO_COLORS = { rules: { 'color-contrast': { enabled: false } } };
 
 describe('SqlEditor with sqlRunner()', () => {
   let blocking: Awaited<ReturnType<typeof startBlockingDuckDB>>;
@@ -130,11 +134,15 @@ describe('SqlEditor with sqlRunner()', () => {
   });
 
   it('cannot run twice at once', async () => {
-    find('[data-slot=run]').click();
+    const button = find('[data-slot=run]');
+    button.focus();
+    button.click();
     fixture.detectChanges();
-    expect(find<HTMLButtonElement>('[data-slot=run]').disabled).toBe(true);
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    // A disabled button would lose it, and the keyboard its place.
+    expect(document.activeElement).toBe(button);
     await fixture.whenStable();
-    expect(find<HTMLButtonElement>('[data-slot=run]').disabled).toBe(false);
+    expect(button.getAttribute('aria-disabled')).toBeNull();
   });
 
   it('ignores the key while a query runs, as when it is held down', async () => {
@@ -165,5 +173,98 @@ describe('SqlEditor with sqlRunner()', () => {
 
   it('puts content in the toolbar', () => {
     expect(find('[data-slot=toolbar] #mine').textContent).toBe('Mine');
+  });
+});
+
+describe('SqlEditor with labels', () => {
+  async function show(...providers: unknown[]) {
+    TestBed.configureTestingModule({ providers });
+    const fixture = TestBed.createComponent(SqlEditor);
+    document.body.append(fixture.nativeElement);
+    await fixture.whenStable();
+    const find = (selector: string): HTMLElement =>
+      fixture.nativeElement.querySelector(selector);
+    const view = fixture.componentInstance.editor().view() as EditorView;
+    return { fixture, find, view };
+  }
+  afterEach(() => document.body.replaceChildren());
+
+  it('speaks English without them', async () => {
+    const { find, view } = await show();
+    expect(find('[data-slot=run]').textContent.trim()).toBe('Run');
+    expect(find('.cm-content').ariaLabel).toBe('SQL');
+    expect(find('.cm-placeholder').textContent).toBe('SELECT …');
+    expect(view.state.phrase('Completions')).toBe('Completions');
+  });
+
+  it('has one for every word, and follows the language of the app', async () => {
+    const polish = signal(true);
+    const { fixture, find, view } = await show(
+      provideSqlEditorLabels(() =>
+        polish()
+          ? {
+              run: 'Uruchom',
+              running: 'Trwa…',
+              placeholder: 'Wpisz SQL',
+              label: 'Zapytanie',
+              completions: 'Podpowiedzi',
+              selectionDeleted: 'Usunięto zaznaczenie',
+            }
+          : {},
+      ),
+    );
+    expect(find('[data-slot=run]').textContent.trim()).toBe('Uruchom');
+    expect(find('.cm-content').ariaLabel).toBe('Zapytanie');
+    expect(find('.cm-placeholder').textContent).toBe('Wpisz SQL');
+    // What CodeMirror looks up when it opens its list, and when a selection is deleted.
+    expect(view.state.phrase('Completions')).toBe('Podpowiedzi');
+    expect(view.state.phrase('Selection deleted')).toBe('Usunięto zaznaczenie');
+    fixture.componentRef.setInput('running', true);
+    await fixture.whenStable();
+    expect(find('[data-slot=run]').textContent.trim()).toBe('Trwa…');
+
+    polish.set(false);
+    await fixture.whenStable();
+    expect(find('[data-slot=run]').textContent.trim()).toBe('Running…');
+    expect(find('.cm-content').ariaLabel).toBe('SQL');
+    expect(find('.cm-placeholder').textContent).toBe('SELECT …');
+    expect(view.state.phrase('Completions')).toBe('Completions');
+  });
+
+  it('lets its inputs win, also with an empty text', async () => {
+    const { fixture, find } = await show(
+      provideSqlEditorLabels({ label: 'Zapytanie', placeholder: 'Wpisz SQL' }),
+    );
+    fixture.componentRef.setInput('label', 'Mine');
+    fixture.componentRef.setInput('placeholder', '');
+    await fixture.whenStable();
+    expect(find('.cm-content').ariaLabel).toBe('Mine');
+    expect(find('.cm-placeholder')).toBeNull();
+  });
+
+  it('lets the Tab key go, so that the keyboard can leave the editor', async () => {
+    const { view } = await show();
+    const tab = (shiftKey: boolean) => {
+      const event = new KeyboardEvent('keydown', {
+        key: 'Tab',
+        keyCode: 9,
+        shiftKey,
+        bubbles: true,
+        cancelable: true,
+      });
+      view.contentDOM.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect([tab(false), tab(true)]).toEqual([false, false]);
+  });
+
+  it('has no accessibility problems axe can find', async () => {
+    const { fixture, find } = await show();
+    fixture.componentRef.setInput('value', 'SELECT nope');
+    fixture.componentRef.setInput('error', { message: 'No', position: 7 });
+    await fixture.whenStable();
+    expect(find('[role=alert]').textContent).toContain('No');
+    const { violations } = await axe.run(fixture.nativeElement, NO_COLORS);
+    expect(violations.map(({ id }) => id)).toEqual([]);
   });
 });

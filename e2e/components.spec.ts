@@ -114,9 +114,7 @@ test('stops a query that would run for hours, to run the next', async ({
   const running = page.getByRole('button', { name: 'Running…' });
   // Twice, as what is left of the first must not stop the second or the short ones.
   for (const answer of ['one', 'two']) {
-    await editor.type(
-      'SELECT sum(sqrt(a.i * b.i)) FROM range(3000000) a(i), range(3000000) b(i)',
-    );
+    await editor.type('SELECT sum(sqrt(i)) FROM range(9000000000000) r(i)');
     await editor.runByButton();
     await expect(running).toBeVisible();
     // Long enough that DuckDB runs it.
@@ -193,7 +191,7 @@ test('has its styles: Tailwind finds the classes in the packages', async ({
 });
 
 for (const [moment, sent] of [
-  ['takes the file', 'REGISTER_FILE_BUFFER'],
+  ['takes the file', 'REGISTER_FILE_HANDLE'],
   ['makes the table', 'CREATE TABLE'],
 ]) {
   test(`fails an import, and takes the next, when the worker crashes as it ${moment}`, async ({

@@ -18,6 +18,8 @@ export {
   duckdbDistFiles,
   startBlockingDuckDB,
 } from '../../testing/src/lib/engine';
+export { DatabaseTabs } from '../lib/database/tabs/tabs';
+export { fakeBrowser } from './tabs';
 export type { BlockingConnection } from '../../testing/src/lib/types';
 
 /** Spies on what the library does with a {@link nodeDuckDB}. */
@@ -93,6 +95,10 @@ export function nodeDuckDB(blocking: BlockingDuckDB): {
       calls.files.add(name);
       return db.registerFileBuffer(name, buffer);
     },
+    registerFileHandle: (name, handle, protocol, directIO) => {
+      calls.files.add(name);
+      return db.registerFileHandle(name, handle, protocol, directIO);
+    },
     dropFile: (name) => {
       calls.files.delete(name);
       return db.dropFile(name);
@@ -104,7 +110,7 @@ export function nodeDuckDB(blocking: BlockingDuckDB): {
 /** Has the library take a database for one whose worker fails once a test aborts this. */
 export function workerFailure(db: AsyncDuckDB): AbortController {
   const failure = new AbortController();
-  WORKER_FAILURES.set(db, failure.signal);
+  WORKER_FAILURES.set(db, failure);
   return failure;
 }
 

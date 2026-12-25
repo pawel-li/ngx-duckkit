@@ -105,6 +105,36 @@ describe('asyncDuckDB', () => {
     await expect(register({})).rejects.toThrow('takes a File or a Blob');
   });
 
+  it('has registered a File before what is sent after it, as a worker does', async () => {
+    const register = (id: number) =>
+      db.registerFileHandle(
+        'picked.csv',
+        new File([`id\n${id}`], 'a'),
+        2,
+        true,
+      );
+    // None of these waits for the one before.
+    const registered = [register(1)];
+    const first = rows(`FROM 'picked.csv'`);
+    registered.push(register(2));
+    const second = rows(`FROM 'picked.csv'`);
+    const dropped = db.dropFile('picked.csv');
+    const third = rows(`FROM 'picked.csv'`);
+    await expect(third).rejects.toThrow('No files found');
+    expect([await first, await second]).toEqual([[{ id: 1 }], [{ id: 2 }]]);
+    await Promise.all([...registered, dropped]);
+  });
+
+  it('goes on after a File that cannot be read', async () => {
+    const file = Object.assign(new File(['id\n1'], 'gone.csv'), {
+      arrayBuffer: () => Promise.reject(new Error('It is gone.')),
+    });
+    const registered = db.registerFileHandle('gone.csv', file, 2, true);
+    const after = rows('SELECT 1 AS one');
+    await expect(registered).rejects.toThrow('It is gone.');
+    expect(await after).toEqual([{ one: 1 }]);
+  });
+
   it('inserts Arrow tables and CSV files', async () => {
     const { tableFromArrays, tableToIPC } = await import('apache-arrow');
     const table = tableFromArrays({ id: Int32Array.of(1, 2) });

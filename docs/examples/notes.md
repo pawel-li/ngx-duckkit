@@ -4,7 +4,7 @@ description: Insert a row, and have the list read the table again.
 
 # Write, then read again
 
-Write with `DuckDB.query()`, and say which table you change. The list then reads it again by itself.
+Write with `DuckDB.exec()`, and say which table you change. The list then reads it again by itself.
 
 <Example name="examples/notes" live />
 

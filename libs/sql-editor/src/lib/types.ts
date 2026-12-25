@@ -8,7 +8,7 @@ export interface SqlRunRequest {
 export interface SqlEditorError {
   readonly message: string;
   /** Where in the editor's text, as a string index from 0. Left out when it is not known. */
-  readonly position?: number;
+  readonly position?: number | undefined;
 }
 
 /**

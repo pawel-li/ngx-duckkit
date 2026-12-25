@@ -1,4 +1,8 @@
+import { DUCKKIT_ERROR_CODE } from '../../core/errors/constants';
+import { DuckkitError } from '../../core/errors/errors';
 import { untilAborted } from '../../core/tasks/tasks';
+import { workerFailed } from '../errors/errors';
+import { FAILED } from './constants';
 import {
   Guest,
   HostMessage,
@@ -10,25 +14,35 @@ import {
 /** Has other tabs, the guests, use the DuckDB that this one runs. */
 export class TabHost {
   readonly #tab: TabContext;
+  /** Has the tab take part no more. */
+  readonly #leave: (reason: Error) => void;
   readonly #guests = new Map<string, Guest>();
   /** What to do with the answers to requests that DuckDB-WASM in this tab did not make. They count down from -1. */
   readonly #answers = new Map<number, (response: WorkerResponse) => void>();
-  /** Aborts guest-watching locks on normal leave, or once every guest has left after worker failure. */
+  /** Aborts when this tab need not know any more which guests are there. */
   readonly #watch = new AbortController();
+  /** Aborts once every guest has left after the worker failed. */
   #failDone: AbortController | undefined;
   #releasing: Promise<void> | undefined;
   #requests = 0;
   #worker: Worker | undefined;
   #isOpen = false;
 
-  constructor(tab: TabContext) {
+  constructor(tab: TabContext, leave: (reason: Error) => void) {
     this.#tab = tab;
+    this.#leave = leave;
     tab.left.addEventListener('abort', () => {
       // Some may still come from the worker.
       this.#answers.clear();
-      if (this.#failDone) return;
-      this.#watch.abort();
-      for (const { channel } of this.#guests.values()) channel.close();
+      const { code, message }: DuckkitError = tab.left.reason;
+      // Those that still wait start one of their own, which may do better.
+      if (
+        this.#isOpen &&
+        this.#guests.size > 0 &&
+        code === DUCKKIT_ERROR_CODE.WORKER_FAILED
+      )
+        this.#tellFailed(message);
+      else this.#end();
     });
   }
 
@@ -50,31 +64,36 @@ export class TabHost {
       this.#answers.delete(requestId);
       answer?.(response);
     });
-    worker.addEventListener('error', ({ message }) => {
-      // Those that still wait start one of their own, which may do better.
-      if (!this.#isOpen) return;
-      this.#tellAll({ type: 'failed', message });
-      if (this.#tab.left.aborted || this.#failDone || this.#guests.size === 0)
-        return;
-      const done = (this.#failDone = new AbortController());
-      this.#tab.browser.page.addEventListener('pagehide', () => done.abort(), {
-        once: true,
-        signal: done.signal,
-      });
-      done.signal.addEventListener('abort', () => {
-        this.#watch.abort();
-        for (const { channel } of this.#guests.values()) channel.close();
-      });
-      const { browser, name, id } = this.#tab;
-      this.#releasing = new Promise<void>((resolve) => {
-        browser.locks
-          .request(`${name}:failed:${id}`, { signal: done.signal }, () => {
-            resolve();
-            return untilAborted(done.signal);
-          })
-          .catch(() => resolve());
-      });
+  }
+
+  /**
+   * Tells the guests that the worker failed. The next host waits until they have heard it, or they
+   * would take this tab for one that has closed.
+   */
+  #tellFailed(message: string): void {
+    const { browser, name, id } = this.#tab;
+    const done = (this.#failDone = new AbortController());
+    const { signal } = done;
+    browser.page.addEventListener('pagehide', () => done.abort(), {
+      once: true,
+      signal,
     });
+    signal.addEventListener('abort', () => this.#end());
+    this.#releasing = new Promise<void>((resolve) => {
+      browser.locks
+        .request(`${name}:failed:${id}`, { signal }, () => {
+          resolve();
+          return untilAborted(signal);
+        })
+        .catch(() => resolve());
+    });
+    this.#tellAll({ type: FAILED, message });
+  }
+
+  /** Listens to the guests no more. */
+  #end(): void {
+    this.#watch.abort();
+    for (const { channel } of this.#guests.values()) channel.close();
   }
 
   /** Lets the guests in, once the database is open. */
@@ -130,6 +149,10 @@ export class TabHost {
         response: { requestId: messageId, type, data },
       } satisfies HostMessage);
 
+    if (type === FAILED)
+      return this.#leave(
+        new DuckkitError(DUCKKIT_ERROR_CODE.WORKER_FAILED, data as string),
+      );
     if (type.startsWith('REGISTER_')) files.add((data as [string])[0]);
     else if (type === 'DROP_FILE') files.delete(data as string);
     else if (type === 'DROP_FILES') {
@@ -147,6 +170,9 @@ export class TabHost {
     this.#ask(type, data, (response) => {
       if (response.type === 'CONNECTION_INFO')
         connections.add(response.data as number);
+      // It always works, unless DuckDB is broken. That tab has not started, so it cannot ask.
+      else if (type === 'CONNECT' && response.type === 'ERROR')
+        return this.#leave(workerFailed((response.data as Error).message));
       if (guest.isGone) this.#cleanUp(guest);
       else answer(response);
     });

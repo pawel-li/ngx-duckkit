@@ -34,9 +34,10 @@ describe('SeparateConnection', () => {
     });
     const duckdb = TestBed.inject(DuckDB);
     const separate = new SeparateConnection(duckdb);
-    const run = (text: string, signal?: AbortSignal) => {
+    const run = (text: string, signal?: AbortSignal, timeout?: number) => {
       const [statement] = splitStatements(text);
-      return separate.run(statement, toSqlQuery(statement.text), signal);
+      const query = toSqlQuery(statement.text);
+      return separate.run(statement, query, { signal, timeout });
     };
     return { duckdb, calls, separate, run };
   }
@@ -278,9 +279,11 @@ describe('SeparateConnection', () => {
   });
 
   describe('in a worker', () => {
-    /** Hours of work, for a test that ends in seconds. */
-    const ENDLESS =
-      'SELECT sum(sqrt(a.i * b.i)) AS s FROM range(3000000) a(i), range(3000000) b(i)';
+    /**
+     * Hours of work, for a test that ends in seconds. Not a join of two ranges: on a slow machine
+     * DuckDB now and then runs one in a single step, and reads no message to stop until its end.
+     */
+    const ENDLESS = 'SELECT sum(sqrt(i)) AS s FROM range(9000000000000) r(i)';
 
     let db: Awaited<ReturnType<typeof startWorkerDuckDB>>;
     beforeEach(async () => {
@@ -345,6 +348,71 @@ describe('SeparateConnection', () => {
           rows: [{ a: 42 }],
         });
       }
+    });
+
+    it('stops a statement at its timeout, and undoes what it wrote', async () => {
+      const { run } = setup({ instantiate: async () => db });
+      await run('CREATE TABLE t AS SELECT 1::DOUBLE AS a');
+      const cancel = vi.spyOn(db, 'cancelPendingQuery');
+      // Not a CREATE TABLE … AS: now and then DuckDB runs one in a single step, and reads no message
+      // to stop until its end.
+      for (const text of [ENDLESS, `INSERT INTO t ${ENDLESS}`]) {
+        await expect(run(text, undefined, 100)).rejects.toMatchObject({
+          code: 'query-timeout',
+        });
+        await expect(cancel.mock.results.at(-1)?.value).resolves.toBe(true);
+      }
+      expect(cancel).toHaveBeenCalledTimes(2);
+      await expect(run('FROM t')).resolves.toMatchObject({ rows: [{ a: 1 }] });
+    });
+
+    it('says at once that the time is over, and settles once DuckDB is done', async () => {
+      const { run, separate } = setup({ instantiate: async () => db });
+      await run('CREATE TABLE t AS SELECT 1::DOUBLE AS a');
+      await run('BEGIN');
+      const runQuery = db.runQuery.bind(db);
+      const ended = vi.fn();
+      vi.spyOn(db, 'runQuery').mockImplementation(async (id, text) => {
+        const result = await runQuery(id, text);
+        if (text.includes('range')) ended();
+        return result;
+      });
+      const [statement] = splitStatements(
+        'INSERT INTO t SELECT sum(sqrt(i)) FROM range(60000000) r(i)',
+      );
+      const query = toSqlQuery(statement.text);
+      const onTimeout = vi.fn(() => expect(ended).not.toHaveBeenCalled());
+      await expect(
+        separate.run(statement, query, { timeout: 50, onTimeout }),
+      ).rejects.toMatchObject({ code: 'query-timeout' });
+      expect(onTimeout).toHaveBeenCalledTimes(1);
+      expect(ended).toHaveBeenCalledTimes(1);
+      await expect(run('FROM t')).resolves.toMatchObject({
+        rows: [{ a: 1 }, {}],
+      });
+    });
+
+    it('does not wait for a worker that is ended after the timeout', async () => {
+      const starts = [db, nodeDuckDB(blocking).db];
+      const { duckdb, run, separate } = setup({
+        instantiate: async () => starts.shift() ?? expect.unreachable(),
+      });
+      await run('BEGIN');
+      const [statement] = splitStatements(ENDLESS);
+      await expect(
+        separate.run(statement, toSqlQuery(ENDLESS), {
+          timeout: 50,
+          onTimeout: () => {
+            duckdb.restart();
+            void db.terminate();
+          },
+        }),
+      ).rejects.toMatchObject({ code: 'query-timeout' });
+      // The transaction is gone, which it says once.
+      await expect(run('SELECT 1 AS a')).rejects.toThrow('begin it again');
+      await expect(run('SELECT 42 AS a')).resolves.toMatchObject({
+        rows: [{ a: 42 }],
+      });
     });
 
     it('settles at the end of one that it fails to stop', async () => {

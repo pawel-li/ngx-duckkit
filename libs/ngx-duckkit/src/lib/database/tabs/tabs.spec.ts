@@ -1,6 +1,6 @@
 import { FakeTab, fakeBrowser } from '../../../testing/tabs';
 import { isTabClosed } from '../../core/errors/errors';
-import { DuckDBStartError } from '../errors/errors';
+import { DuckDBStartError, workerFailed } from '../errors/errors';
 import { HELLO_INTERVAL } from './constants';
 import { DatabaseTab, DatabaseTabs } from './tabs';
 import { TabBrowser, WorkerRequest, WorkerResponse } from './types';
@@ -35,10 +35,6 @@ class FakeWorker extends EventTarget {
     if (this.isTerminated) return;
     const response: WorkerResponse = { requestId, type, data };
     this.dispatchEvent(new MessageEvent('message', { data: response }));
-  }
-
-  crash(message: string): void {
-    this.dispatchEvent(new ErrorEvent('error', { message }));
   }
 
   terminate(): void {
@@ -434,8 +430,8 @@ describe('DatabaseTabs', () => {
       host.worker.isBusy = true;
       const running = guest.ask('RUN_QUERY');
       await settle();
-      host.worker.crash('out of memory');
-      host.worker.terminate();
+      host.tab.leave(workerFailed('out of memory'));
+      expect(host.worker.isTerminated).toBe(true);
       await expect(running).resolves.toMatchObject({ type: 'ERROR' });
       expect(guest.tab.left.reason).toMatchObject({
         code: 'worker-failed',
@@ -450,8 +446,7 @@ describe('DatabaseTabs', () => {
       host.attach(worker as unknown as Worker);
       const joining = open().join();
       await settle();
-      worker.crash('its script did not load');
-      worker.terminate();
+      host.leave(workerFailed('its script did not load'));
       await expect(joining).resolves.toMatchObject({ worker: undefined });
     });
 
@@ -472,8 +467,7 @@ describe('DatabaseTabs', () => {
     it('propagates worker-failed even when host lock release races ahead of the broadcast', async () => {
       const host = await startHost();
       const guest = await start();
-      host.worker.crash('boom');
-      host.worker.terminate();
+      host.tab.leave(workerFailed('boom'));
       await settle();
       expect(guest.tab.left.reason).toMatchObject({
         code: 'worker-failed',
@@ -682,6 +676,57 @@ describe('DatabaseTabs', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  describe('says that the browser gives no storage', () => {
+    const refused = () => new DOMException('insecure', 'SecurityError');
+    const locks = (request: () => unknown) => ({ request });
+
+    it.each<[string, object, unknown]>([
+      ['without Web Locks, as without HTTPS', {}, undefined],
+      [
+        'when it refuses the locks, as in a sandboxed frame',
+        { locks: locks(() => Promise.reject(refused())) },
+        BroadcastChannel,
+      ],
+      [
+        'when it refuses the channels too, as when all site data is blocked',
+        { locks: locks(() => Promise.reject(refused())) },
+        class {
+          constructor() {
+            throw refused();
+          }
+        },
+      ],
+      [
+        'without BroadcastChannel',
+        { locks: locks(() => new Promise(() => undefined)) },
+        undefined,
+      ],
+    ])('%s', async (_, navigator, channel) => {
+      vi.stubGlobal('navigator', navigator);
+      vi.stubGlobal('BroadcastChannel', channel);
+      try {
+        const joining = new DatabaseTabs('app.db').join('1.0');
+        await expect(joining).rejects.toBeInstanceOf(DuckDBStartError);
+        await expect(joining).rejects.toMatchObject({
+          code: 'storage-unsupported',
+          message: expect.stringMatching(/HTTPS or localhost.*site data/),
+        });
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it('but passes any other failure on', async () => {
+      const cause = new DOMException('gone', 'InvalidStateError');
+      const fake = browser.openTab();
+      const tabs = new DatabaseTabs('app.db', {
+        ...fake,
+        locks: locks(() => Promise.reject(cause)) as never,
+      });
+      await expect(tabs.join('1.0')).rejects.toBe(cause);
+    });
   });
 
   describe('changes()', () => {

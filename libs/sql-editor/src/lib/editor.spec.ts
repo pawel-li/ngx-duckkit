@@ -1,6 +1,7 @@
 import { Component, signal, viewChild } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import {
+  closeCompletion,
   completionStatus,
   currentCompletions,
   startCompletion,
@@ -189,6 +190,8 @@ describe('DkEditor', () => {
       host.value.set(value);
       await fixture.whenStable();
       view.dispatch({ selection: { anchor: value.length } });
+      // The suggestions for the text before may still be there.
+      closeCompletion(view);
       startCompletion(view);
       await vi.waitUntil(() => completionStatus(view.state) === 'active');
       return currentCompletions(view.state).map((c) => c.label);
@@ -208,6 +211,8 @@ describe('DkEditor', () => {
       host.value.set(value);
       await fixture.whenStable();
       view.dispatch({ selection: { anchor: value.length } });
+      // The suggestions for the text before may still be there.
+      closeCompletion(view);
       startCompletion(view);
       await vi.waitUntil(() => completionStatus(view.state) === 'active');
       const found = currentCompletions(view.state).find(

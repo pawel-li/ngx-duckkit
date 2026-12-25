@@ -1,5 +1,5 @@
 import type { AsyncDuckDB } from '@duckdb/duckdb-wasm';
-import { toSqlQuery } from '../../core/sql/sql';
+import { sql, toSqlQuery, trimQuery } from '../../core/sql/sql';
 import { SqlQuery } from '../../core/sql/types';
 import { formatIn, withFile } from '../files/files';
 import { DuckDBTableFormat } from '../files/types';
@@ -20,7 +20,7 @@ export function writableFormat(name: string): DuckDBTableFormat {
  */
 export async function writeFile(
   db: AsyncDuckDB,
-  { text, params }: SqlQuery,
+  query: SqlQuery,
   name: string,
   run: (copy: SqlQuery) => Promise<unknown>,
 ): Promise<File> {
@@ -29,8 +29,10 @@ export async function writeFile(
   const data = await withFile(db, new Uint8Array(0), async (path) => {
     // The bracket is on a line of its own, as the query may end with a comment. DuckDB would
     // write to a second file and then rename it, for others who read it meanwhile: nobody does.
-    const copy = `${COPY_PREFIX}${text.replace(/[\s;]+$/, '')}\n) TO '${path}' (${options}, USE_TMP_FILE false)`;
-    await run(toSqlQuery({ text: copy, params }));
+    const target = `\n) TO '${path}' (${options}, USE_TMP_FILE false)`;
+    await run(
+      sql`${toSqlQuery(COPY_PREFIX)}${trimQuery(query)}${toSqlQuery(target)}`,
+    );
     return db.copyFileToBuffer(path);
   });
   return new File([data as Uint8Array<ArrayBuffer>], name, { type });

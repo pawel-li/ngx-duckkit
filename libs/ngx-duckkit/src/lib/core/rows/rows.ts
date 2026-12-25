@@ -29,13 +29,17 @@ import {
  * milliseconds since the epoch, which `DatePipe` and `new Date()` accept, and `TIME` becomes
  * milliseconds since midnight. `BLOB` stays a `Uint8Array`.
  *
+ * Arrow does not tell a `TIMETZ` from a `TIME`, or a `UHUGEINT` from a `HUGEINT`: the offset of the
+ * first is lost, and the second reads as negative from 2^127 on. Cast these to `VARCHAR` in SQL.
+ *
  * Throws a {@link SqlResultError} for two columns with the same name (`duplicate-columns`), as
  * `SELECT *` over a join often gives: a row object holds one value per name, so the others
  * would be lost. Also for values that cannot be read (`unsupported-type`): an `INTERVAL`, which
  * Apache Arrow's JavaScript reader decodes wrongly; a `UNION` with a member that needs
  * converting, as Arrow does not say which member a value is; a `STRUCT` with unnamed fields; a
- * date or timestamp out of range, such as
- * `'infinity'`; and, in `'number'` mode, an integer too large for a number to hold exactly.
+ * date or timestamp out of range, such as `'infinity'`; a list or struct as a `MAP` key with a
+ * `DECIMAL`, `TIME` or `INTERVAL` inside; and, in `'number'` mode, an integer too large for a
+ * number to hold exactly.
  */
 export function tableToRows(
   table: ArrowTable,
@@ -217,6 +221,13 @@ function convert(
     case ARROW_TYPE_ID.MAP: {
       // A map is a list of `entries: Struct<key, value>`.
       const [key, item] = type.children?.[0]?.type.children ?? [];
+      // A list or struct as a key is written as Arrow writes it, without converting.
+      if (key?.type.children?.some((field) => isWrongUnconverted(field.type)))
+        throw new SqlResultError(
+          DUCKKIT_ERROR_CODE.UNSUPPORTED_TYPE,
+          [column],
+          `[ngx-duckkit] Column "${column}" holds a MAP whose keys have a DECIMAL, TIME or INTERVAL inside, which cannot be read: they would arrive as other values. Make the key text in SQL, or use CAST(… AS VARCHAR) on the column.`,
+        );
       return toObject(value, () => item?.type, bigint, column, key?.type);
     }
     case ARROW_TYPE_ID.UNION:
@@ -226,6 +237,11 @@ function convert(
           [column],
           `[ngx-duckkit] Column "${column}" holds UNION values with a DECIMAL, TIME, INTERVAL or nested member, which cannot be read: Apache Arrow for JavaScript does not say which member a value is. Take a member out in SQL, for example with union_extract(…), or use CAST(… AS VARCHAR).`,
         );
+      // A number is a date or timestamp when no member is a number, so it must be one in range.
+      if (typeof value === 'number' && !type.children?.some(isNumber))
+        for (const member of type.children ?? [])
+          if (isTemporal(member.type))
+            convert(value, member.type, bigint, column);
       return typeof value === 'bigint' ? integer(value, bigint, column) : value;
     default:
       return typeof value === 'bigint' ? integer(value, bigint, column) : value;
@@ -254,6 +270,27 @@ function isConverted(type: ArrowType): boolean {
     type.typeId !== ARROW_TYPE_ID.DATE &&
     type.typeId !== ARROW_TYPE_ID.TIMESTAMP &&
     (Object.values(ARROW_TYPE_ID) as number[]).includes(type.typeId)
+  );
+}
+
+function isTemporal({ typeId }: ArrowType): boolean {
+  return typeId === ARROW_TYPE_ID.DATE || typeId === ARROW_TYPE_ID.TIMESTAMP;
+}
+
+function isNumber({ type }: ArrowField): boolean {
+  return (
+    type.typeId === ARROW_PLAIN_TYPE_ID.INT ||
+    type.typeId === ARROW_PLAIN_TYPE_ID.FLOAT
+  );
+}
+
+/** Whether Arrow gives a value of this type, or one inside it, as another one than it is. */
+function isWrongUnconverted({ typeId, scale, children }: ArrowType): boolean {
+  return (
+    typeId === ARROW_TYPE_ID.TIME ||
+    typeId === ARROW_TYPE_ID.INTERVAL ||
+    (typeId === ARROW_TYPE_ID.DECIMAL && !!scale) ||
+    !!children?.some((child) => isWrongUnconverted(child.type))
   );
 }
 
@@ -289,8 +326,8 @@ function decimal(unscaled: string, scale: number): number {
 /**
  * An Arrow struct or map row as a plain object, its values converted with the type `typeOf`
  * gives for their position. Both rows iterate as `[key, value]` pairs; their `toJSON()` is not
- * used, as it drops a `__proto__` key. The keys of a map have a type too, `keyType`: those that
- * are decimals or times are converted like values, and 64-bit integers are always exact.
+ * used, as it drops a `__proto__` key. The keys of a map have a type too, `keyType`: decimals,
+ * times, dates, timestamps and intervals are read like values, and 64-bit integers are always exact.
  */
 function toObject(
   row: unknown,
@@ -299,9 +336,13 @@ function toObject(
   column: string,
   keyType?: ArrowType,
 ): SqlRow {
+  // Converted to check them, or to give what a value of the type gives.
   const scalar =
-    keyType?.typeId === ARROW_TYPE_ID.DECIMAL ||
-    keyType?.typeId === ARROW_TYPE_ID.TIME;
+    !!keyType &&
+    (isTemporal(keyType) ||
+      keyType.typeId === ARROW_TYPE_ID.DECIMAL ||
+      keyType.typeId === ARROW_TYPE_ID.TIME ||
+      keyType.typeId === ARROW_TYPE_ID.INTERVAL);
   return Object.fromEntries(
     Array.from(row as Iterable<[PropertyKey, unknown]>, ([key, item], i) => {
       const type = typeOf(i);

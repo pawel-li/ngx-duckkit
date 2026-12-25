@@ -26,35 +26,39 @@ interface Order {
       [(ngModel)]="search"
     />
 
-    <ul>
-      @for (order of orders.value(); track order.id) {
-        <li>
-          {{ order.product }},
-          {{ order.ordered_on | date: 'mediumDate' : 'UTC' }}
-          <b>{{ order.amount | currency }}</b>
-        </li>
-      } @empty {
-        <li>No orders</li>
-      }
-    </ul>
+    @if (orders.hasValue()) {
+      <ul>
+        @for (order of orders.value(); track order.id) {
+          <li>
+            {{ order.product }},
+            {{ order.ordered_on | date: 'mediumDate' : 'UTC' }}
+            <b>{{ order.amount | currency }}</b>
+          </li>
+        } @empty {
+          <li>No orders</li>
+        }
+      </ul>
 
-    <div>
-      <button
-        type="button"
-        [disabled]="page() === 0"
-        (click)="turn(-1)"
-      >
-        Previous
-      </button>
-      Page {{ page() + 1 }}
-      <button
-        type="button"
-        [disabled]="orders.value().length < pageSize"
-        (click)="turn(1)"
-      >
-        Next
-      </button>
-    </div>
+      <div>
+        <button
+          type="button"
+          [disabled]="page() === 0"
+          (click)="turn(-1)"
+        >
+          Previous
+        </button>
+        Page {{ page() + 1 }}
+        <button
+          type="button"
+          [disabled]="orders.value().length < pageSize"
+          (click)="turn(1)"
+        >
+          Next
+        </button>
+      </div>
+    } @else if (orders.error(); as error) {
+      <p role="alert">{{ error.message }}</p>
+    }
   `,
 })
 export class OrderSearch {

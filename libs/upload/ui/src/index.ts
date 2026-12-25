@@ -1,2 +1,2 @@
-export { FileUpload } from './file-upload';
-export type { FileUploadPart } from './file-upload';
+export { FileUpload, provideFileUploadLabels } from './file-upload';
+export type { FileUploadLabels, FileUploadPart } from './file-upload';

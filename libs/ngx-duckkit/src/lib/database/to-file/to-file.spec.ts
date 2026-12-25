@@ -243,7 +243,7 @@ describe('DuckDB.toFile()', () => {
     const { db } = nodeDuckDB(blocking);
     db.copyFileToBuffer = () => new Promise(() => undefined);
     const worker = new AbortController();
-    WORKER_FAILURES.set(db, worker.signal);
+    WORKER_FAILURES.set(db, worker);
     TestBed.configureTestingModule({
       providers: [provideDuckDB({ instantiate: async () => db })],
     });

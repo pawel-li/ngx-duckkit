@@ -30,4 +30,4 @@ TanStack Query does not know when [`refresh()`](/guide/loading-data#loading-newe
 
 - Import `sql` from `ngx-duckkit`.
 - A query key cannot hold a `bigint`. Use `String(id)` in the key.
-- To check rows with a schema, use [`parseRows()`](/api#other-exports) in the query function.
+- To check rows with a [schema](/guide/validation), give it to `DuckDB.query()` after the SQL. The options with the `signal` then come third.

@@ -1,0 +1,36 @@
+{
+  "name": "strict-app",
+  "$schema": "../../node_modules/nx/schemas/project-schema.json",
+  "projectType": "application",
+  "sourceRoot": "apps/strict-app/src",
+  "tags": ["type:app"],
+  "targets": {
+    "build": {
+      "executor": "@angular/build:application",
+      "outputs": ["{workspaceRoot}/dist/apps/strict-app"],
+      "options": {
+        "outputPath": "dist/apps/strict-app",
+        "browser": "apps/strict-app/src/only-sql.ts",
+        "tsConfig": "apps/strict-app/tsconfig.json",
+        "index": false,
+        "outputHashing": "none",
+        "budgets": [
+          {
+            "type": "initial",
+            "maximumWarning": "3kb",
+            "maximumError": "3kb"
+          }
+        ]
+      }
+    },
+    "test": {
+      "executor": "nx:run-commands",
+      "cache": true,
+      "dependsOn": ["^build"],
+      "inputs": ["default", "^production"],
+      "options": {
+        "command": "node apps/strict-app/check-types.mjs"
+      }
+    }
+  }
+}

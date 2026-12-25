@@ -7,11 +7,15 @@ const WRITES = /\b(insert|update|delete|merge)\b/i;
 /** Statements that open a transaction. */
 const BEGINS = /^(begin|start\s+transaction)\b/i;
 
+/** Statements that end one, and keep or undo what is in it. */
+const COMMITS = /^(commit|end)\b/i;
+const ROLLS_BACK = /^(rollback|abort)\b/i;
+
 /** Line comments, strings and quoted names, closed or not, and where a block comment starts. */
 const OPAQUE =
   /--[^\n]*|\/\*|\be'(?:[^'\\]|''|\\[\s\S])*(?:'|$)|'(?:[^']|'')*(?:'|$)|"(?:[^"]|"")*(?:"|$)|\$(\w*)\$[\s\S]*?(?:\$\1\$|$)/gi;
 
-/** What goes before a statement to limit its rows; `) LIMIT n` goes after it. */
+/** What goes before a statement to limit its rows; `) LIMIT n` or `) LIMIT ALL` goes after it. */
 const LIMIT_PREFIX = 'FROM (';
 
 /** One statement of an SQL text, without its semicolon. */
@@ -25,6 +29,10 @@ export interface SqlStatement {
   readonly reads: boolean;
   /** Whether it opens a transaction. */
   readonly begins: boolean;
+  /** Whether it ends a transaction, and keeps what is in it. */
+  readonly commits: boolean;
+  /** Whether it ends a transaction, and undoes what is in it. */
+  readonly rollsBack: boolean;
 }
 
 function mask(text: string): string {
@@ -68,6 +76,8 @@ export function splitStatements(text: string): SqlStatement[] {
       from,
       reads: READS.test(code) && !WRITES.test(code),
       begins: BEGINS.test(code),
+      commits: COMMITS.test(code),
+      rollsBack: ROLLS_BACK.test(code),
     };
   });
 }
@@ -84,8 +94,12 @@ export function assertLimit(limit: number): void {
 /**
  * The statement with at most this many rows, so that `SELECT * FROM` a huge table does not fill
  * the browser's memory. DuckDB keeps the order of the statement inside.
+ *
+ * Without a limit it has all rows. DuckDB then still gives a second column with the same name one
+ * of its own, as in a join of two tables with an `id`.
  */
-export function limitRows(statement: SqlStatement, limit: number): string {
+export function limitRows(statement: SqlStatement, limit?: number): string {
+  if (limit === undefined) return `${LIMIT_PREFIX}${statement.text}) LIMIT ALL`;
   assertLimit(limit);
   return `${LIMIT_PREFIX}${statement.text}) LIMIT ${limit}`;
 }
@@ -112,7 +126,7 @@ export function withoutLimitText(
   message: string,
   position: number,
 ): string {
-  const own = message.replace(/\) LIMIT \d+"$/, '"');
+  const own = message.replace(/\) LIMIT (?:\d+|ALL)"$/, '"');
   const count = (bracket: string) => statement.code.split(bracket).length;
   return position < statement.text.length || count(')') > count('(')
     ? own

@@ -1,5 +1,5 @@
 import { Component, inject, resource } from '@angular/core';
-import { DuckDB, tableToColumns } from 'ngx-duckkit';
+import { DuckDB, sql, tableToColumns } from 'ngx-duckkit';
 
 @Component({
   selector: 'app-columns',
@@ -23,12 +23,12 @@ export class Columns {
   readonly #duckdb = inject(DuckDB);
 
   readonly columns = resource({
-    loader: async () => {
-      const connection = await this.#duckdb.connection();
-      return tableToColumns(
-        await connection.query('FROM orders LIMIT 0'),
-      );
-    },
+    loader: async ({ abortSignal }) =>
+      tableToColumns(
+        await this.#duckdb.queryArrow(sql`FROM orders LIMIT 0`, {
+          signal: abortSignal,
+        }),
+      ),
   });
   // #endregion docs
 }

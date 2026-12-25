@@ -19,6 +19,7 @@ The resource goes into the `error` state with a `SqlRowValidationError`. So wron
 - `index`: the first row that is wrong
 - `issues`: what the schema found
 - `message`: both, in one line
+- `query`: the query that gave the row, as `{ text, params }`
 
 To see one, press **Live** and tick the box.
 
@@ -29,6 +30,19 @@ A function gets the row and returns what you want in its place:
 <Example name="guide/parse-function" />
 
 When it throws, the resource goes into the `error` state. An object with a `parse(row)` method works in the same way.
+
+## Checking only the first row {#first}
+
+With many thousands of rows, checking each of them takes time, and the page waits. With `validate: 'first'`, the schema checks the first row, and the others are passed on as they are:
+
+<Example name="guide/validate-first" />
+
+- It still finds a column that is missing, or that has another type. It does not find a wrong value or a `NULL` in a later row.
+- **The schema must not change the row**, because the other rows would not change with it. A `z.coerce.date()`, a default, or a column that is not in the schema gives an error with the code `row-changed`, which names the column. Convert values in SQL, and select only the columns that you need. Or leave `validate` out, and every row is checked.
+- It cannot see a change that the first row does not need. With `z.coerce.date().nullable()` and a `NULL` in the first row there is no error, and later dates stay numbers.
+- To check nothing, leave out the schema and say what a row is: `sqlResource<Order>(…)`.
+
+`DuckDB.query()` takes the option too, after the schema. For other ways to keep the page quick, see [Large results](/guide/results#large-results).
 
 ## Dates and counts
 
@@ -48,4 +62,4 @@ An empty value in SQL arrives as `null`. The key is always there.
 
 It is the same in an NgRx SignalStore: see [NgRx store with Zod](/examples/ngrx-zod).
 
-For rows from `DuckDB.query()`, use [`parseRows()`](/api#other-exports).
+`DuckDB.query()` takes a schema as its second argument too: see [In a resolver](/guide/queries#resolver). For rows from a connection of your own, use [`parseRows()`](/api#other-exports).

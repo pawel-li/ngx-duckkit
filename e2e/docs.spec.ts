@@ -114,7 +114,18 @@ const CHECKS: Record<string, (live: Locator) => Promise<void>> = {
 
   'guide/load-tables': (live) =>
     expect(items(live)).toHaveText([/, \w+ \$/, /, \w+ \$/, /, \w+ \$/]),
+  'guide/european-file': async (live) => {
+    await expect(live.getByRole('row').nth(1)).toHaveText(
+      /Łódź\s*1234\.50\s*2025-12-31/,
+    );
+    await expect(live.getByText('Rows left out: 1')).toBeVisible();
+    await expect(items(live)).toHaveText([/^Line 4: .*"brak"/]);
+  },
   'guide/load-function': (live) => expect(items(live)).toHaveCount(5),
+  'guide/http-progress': async (live) => {
+    await expect(items(live)).toHaveCount(5);
+    await expect(live.getByText(/\d+ bytes/)).toBeVisible();
+  },
   'guide/load-sql': (live) =>
     expect(items(live).first()).toHaveText(/\w+ \w+ \$\d/),
   'guide/newer-data': (live) => loadsAgain(live),
@@ -183,12 +194,39 @@ const CHECKS: Record<string, (live: Locator) => Promise<void>> = {
     await choose(live, 'EMEA');
     await expect(items(live)).toHaveText(Array(5).fill(/EMEA: /));
   },
+  'guide/search-words': async (live) => {
+    await expect(items(live)).toHaveText(
+      Array(5).fill(/Rubber duck|Duck boots/),
+    );
+    await live.getByRole('searchbox').fill('boots du');
+    await expect(items(live)).toHaveText(Array(5).fill(/Duck boots/));
+  },
+  'guide/debounce': async (live) => {
+    await expect(items(live)).toHaveText(Array(5).fill(/duck/i));
+    await live.getByRole('searchbox').fill('boots');
+    await expect(items(live)).toHaveText(Array(5).fill(/Duck boots/));
+  },
+  'guide/time-limit': async (live) => {
+    await expect(live.getByText('Total:')).toBeVisible();
+    await live.getByRole('button', { name: 'Add up for hours' }).click();
+    await live.getByRole('button', { name: 'Start again' }).click();
+    await expect(live.getByText('Total:')).toBeVisible();
+  },
   'guide/sort-by': (live) =>
     changes(live.getByRole('table'), () => choose(live, 'quantity')),
   'guide/keep-previous': async (live) => {
     await expect(items(live)).toHaveCount(12);
     await changes(live.getByRole('list').last(), () => choose(live, 'APAC'));
     await expect(items(live)).toHaveCount(12);
+  },
+  'guide/one-row': async (live) => {
+    await expect(live.getByText(/[\d,]+ orders/)).not.toHaveText('0 orders');
+    await expect(
+      live.getByText(/The largest: \w+ \w+, \$[\d.]+/),
+    ).toBeVisible();
+    await choose(live, 'Mars');
+    await expect(live.getByText('0 orders', { exact: true })).toBeVisible();
+    await expect(live.getByText('The largest')).toBeHidden();
   },
   'guide/wait-for-value': async (live) => {
     await expect(live.getByText('The resource is idle')).toBeVisible();
@@ -201,10 +239,49 @@ const CHECKS: Record<string, (live: Locator) => Promise<void>> = {
     await changes(live.getByRole('list'), () => choose(live, '3'));
     await expect(live.getByText('Chen works in APAC')).toBeVisible();
   },
+  'guide/picked-file': async (live) => {
+    const open = (name: string, text: string) =>
+      live.getByLabel('Data file').setInputFiles(asFiles([{ name, text }]));
+    await open('ducks.csv', 'duck,price\nTeal,7.25\nMallard,12.5');
+    await expect(rows(live)).toHaveText([
+      /Column/,
+      /duck\s*VARCHAR\s*Mallard\s*Teal/,
+      /price\s*DOUBLE\s*7.25\s*12.5/,
+    ]);
+    await open('empty.csv', '');
+    await expect(alert(live)).toContainText('the file is empty');
+    await open('ponds.csv', 'pond\n1\n2');
+    await expect(rows(live)).toHaveText([/Column/, /pond\s*BIGINT\s*1\s*2/]);
+  },
+  'guide/app-rows': async (live) => {
+    await expect(items(live)).toHaveText([/Smew: 3 a day/, /Teal: 9.5 a day/]);
+    await live.getByRole('button', { name: 'I saw a smew' }).click();
+    await expect(items(live)).toHaveText([/Smew: 2 a day/, /Teal: 9.5 a day/]);
+  },
   'guide/remove': async (live) => {
     await expect(items(live)).toHaveCount(3);
     await live.getByRole('button', { name: 'Done' }).first().click();
     await expect(items(live)).toHaveCount(2);
+  },
+  'guide/resolver': async (live) => {
+    await press(live, 'Open order 2');
+    await expect(live.getByText('Order 2: Duck pond $373.61')).toBeVisible();
+  },
+  'guide/guard': async (live) => {
+    await press(live, 'Open order 2');
+    await expect(live.getByText('Order 2 opens.')).toBeVisible();
+    await press(live, 'Open order 3');
+    await expect(live.getByText('Order 3 does not open')).toBeVisible();
+  },
+  'guide/switch-map': async (live) => {
+    await expect(items(live)).toHaveCount(5);
+    await live.getByRole('searchbox').fill('no such product');
+    await expect(items(live)).toHaveText(['No orders']);
+  },
+  'guide/store-write': async (live) => {
+    await live.getByLabel('New task').fill("Count the ducks' eggs");
+    await press(live, 'Add');
+    await expect(items(live).last()).toHaveText("Count the ducks' eggs");
   },
 
   'guide/validate-rows': async (live) => {
@@ -230,6 +307,23 @@ const CHECKS: Record<string, (live: Locator) => Promise<void>> = {
   },
   'guide/columns': (live) =>
     expect(rows(live)).toContainText(['name', 'id', 'ordered_on']),
+  'guide/validate-first': (live) =>
+    expect(live.getByText(/100,000 orders, on average \$2\d\d/)).toBeVisible(),
+  'guide/arrow': async (live) => {
+    await expect(live.getByText('100,000 orders')).toBeVisible();
+    await expect(live.locator('rect')).toHaveCount(40);
+    await live.getByRole('slider').fill('10');
+    await expect(live.locator('rect')).toHaveCount(10);
+  },
+  'guide/pages': async (live) => {
+    await expect(live.getByText(/Page 1 of \d,\d{3}/)).toBeVisible();
+    await expect(items(live)).toHaveCount(5);
+    await changes(live.getByRole('list'), () => press(live, 'Next'));
+    await expect(live.getByText(/Page 2 of/)).toBeVisible();
+    await choose(live, 'Mars');
+    await expect(live.getByText('Page 1 of 1')).toBeVisible();
+    await expect(items(live)).toHaveCount(0);
+  },
   'guide/save-file': async (live) => {
     await choose(live, 'APAC');
     const download = live.page().waitForEvent('download');
@@ -255,12 +349,24 @@ const CHECKS: Record<string, (live: Locator) => Promise<void>> = {
       live.getByRole('slider').fill('490'),
     );
   },
+  'testing/latest-orders': async (live) => {
+    await expect(items(live)).toHaveCount(5);
+    await changes(live.getByRole('list'), () => choose(live, 'APAC'));
+    await expect(items(live)).toHaveCount(5);
+  },
 
+  'guide/show-download': async (live) => {
+    // What it shows on the way is in show-download.spec.ts, as the file may be in the cache here.
+    await press(live, 'Start DuckDB');
+    await expect(live.getByText('DuckDB is ready')).toBeVisible();
+  },
   'guide/transaction': async (live) => {
     await expect(items(live)).toHaveText(['North 12 ducks', 'South 3 ducks']);
     await press(live, 'Move one, but fail in the middle');
+    await expect(alert(live)).toHaveText('Something went wrong');
     await press(live, 'Move one duck');
     await expect(items(live)).toHaveText(['North 11 ducks', 'South 4 ducks']);
+    await expect(alert(live)).toHaveCount(0);
   },
 
   'guide/ngrx-store': (live) =>
@@ -309,6 +415,15 @@ const CHECKS: Record<string, (live: Locator) => Promise<void>> = {
     ]);
     await expect(rows(live).last()).toHaveText(/\w{3} \d+, 2026/);
   },
+  'components/editor-labels': async (live) => {
+    await expect(live.getByLabel('Zapytanie SQL')).toBeVisible();
+    await press(live, 'English');
+    await expect(live.getByLabel('SQL', { exact: true })).toBeVisible();
+    await press(live, 'Polski');
+    await live.getByLabel('Zapytanie SQL').fill('SELECT nope');
+    await press(live, 'Uruchom');
+    await expect(alert(live)).toHaveText(/nope/);
+  },
   'components/headless-editor': async (live) => {
     await press(live, 'Go');
     await expect(live.getByText('100 rows')).toBeVisible();
@@ -317,6 +432,11 @@ const CHECKS: Record<string, (live: Locator) => Promise<void>> = {
     await live.getByRole('treeitem', { name: 'orders' }).click();
     await press(live, 'Count');
     await expect(live.getByText('main.orders has 100000 rows')).toBeVisible();
+  },
+  'components/tree-labels': async (live) => {
+    await expect(live.getByRole('tree', { name: 'Tabele' })).toBeVisible();
+    await live.getByRole('searchbox', { name: 'Szukaj tabel' }).fill('zzz');
+    await expect(live.getByText('Nic nie pasuje do „zzz”.')).toBeVisible();
   },
   'components/headless-tree': async (live) => {
     const before = await live.getByRole('treeitem').count();
@@ -328,6 +448,18 @@ const CHECKS: Record<string, (live: Locator) => Promise<void>> = {
     await expect(
       live.getByRole('treeitem', { name: 'q1_sales' }),
     ).toBeVisible();
+  },
+  'components/upload-labels': async (live) => {
+    await pick(
+      live,
+      'Dodaj pliki',
+      { name: 'stawy.csv', text: 'id\n1\n2' },
+      { name: 'photo.png', text: '' },
+    );
+    await expect(live.getByText('2 wiersze')).toBeVisible();
+    await expect(live.getByText('photo.png: nie można')).toBeVisible();
+    await press(live, 'Usuń z listy: stawy.csv');
+    await expect(live.getByText('2 wiersze')).toHaveCount(0);
   },
   'components/upload-options': async (live) => {
     await pick(live, 'Add files', { name: 'ducks.log', text: 'id\n1\n2' });
@@ -462,6 +594,9 @@ async function visit(path: string) {
   if (!(await sidebar.isVisible())) await page.goto(`${SITE}/api`);
   await sidebar.locator(`a[href="/ngx-duckkit/${path}"]`).click();
   await expect(page).toHaveURL(`${SITE}/${path}`);
+  // The address changes before the page does, and the old page may have as many examples.
+  const name = `/ngx-duckkit/${path}`.replaceAll('/', '_');
+  await expect(page.locator(`.vp-doc.${name}`)).toBeVisible();
 }
 
 for (const { path, examples } of PAGES) {

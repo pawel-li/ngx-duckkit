@@ -29,7 +29,16 @@ It reads the tables from DuckDB.
 | `completion()`           | The names that the [SQL editor](/components/sql-editor#dk-sql-editor) can suggest, for its `completion` input |
 | `isLoading()`, `error()` | As for a resource                                                                                             |
 
-DuckDB does not tell when a table is new or gone. Call `reload()` after a query that may change that. After a [crash of the worker](/guide/good-to-know#if-the-worker-fails) it reloads by itself.
+The tree follows by itself:
+
+- what people run in the [SQL editor](/components/sql-editor)
+- files from the [upload](/components/upload)
+- [`refresh()`](/guide/loading-data#loading-newer-data)
+- a query with [`changes`](/guide/queries#changes), also one that creates or drops a table
+- all of these in other tabs, when they [share the database](/guide/persistence#tabs)
+- a new start of DuckDB, after a [crash of the worker](/guide/good-to-know#if-the-worker-fails)
+
+DuckDB does not tell of any other change. So call `reload()` after a write without `changes`, or on [a connection of your own](/guide/good-to-know#connection-is-shared).
 
 Call it in a class field or a constructor, or give it an `injector`.
 
@@ -55,11 +64,19 @@ Call it in a class field or a constructor, or give it an `injector`.
 | `[(selected)]`       | The `id` of the selected node                                                                                     |
 | `[(expansion)]`      | What people opened (`true`) and closed (`false`), by `id`. It is plain data, so you can keep it in `localStorage` |
 | `(activated)`        | Enter or a double click on a node                                                                                 |
-| `label`              | Its name for screen readers                                                                                       |
+| `label`              | Its name for screen readers. It wins over the one in the [labels](#tree-labels)                                   |
 | `class`, `[classes]` | Classes for the tree, and for its parts: `filter`, `item`, `icon`, `name`, `detail`, `actions` and `empty`        |
 
 - `*dkSchemaTreeActions` puts your buttons at the end of each row.
 - What else you put between the tags shows when there are no tables.
+
+### Labels {#tree-labels}
+
+`provideSchemaTreeLabels()` puts the words of the tree in another language:
+
+<Example name="components/tree-labels" live />
+
+[More about labels](/components/#labels).
 
 ## Headless: dkTree {#headless-dktree}
 

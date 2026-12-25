@@ -1,5 +1,18 @@
 import nx from '@nx/eslint-plugin';
 
+/**
+ * For `no-restricted-syntax`, in the libraries. An app with `exactOptionalPropertyTypes` can pass
+ * `{ timeout: maybeUndefined }` only if the type says so. `unknown` takes `undefined` as it is.
+ */
+export const optionalWithoutUndefined = [
+  ':not(TSUnionType, TSUndefinedKeyword, TSUnknownKeyword)',
+  'TSUnionType > :last-child:not(TSUndefinedKeyword)',
+].map((type) => ({
+  selector: `TSPropertySignature[optional=true] > TSTypeAnnotation > ${type}`,
+  message:
+    'End the type with `| undefined`, for apps that compile with exactOptionalPropertyTypes.',
+}));
+
 const eslintConfig = [
   ...nx.configs['flat/base'],
   ...nx.configs['flat/typescript'],

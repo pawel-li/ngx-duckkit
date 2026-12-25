@@ -2,6 +2,8 @@
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "outDir": "../../dist/out-tsc",
+    // The specs read many results by index, and fail anyway when one is not there.
+    "noUncheckedIndexedAccess": false,
     "types": ["vitest/globals", "node"]
   },
   "include": ["src/**/*.ts", "src/**/*.d.ts", "testing/**/*.ts"]

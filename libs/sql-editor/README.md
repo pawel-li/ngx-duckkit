@@ -8,7 +8,7 @@ An SQL editor for Angular, connected to [DuckDB-WASM](https://duckdb.org/docs/st
 npm install ngx-duckkit-sql-editor ngx-duckkit @duckdb/duckdb-wasm
 ```
 
-Requires Angular 22, and [`provideDuckDB()`](https://pawel-li.github.io/ngx-duckkit/guide/getting-started) from ngx-duckkit.
+Requires Angular 22 (`^22.0.0`), and [`provideDuckDB()`](https://pawel-li.github.io/ngx-duckkit/guide/getting-started) from ngx-duckkit.
 
 ## Usage
 
@@ -32,9 +32,12 @@ export class Query {
 }
 ```
 
+With `sqlRunner({ timeout: 10_000 })`, a statement that takes more than ten seconds [stops](https://pawel-li.github.io/ngx-duckkit/components/sql-editor#timeout).
+
 ## Make it yours
 
 - **Styled:** `ngx-duckkit-sql-editor/ui` has the component above. It uses your [Tailwind CSS 4 theme](https://pawel-li.github.io/ngx-duckkit/components/#styles) and takes `class` and `classes`.
+- **In your language:** `provideSqlEditorLabels()` [replaces the English words](https://pawel-li.github.io/ngx-duckkit/components/#labels).
 - **Copied:** `ng generate ngx-duckkit:copy sql-editor` puts its source in your app, to change as you like.
 - **Headless:** `ngx-duckkit-sql-editor` itself has no styles: the `dkEditor` directive and `sqlRunner()`.
 

@@ -3,9 +3,9 @@ import { SqlQuery } from '../sql/types';
 import { SqlResultErrorCode } from './types';
 
 /**
- * Thrown when DuckDB ran a query but its result cannot be turned into rows: two columns have
- * the same name (`duplicate-columns`), or a column holds values that cannot be read
- * (`unsupported-type`). The query needs changing, as the message says.
+ * Thrown when DuckDB ran a query but its result cannot be used: two columns have the same name
+ * (`duplicate-columns`), a column holds values that cannot be read (`unsupported-type`), or there
+ * are several columns where `sqlResource.scalar()` takes one (`too-many-columns`). The query needs changing, as the message says.
  */
 export class SqlResultError extends DuckkitError<SqlResultErrorCode> {
   override readonly name = 'SqlResultError';
@@ -17,7 +17,7 @@ export class SqlResultError extends DuckkitError<SqlResultErrorCode> {
     /** The names of the columns at fault. */
     readonly columns: readonly string[],
     message: string,
-    options?: ErrorOptions & { readonly query?: SqlQuery },
+    options?: ErrorOptions & { readonly query?: SqlQuery | undefined },
   ) {
     super(code, message, options);
     this.query = options?.query;

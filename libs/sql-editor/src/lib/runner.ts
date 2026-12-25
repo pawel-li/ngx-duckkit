@@ -18,7 +18,8 @@ import {
   SqlRow,
   toSqlQuery,
 } from 'ngx-duckkit';
-import { SeparateConnection, StatementResult } from './connection';
+import { ChangeTracker } from './change-tracker';
+import { RunOptions, SeparateConnection, StatementResult } from './connection';
 import {
   SqlStatement,
   assertLimit,
@@ -35,9 +36,15 @@ export interface SqlRunnerOptions {
    * The most rows to return. Reactive: when it changes, the last query runs again, unless it
    * writes.
    */
-  readonly limit?: () => number | undefined;
+  readonly limit?: (() => number | undefined) | undefined;
+  /**
+   * How long DuckDB may take for a statement, in milliseconds. Then `rows` has an error, with the code
+   * `query-timeout`, and the statements after it do not run. DuckDB stops, and undoes that statement,
+   * where `cancel()` could stop it. Otherwise it goes on to its end, and the next run waits for that.
+   */
+  readonly timeout?: number | undefined;
   /** Needed only outside an injection context. */
-  readonly injector?: Injector;
+  readonly injector?: Injector | undefined;
 }
 
 /** Runs the SQL a person types: see {@link sqlRunner}. */
@@ -70,7 +77,8 @@ export interface SqlRunner {
 interface Step {
   readonly statement: SqlStatement;
   readonly query: SqlQuery;
-  readonly limited: boolean;
+  /** Whether it went through `limitRows()`, with or without a limit. */
+  readonly wrapped: boolean;
 }
 
 /** What belongs to the rows of a result. */
@@ -100,6 +108,9 @@ interface Plan {
  * It has a connection of its own: a `USE`, a `SET` or a temporary table stays for the next run, and
  * the queries of the app do not notice. They also run while a long one does.
  *
+ * After a text that may have changed something, each `sqlResource()` that names a table with
+ * `table()` runs again, as nobody knows which tables it changed. So does `databaseSchema()`.
+ *
  * The text runs as it is, with everything the page's database allows, so only
  * run text from the person using the page.
  *
@@ -115,7 +126,8 @@ export function sqlRunner(options: SqlRunnerOptions = {}): SqlRunner {
   if (!options.injector) assertInInjectionContext(sqlRunner);
   const injector = options.injector ?? inject(Injector);
   // Its own, so that what people write does not change or hold up the queries of the app.
-  const connection = new SeparateConnection(injector.get(DuckDB));
+  const duckdb = injector.get(DuckDB);
+  const connection = new SeparateConnection(duckdb);
   const limit = () => options.limit?.();
 
   /** A new object for each `run()`, so the same text runs again. */
@@ -136,13 +148,14 @@ export function sqlRunner(options: SqlRunnerOptions = {}): SqlRunner {
       reads,
       limit: max,
       steps: statements.map((statement, i) => {
-        const limited = i === last && statement.reads && max !== undefined;
-        if (limited) assertLimit(max);
-        const text = limited
+        const wrapped = i === last && statement.reads;
+        // Before one is added: that would make a limit of -1 one of 0.
+        if (wrapped && max !== undefined) assertLimit(max);
+        const text = wrapped
           ? // One more, to know whether there are more.
-            limitRows(statement, max + 1)
+            limitRows(statement, max === undefined ? max : max + 1)
           : statement.text;
-        return { statement, limited, query: toSqlQuery(text) };
+        return { statement, wrapped, query: toSqlQuery(text) };
       }),
     };
   });
@@ -164,17 +177,27 @@ export function sqlRunner(options: SqlRunnerOptions = {}): SqlRunner {
     { steps, limit: max }: Plan,
     signal?: AbortSignal,
   ): Promise<SqlRow[]> => {
+    let onTimeout: (error: Error) => void = () => undefined;
+    const timedOut = new Promise<never>((_, reject) => (onTimeout = reject));
     const result = last.then(async () => {
       signal?.throwIfAborted();
-      const { rows: all, columns } = await execute(connection, steps, signal);
+      const { rows: all, columns } = await execute(duckdb, connection, steps, {
+        signal,
+        timeout: options.timeout,
+        onTimeout,
+      });
       const limited =
-        !!steps.at(-1)?.limited && max !== undefined && all.length > max;
+        !!steps.at(-1)?.wrapped && max !== undefined && all.length > max;
       const rows = limited ? all.slice(0, max) : all;
       details.set(rows, { columns, limited });
       return rows;
     });
     last = result.catch(() => undefined);
-    return result;
+    // The error does not wait until DuckDB has stopped, but the next run does.
+    const settled = Promise.race([result, timedOut]);
+    // One that a newer run replaces has nobody to hear of it.
+    settled.catch(() => undefined);
+    return settled;
   };
 
   /**
@@ -200,19 +223,19 @@ export function sqlRunner(options: SqlRunnerOptions = {}): SqlRunner {
     const thrown = rows.error();
     if (!thrown) return undefined;
     // The message ends with the line of the SQL that ran, which may have a limit around it.
-    const message = thrown.message.split('\n\nLINE ')[0];
+    const [message = ''] = thrown.message.split('\n\nLINE ');
     if (!(thrown instanceof SqlQueryError) || thrown.position === undefined) {
       return { message };
     }
     const current = plan();
     const step = current?.steps.find(({ query }) => query === thrown.query);
     if (!current || !step) return { message };
-    const { statement, limited } = step;
-    const position = limited
+    const { statement, wrapped } = step;
+    const position = wrapped
       ? withoutLimit(statement, thrown.position)
       : thrown.position;
     return {
-      message: limited
+      message: wrapped
         ? withoutLimitText(statement, message, position)
         : message,
       position: current.from + statement.from + position,
@@ -257,28 +280,34 @@ const NO_COLUMNS: readonly SqlColumn[] = [];
 
 /** Runs the statements up to the first that fails, and gives the result of the last one. */
 async function execute(
+  duckdb: DuckDB,
   connection: SeparateConnection,
   steps: readonly Step[],
-  signal: AbortSignal | undefined,
+  options: RunOptions,
 ): Promise<StatementResult> {
   let result: StatementResult = { rows: [], columns: NO_COLUMNS };
   let began = false;
   let open = false;
+  const changes = new ChangeTracker(duckdb);
   try {
     // One by one: DuckDB-WASM returns the rows of the first of several statements.
     for (const { query, statement } of steps) {
-      result = await connection.run(statement, query, signal);
+      result = await changes.follow(statement, (onStart) =>
+        connection.run(statement, query, { ...options, onStart }),
+      );
       began ||= statement.begins;
     }
   } finally {
     // When the text has ended it already, there is nothing to roll back, and DuckDB rejects.
-    if (began) {
-      const [rollback] = splitStatements('ROLLBACK');
+    const [rollback] = began ? splitStatements('ROLLBACK') : [];
+    if (rollback) {
       open = await connection.run(rollback, toSqlQuery(rollback.text)).then(
         () => true,
         () => false,
       );
     }
+    // Once for the whole text, also when it failed: DuckDB keeps what came before.
+    changes.end(open);
   }
   if (open) {
     throw new Error(

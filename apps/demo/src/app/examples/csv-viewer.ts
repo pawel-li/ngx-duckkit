@@ -58,7 +58,7 @@ export class CsvViewer {
       const db = await this.#duckdb.database();
       // DuckDB finds the text under this name.
       await db.registerFileText('upload.csv', await file.text());
-      await this.#duckdb.query(
+      await this.#duckdb.exec(
         sql`
           CREATE OR REPLACE TABLE upload AS
           FROM read_csv('upload.csv')`,

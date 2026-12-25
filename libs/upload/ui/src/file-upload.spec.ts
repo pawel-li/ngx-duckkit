@@ -1,9 +1,22 @@
-import { Component } from '@angular/core';
+import {
+  Component,
+  Injectable,
+  LOCALE_ID,
+  effect,
+  inject,
+  signal,
+} from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import axe from 'axe-core';
 import { nodeDuckDB, startBlockingDuckDB } from '@ngx-duckkit/testing';
 import { DuckDB, provideDuckDB, sql } from 'ngx-duckkit';
 import { FileImport, fileImports } from 'ngx-duckkit-upload';
-import { FileUpload } from './file-upload';
+import { provideDuckDBStub } from 'ngx-duckkit/testing';
+import {
+  FileUpload,
+  FileUploadLabels,
+  provideFileUploadLabels,
+} from './file-upload';
 
 @Component({
   imports: [FileUpload],
@@ -16,6 +29,9 @@ import { FileUpload } from './file-upload';
 class Host {
   readonly imported: (readonly FileImport[])[] = [];
 }
+
+/** jsdom does not draw, so the contrast of colors is checked in e2e. */
+const NO_COLORS = { rules: { 'color-contrast': { enabled: false } } };
 
 describe('FileUpload', () => {
   let fixture: ComponentFixture<Host>;
@@ -95,6 +111,25 @@ describe('FileUpload', () => {
     ).toHaveLength(2);
   });
 
+  it('says how many rows were left out, and why for the first ones', async () => {
+    const importer = TestBed.runInInjectionContext(() =>
+      fileImports({ csv: { ignore_errors: true, header: true } }),
+    );
+    const upload = TestBed.createComponent(FileUpload);
+    upload.componentRef.setInput('importer', importer);
+    const wrong = Array.from({ length: 5 }, () => '9,9,9\n').join('');
+    await importer.add([new File([`id,n\n1,1\n2,2\n${wrong}`], 'a.csv')]);
+    await upload.whenStable();
+    const part = upload.nativeElement.querySelector('[data-slot=rejected]');
+    // Where a screen reader hears of it.
+    expect(part.closest('[aria-live=polite]')).not.toBeNull();
+    const said = part.textContent.replace(/\s+/g, ' ');
+    expect(said).toContain('5 rows were left out:');
+    expect(said).toContain('Line 4: Expected Number of Columns: 2 Found: 3');
+    expect(said).toContain('and 2 more');
+    expect(part.querySelectorAll('li')).toHaveLength(4);
+  });
+
   it('finishes quietly when it is gone before the file is in', async () => {
     const failed = vi.fn();
     process.on('unhandledRejection', failed);
@@ -125,5 +160,178 @@ describe('FileUpload', () => {
     const root = fixture.nativeElement.querySelector('dk-file-upload');
     expect(root.classList).toContain('gap-8');
     expect(root.classList).not.toContain('gap-2');
+  });
+});
+
+const POLISH: FileUploadLabels = {
+  add: 'Dodaj pliki',
+  drop: 'Upuść',
+  hint: (types) => `Typy: ${types}`,
+  waiting: 'Czeka',
+  loading: 'Trwa',
+  failed: 'Błąd',
+  rows: (count, text) => `wiersze: ${text} (${count})`,
+  dismiss: (file) => `Usuń ${file}`,
+  rejectedRows: (count, text) => `pominięte: ${text} (${count})`,
+  rejectedRow: (line) => `linia ${line}`,
+  moreRejectedRows: (count, text) => `jeszcze ${text} (${count})`,
+  wrongType: (file) => `${file} zły typ`,
+  tooLarge: (file) => `${file} za duży`,
+  tooMany: (file) => `${file} za dużo`,
+};
+
+/** Made at the first look at the labels, and with an effect, as many language services have. */
+@Injectable({ providedIn: 'root' })
+class Language {
+  readonly current = signal('pl');
+  readonly seen: string[] = [];
+  constructor() {
+    effect(() => this.seen.push(this.current()));
+  }
+}
+
+describe('FileUpload with a list', () => {
+  const entry = (id: number, more: Partial<FileImport>): FileImport => ({
+    id,
+    file: new File([], `f${id}.csv`),
+    status: 'done',
+    table: `t${id}`,
+    rowCount: 1234567,
+    ...more,
+  });
+  const LIST = [
+    entry(1, {
+      rejectedRows: {
+        count: 1234567,
+        first: [{ line: 4, reason: 'Wrong', text: 'x' }],
+      } as FileImport['rejectedRows'],
+    }),
+    entry(2, { status: 'error', error: new Error('DuckDB says no') }),
+    entry(3, { status: 'waiting' }),
+    entry(4, { status: 'loading' }),
+    entry(5, { rowCount: 1 }),
+  ];
+
+  /** The component with a list as `fileImports()` gives it, in every state at once. */
+  async function show(...providers: unknown[]) {
+    TestBed.configureTestingModule({
+      providers: [provideDuckDBStub(), ...providers],
+    });
+    const imports = signal<readonly FileImport[]>(LIST);
+    const fixture = TestBed.createComponent(FileUpload);
+    fixture.componentRef.setInput('importer', {
+      imports,
+      accept: '.csv,.json',
+      add: async () => [],
+      dismiss: (id: number) =>
+        imports.update((all) => all.filter((it) => it.id !== id)),
+    });
+    document.body.append(fixture.nativeElement);
+    await fixture.whenStable();
+    const root: HTMLElement = fixture.nativeElement;
+    return {
+      fixture,
+      root,
+      text: () => root.textContent.replace(/\s+/g, ' '),
+      button: (name: string) =>
+        root.querySelector(`[aria-label="${name}"]`) as HTMLElement,
+    };
+  }
+  afterEach(() => document.body.replaceChildren());
+
+  const drop = (root: HTMLElement, ...files: File[]) =>
+    root.querySelector('[data-slot=dropzone]')?.dispatchEvent(
+      Object.assign(new Event('drop', { cancelable: true }), {
+        dataTransfer: { types: ['Files'], files },
+      }),
+    );
+
+  it('speaks English without labels, with the numbers of LOCALE_ID', async () => {
+    const { text } = await show({ provide: LOCALE_ID, useValue: 'de_DE' });
+    expect(text()).toContain(
+      'Add files .csv, .json. Files stay in your browser.',
+    );
+    expect(text()).toContain('t1 1.234.567 rows');
+    expect(text()).toContain('1.234.567 rows were left out: Line 4: Wrong');
+    expect(text()).toContain('and 1.234.564 more');
+    expect(text()).toContain('t5 1 row ');
+  });
+
+  it('has a label for every word but the errors of DuckDB', async () => {
+    const { fixture, root, text, button } = await show(
+      provideFileUploadLabels(POLISH),
+    );
+    fixture.componentRef.setInput('maxSize', 1);
+    await fixture.whenStable();
+    drop(root, new File(['x'], 'a.zip'), new File(['xx'], 'b.csv'));
+    await fixture.whenStable();
+    expect(text().replace(/×/g, '').replace(/\s+/g, ' ').trim()).toBe(
+      [
+        'Dodaj pliki Typy: .csv, .json',
+        't1 wiersze: 1,234,567 (1234567)',
+        'pominięte: 1,234,567 (1234567) linia 4 jeszcze 1,234,564 (1234564)',
+        't2 Błąd DuckDB says no',
+        't3 Czeka t4 Trwa t5 wiersze: 1 (1)',
+        'a.zip zły typ b.csv za duży',
+      ].join(' '),
+    );
+    expect(button('Usuń f1.csv')).not.toBeNull();
+
+    root.querySelector('[data-slot=dropzone]')?.dispatchEvent(
+      Object.assign(new Event('dragover', { cancelable: true }), {
+        dataTransfer: { types: ['Files'] },
+      }),
+    );
+    await fixture.whenStable();
+    expect(text()).toContain('Upuść');
+  });
+
+  it('follows the language of the app, and leaves what is missing English', async () => {
+    const { fixture, text } = await show(
+      provideFileUploadLabels(() =>
+        inject(Language).current() === 'pl' ? { add: 'Dodaj' } : {},
+      ),
+    );
+    expect(text()).toContain('Dodaj');
+    expect(text()).toContain('Waiting…');
+    TestBed.inject(Language).current.set('en');
+    await fixture.whenStable();
+    expect(text()).toContain('Add files');
+    expect(TestBed.inject(Language).seen).toEqual(['pl', 'en']);
+  });
+
+  it('keeps the place of the keyboard when a file goes off the list', async () => {
+    const { fixture, root, button } = await show();
+    const dismiss = async (name: string) => {
+      button(name).focus();
+      button(name).click();
+      await fixture.whenStable();
+    };
+    await dismiss('Dismiss f1.csv');
+    expect(document.activeElement).toBe(button('Dismiss f2.csv'));
+    await dismiss('Dismiss f5.csv');
+    expect(document.activeElement).toBe(button('Dismiss f2.csv'));
+    await dismiss('Dismiss f2.csv');
+    expect(document.activeElement).toBe(
+      root.querySelector('[data-slot=button]'),
+    );
+  });
+
+  it('has no accessibility problems axe can find', async () => {
+    const { fixture, root } = await show();
+    drop(root, new File(['x'], 'a.zip'));
+    await fixture.whenStable();
+    expect(root.textContent).toContain('a.zip');
+    const { violations } = await axe.run(root, NO_COLORS);
+    expect(violations.map(({ id }) => id)).toEqual([]);
+  });
+
+  it('takes classes for its parts, which win over its own', async () => {
+    const { fixture, root } = await show();
+    fixture.componentRef.setInput('classes', { item: 'px-8' });
+    await fixture.whenStable();
+    const item = root.querySelector('[data-slot=item]');
+    expect(item?.classList).toContain('px-8');
+    expect(item?.classList).not.toContain('px-2');
   });
 });

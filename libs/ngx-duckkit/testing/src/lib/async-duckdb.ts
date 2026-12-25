@@ -80,8 +80,12 @@ type Call = <T>(task: () => T | Promise<T>) => Promise<T>;
 export function asyncDuckDB(blocking: BlockingDuckDB): AsyncDuckDB {
   const connections = new Set<() => void>();
   let terminated = false;
+  /** Until the files given to `registerFileHandle()` are read. */
+  let reading: Promise<unknown> | undefined;
 
   const call: Call = async (task) => {
+    // A worker takes what it is sent in order, so what comes after a file finds it.
+    if (reading) await reading;
     if (terminated)
       throw new Error(
         '[ngx-duckkit] This test database was shut down, with its injector or by terminate().',
@@ -147,13 +151,20 @@ export function asyncDuckDB(blocking: BlockingDuckDB): AsyncDuckDB {
       call(() => blocking.registerFileText(name, text)),
     registerFileBuffer: (name: string, buffer: Uint8Array) =>
       call(() => blocking.registerFileBuffer(name, buffer)),
-    registerFileHandle: async (name: string, handle: unknown) => {
-      if (!(handle instanceof Blob))
-        throw new Error(
-          '[ngx-duckkit] In ngx-duckkit/testing, registerFileHandle() takes a File or a Blob.',
-        );
-      const bytes = await bytesOf(handle);
-      return call(() => blocking.registerFileBuffer(name, bytes));
+    registerFileHandle: (name: string, handle: unknown) => {
+      const registered = call(async () => {
+        if (!(handle instanceof Blob))
+          throw new Error(
+            '[ngx-duckkit] In ngx-duckkit/testing, registerFileHandle() takes a File or a Blob.',
+          );
+        blocking.registerFileBuffer(name, await bytesOf(handle));
+      });
+      const read = registered.catch(() => undefined);
+      reading = read;
+      void read.then(() => {
+        if (reading === read) reading = undefined;
+      });
+      return registered;
     },
     registerEmptyFileBuffer: (name: string) =>
       call(() => blocking.registerFileBuffer(name, new Uint8Array())),

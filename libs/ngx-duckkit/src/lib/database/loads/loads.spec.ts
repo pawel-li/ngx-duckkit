@@ -127,6 +127,7 @@ describe('tables that storage keeps', () => {
     };
 
     const first = visit(tables);
+    await first.rows();
     await first.duckdb.refresh('orders');
     first.close();
 
@@ -261,6 +262,7 @@ describe('tables that storage keeps', () => {
     };
     for (let i = 0; i < 2; i++) {
       const { duckdb, close } = visit(tables, { init });
+      await duckdb.database();
       await duckdb.refresh('orders');
       close();
     }

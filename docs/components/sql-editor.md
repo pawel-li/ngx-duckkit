@@ -35,12 +35,20 @@ It takes the editor's `run` event, and gives you a resource with the rows.
 | `limited()` | Whether there were more rows than the limit                             |
 | `cancel()`  | [Stops](#cancel) a query                                                |
 
-It has two options:
+It has three options:
 
 - `limit`: a function that gives the most rows to return, so `SELECT *` from a large table does not fill the memory. When the limit changes, the last query runs again, unless it writes.
+- `timeout`: how long a statement [may take](#timeout), in milliseconds.
 - `injector`: only when you call it outside a class field or a constructor.
 
 A text can have several statements. They run one after the other and stop at the first mistake. You get the rows of the last one.
+
+### Your app follows {#changes}
+
+Nobody knows which tables a text changes. So after one that writes, every resource that names a table with [`table()`](/guide/queries#table) runs again, and the [schema tree](/components/schema-tree) reads the tables again. With a [shared database](/guide/persistence#tabs), this happens in the other tabs too.
+
+- It happens once, at the end of the text. If a statement fails, DuckDB keeps what those before it did, so it happens then too.
+- A text that only reads changes nothing, and neither does a transaction that ends in `ROLLBACK`.
 
 ### Cancel {#cancel}
 
@@ -63,6 +71,14 @@ DuckDB works in steps of about 0.1 seconds and stops after one. A step takes lon
 :::
 
 A new `run()` also stops the one before it, when that one only reads.
+
+### A time limit {#timeout}
+
+With `sqlRunner({ timeout: 10_000 })`, a statement that takes longer than 10 seconds fails. `error()` says so, and `rows.error()` has the code [`query-timeout`](/guide/errors#other-errors).
+
+- Each statement has the whole time. After one that takes too long, those that follow do not run.
+- DuckDB stops, and undoes what that statement wrote. This works for statements that write too, unlike `cancel()`. What the statements before it did stays.
+- What [cannot be stopped](#cancel) goes on, and a write with `RETURNING` is then done all the same. Now and then, DuckDB also takes a `CREATE TABLE … AS` in one step, and runs it to its end. The error is there at once, but the next run waits until DuckDB is done. A transaction is rolled back then.
 
 ### Columns {#columns}
 
@@ -99,10 +115,18 @@ What people do in the editor does not change the queries of your app:
 | `running`              | Turns the button and the keys off                                                                                                        |
 | `[completion]`         | Names to suggest: `{ orders: ['id', 'amount'] }`, or [`schema.completion()`](/components/schema-tree#databaseschema) for all your tables |
 | `readOnly`             | Shows the text, but nobody can change it                                                                                                 |
-| `placeholder`, `label` | The text in an empty editor, and its name for screen readers                                                                             |
+| `placeholder`, `label` | The text in an empty editor, and its name for screen readers. They win over the [labels](#editor-labels)                                 |
 | `class`, `[classes]`   | Classes for the editor, and for its parts: `toolbar`, `run`, `editor` and `error`                                                        |
 
 What you put between the tags goes into the toolbar, before the Run button.
+
+### Labels {#editor-labels}
+
+`provideSqlEditorLabels()` puts the words of the editor in another language. This one can switch while it runs:
+
+<Example name="components/editor-labels" live />
+
+The message of an error comes from DuckDB, and [stays English](/components/#labels).
 
 ## Headless: dkEditor {#headless-dkeditor}
 
@@ -121,6 +145,8 @@ It has the inputs of `dk-sql-editor`, without `running` and `classes`. And it ha
 | `[extensions]` | More [CodeMirror extensions](https://codemirror.net/docs/extensions/). They win over the ones it has. Keep the list in a field, so it stays the same |
 
 The words of the SQL have classes for your colors: `tok-keyword`, `tok-string`, `tok-number`, `tok-typeName` and `tok-comment`.
+
+For the few words that CodeMirror says to screen readers, add [`EditorState.phrases`](https://codemirror.net/examples/translate/) to `extensions`.
 
 The Tab key leaves the editor, which people who only use a keyboard need. To indent with it, add `keymap.of([indentWithTab])` from CodeMirror to `extensions`.
 

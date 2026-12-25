@@ -32,6 +32,6 @@ import { SqlEditor } from 'ngx-duckkit-sql-editor/ui';
 export class Cancel {
   readonly runner = sqlRunner({ limit: () => 100 });
   readonly text = signal(`-- This would run for hours.
-SELECT sum(sqrt(a.i * b.i)) AS total
-FROM range(3000000) a(i), range(3000000) b(i)`);
+SELECT sum(sqrt(i)) AS total
+FROM range(9000000000000) r(i)`);
 }

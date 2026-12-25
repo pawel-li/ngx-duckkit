@@ -12,6 +12,7 @@ import { sql, toSqlQuery } from '../../core/sql/sql';
 import { SqlQueryError } from '../errors/errors';
 import { DuckDBTableFile } from '../files/types';
 import { incremental } from '../incremental/incremental';
+import { ASK_AFTER } from '../instantiate/constants';
 import { selfHostedBundles } from '../instantiate/instantiate';
 import { DatabaseTabs } from '../tabs/tabs';
 import { DuckDB, provideDuckDB } from './duckdb';
@@ -42,7 +43,7 @@ describe('DuckDB in several tabs', () => {
   let open: Set<EnvironmentInjector>;
   /** The workers that tabs have started, the last one at the end. */
   let workers: HeldWorker[];
-  /** Which queries the workers hold back, so that DuckDB never gets them. */
+  /** Which queries the workers hold back, so that DuckDB never gets them. Or which `.wasm` file. */
   let hold: RegExp | undefined;
   let visible: DocumentVisibilityState;
 
@@ -71,8 +72,9 @@ describe('DuckDB in several tabs', () => {
           request: { messageId: number; type: string; data: unknown },
           transfer: ArrayBuffer[],
         ): void {
-          const text = Array.isArray(request.data) ? request.data[1] : '';
-          if (hold?.test(String(text))) this.held.push(text);
+          const data = Array.isArray(request.data) ? request.data : [];
+          const text = data.find((it) => typeof it === 'string') ?? '';
+          if (hold?.test(text)) this.held.push(text);
           else super.postMessage(request, transfer);
         }
       },
@@ -84,6 +86,7 @@ describe('DuckDB in several tabs', () => {
 
   afterEach(() => {
     for (const page of open) page.destroy();
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
@@ -378,6 +381,36 @@ describe('DuckDB in several tabs', () => {
         await until(() => expect(tab.changes()).toBe(1));
     });
 
+    it('of which nobody knows the tables', async () => {
+      const [a, b] = await openTabs(2);
+      const schemas = () => [a, b].map((tab) => tab.duckdb.schemaVersion());
+      // Both know the table, as something has read its version.
+      expect([a.changes(), b.changes()]).toEqual([0, 0]);
+
+      a.duckdb.beginChange()(false);
+      a.duckdb.beginChange()(true);
+      await until(() => expect(b.changes()).toBe(1));
+      expect(a.changes()).toBe(1);
+      expect(schemas()).toEqual([1, 1]);
+
+      // One that names its tables changes what lists them too.
+      await b.query(`CREATE TABLE ponds (i INTEGER)`, 'ponds');
+      await until(() => expect(schemas()).toEqual([2, 2]));
+      expect([a.changes(), b.changes()]).toEqual([1, 1]);
+    });
+
+    it('of which nobody knows the tables, when the tab closes before it says how it went', async () => {
+      const [a, b] = await openTabs(2);
+      expect(a.changes()).toBe(0);
+      b.duckdb.beginChange();
+      // It has to hear of it first.
+      await b.query('SELECT 1', 'last');
+      await until(() => expect(a.duckdb.schemaVersion()).toBe(1));
+      b.close();
+      await until(() => expect(a.changes()).toBe(1));
+      expect(a.duckdb.schemaVersion()).toBe(2);
+    });
+
     it('after refresh(), which gets a file once', async () => {
       const files = [csv('id,item', '1,duck'), csv('id,item', '1,swan')];
       const source = vi.fn(async () => files.shift() ?? csv('id,item'));
@@ -497,10 +530,12 @@ describe('DuckDB in several tabs', () => {
       hold = /^(?:SELECT item|COPY)/;
       const reading = guest.items();
       const saving = guest.duckdb.toFile(sql`FROM orders`, 'orders.csv');
+      const arrow = guest.duckdb.queryArrow(sql`FROM orders`);
       await held();
       go(host);
       await expect(reading).resolves.toEqual(['duck']);
       await expect(textOf(await saving)).resolves.toBe('id,item\n1,duck\n');
+      expect(tableToRows(await arrow)).toEqual([{ id: 1, item: 'duck' }]);
     });
 
     it('reads only twice, as the query may be to blame', async () => {
@@ -629,6 +664,39 @@ describe('DuckDB in several tabs', () => {
       expect(duckdb.status()).toBe('ready');
     });
 
+    it('as the file of DuckDB does not reach it, the next one starts by itself', async () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+      vi.stubGlobal('fetch', async () => new Response(null, { status: 404 }));
+      const ended = vi.spyOn(kept.Worker.prototype, 'terminate');
+      hold = /\.wasm$/;
+      const host = openTab();
+      const starting = failure(host.duckdb.database());
+      await held();
+      const next = openTab();
+      const reading = next.items();
+      // It has said hello, and waits for the first one.
+      await until(() => expect(browser.locksOf(next.fake)).toHaveLength(1));
+      expect(workers).toHaveLength(1);
+
+      vi.advanceTimersByTime(ASK_AFTER * 1000);
+
+      await expect(starting).resolves.toMatchObject({
+        code: 'start-failed',
+        message: expect.stringMatching(
+          /DuckDB did not load from .*\.wasm: the server answered with status 404\.$/,
+        ),
+      });
+      expect(ended.mock.contexts).toEqual([workers[0]]);
+      await expect(reading).resolves.toEqual([]);
+      expect(workers).toHaveLength(2);
+
+      // The first one goes on as a guest.
+      expect(host.duckdb.status()).toBe('error');
+      await expect(host.items()).resolves.toEqual([]);
+      expect(host.duckdb.status()).toBe('ready');
+      expect(workers).toHaveLength(2);
+    });
+
     it('waits for a query to start it again in the background, and not in front', async () => {
       const [host, guest] = await openTabs(2);
       host.close();
@@ -666,6 +734,119 @@ describe('DuckDB in several tabs', () => {
       // The next query starts it again, for both.
       await expect(guest.items()).resolves.toEqual([]);
       await expect(host.items()).resolves.toEqual([]);
+      expect(workers).toHaveLength(2);
+    });
+  });
+
+  describe('restart()', () => {
+    it.each([
+      ['the one that runs it', 0],
+      ['another one', 1],
+    ])('ends DuckDB for all, when %s calls it', async (_, caller) => {
+      // Before the library takes it.
+      const ended = vi.spyOn(kept.Worker.prototype, 'terminate');
+      const tabs = await openTabs(3);
+      await tabs[2].query(`INSERT INTO orders VALUES (1, 'duck')`);
+      hold = /stuck/;
+      const stuck = failure(tabs[2].query(`SELECT 'stuck'`));
+      await held();
+
+      tabs[caller].duckdb.restart();
+      const restarted = {
+        code: 'worker-failed',
+        message: expect.stringContaining('DuckDB.restart() ended DuckDB'),
+      };
+      expect(await stuck).toMatchObject(restarted);
+      for (const { duckdb } of tabs) {
+        await until(() => expect(duckdb.status()).toBe('error'));
+        expect(duckdb.error()).toMatchObject(restarted);
+      }
+      expect(ended.mock.contexts).toContain(workers[0]);
+      // The database is a file here, so what was saved is there.
+      for (const tab of tabs)
+        await expect(tab.items()).resolves.toEqual(['duck']);
+      expect(workers).toHaveLength(2);
+    });
+  });
+
+  describe('a query on a connection of the app itself', () => {
+    it.each([
+      ['the tab that runs DuckDB', 0],
+      ['another tab', 1],
+    ])('fails in %s when the worker does, and later ones too', async (_, i) => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const tabs = await openTabs(2);
+      const connection = await (await tabs[i].duckdb.database()).connect();
+      hold = /stuck/;
+      const stuck = failure(connection.query(`SELECT 'stuck'`));
+      await held();
+      workers[0].dispatchEvent(
+        new ErrorEvent('error', { message: 'out of memory' }),
+      );
+      const message = '[ngx-duckkit] The DuckDB worker failed: out of memory';
+      expect(await stuck).toMatchObject({ message });
+      expect(await failure(connection.query('SELECT 1'))).toMatchObject({
+        message,
+      });
+      expect(await failure(connection.close())).toMatchObject({ message });
+    });
+  });
+
+  describe('when DuckDB is broken', () => {
+    /** Has the first worker run a DuckDB of its own, as a trap would break it for all tests. */
+    let own: KeptDuckDB;
+    beforeEach(() => {
+      own = keepDuckDB();
+      const Shared = Worker;
+      vi.stubGlobal('Worker', function (this: unknown, url: string) {
+        const worker =
+          workers.length > 0
+            ? new Shared(url)
+            : (new own.Worker(url) as unknown as HeldWorker);
+        if (workers.length === 0) workers.push(worker as HeldWorker);
+        return worker;
+      });
+    });
+    afterEach(() => own.end());
+
+    async function breakIt({ duckdb }: Tab) {
+      const connection = await duckdb.connection();
+      const statement = await connection.prepare('SELECT ?::VARCHAR');
+      await expect(statement.query('x'.repeat(2_000_000))).rejects.toThrow(
+        'memory access out of bounds',
+      );
+    }
+
+    it.each([
+      ['the one that runs it', 0],
+      ['another one', 1],
+    ])('is replaced when %s finds out', async (_, finder) => {
+      const ended = vi.spyOn(own.Worker.prototype, 'terminate');
+      const tabs = await openTabs(3);
+      await breakIt(tabs[1]);
+      const failed = {
+        code: 'worker-failed',
+        message:
+          '[ngx-duckkit] The DuckDB worker failed: memory access out of bounds',
+      };
+      await expect(failure(tabs[finder].items())).resolves.toMatchObject(
+        failed,
+      );
+      for (const { duckdb } of tabs) {
+        await until(() => expect(duckdb.status()).toBe('error'));
+        expect(duckdb.error()).toMatchObject(failed);
+      }
+      expect(ended.mock.contexts).toContain(workers[0]);
+      for (const tab of tabs) await expect(tab.items()).resolves.toEqual([]);
+      expect(workers).toHaveLength(2);
+    });
+
+    it('is replaced when a tab cannot even connect', async () => {
+      const [host] = await openTabs(1);
+      await breakIt(host);
+      const next = openTab();
+      await failure(next.items());
+      await expect(next.items()).resolves.toEqual([]);
       expect(workers).toHaveLength(2);
     });
   });

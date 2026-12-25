@@ -27,10 +27,10 @@ import {
       </ng-container>
     </dk-schema-tree>
 
-    @for (row of count.value(); track $index) {
+    @if (count.hasValue()) {
       <p>
         {{ table()?.path?.join('.') }} has
-        <b>{{ row.rows }}</b> rows
+        <b>{{ count.value() }}</b> rows
       </p>
     }
   `,
@@ -39,10 +39,10 @@ export class Tables {
   readonly schema = databaseSchema();
   readonly table = signal<SchemaNode | undefined>(undefined);
 
-  readonly count = sqlResource<{ rows: number }>(({ sql }) => {
+  readonly count = sqlResource.scalar<number>(({ sql }) => {
     const node = this.table();
     if (!node) return undefined;
     const name = sqlIdentifier(...node.path);
-    return sql`SELECT count(*) AS rows FROM ${name}`;
+    return sql`SELECT count(*) FROM ${name}`;
   });
 }

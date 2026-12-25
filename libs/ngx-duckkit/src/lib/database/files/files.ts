@@ -1,6 +1,6 @@
 import type { AsyncDuckDB } from '@duckdb/duckdb-wasm';
 import { sqlString } from '../../core/sql/sql';
-import { TABLE_READERS } from './constants';
+import { PAGE, PAGE_START, TABLE_READERS } from './constants';
 import { DuckDBTableFile, DuckDBTableFormat } from './types';
 
 /**
@@ -33,8 +33,7 @@ export function tableReader(
 
 /** The format that the extension of a URL's path gives. Throws when it gives none. */
 export function formatOf(url: string): DuckDBTableFormat {
-  // The query string stays out of the message too, as it may hold a key.
-  const path = url.replace(/[?#].*$/s, '');
+  const path = pathOf(url);
   const format = formatIn(path);
   if (format) return format;
   throw new Error(
@@ -42,12 +41,44 @@ export function formatOf(url: string): DuckDBTableFormat {
   );
 }
 
+/** A URL without its query string, which stays out of messages too, as it may hold a key. */
+export function pathOf(url: string): string {
+  return url.replace(/[?#].*$/s, '');
+}
+
 /** The format that the extension of a file name gives, if it gives one. */
 export function formatIn(name: string): DuckDBTableFormat | undefined {
-  const extension = /\.([^./]+)$/.exec(name)?.[1].toLowerCase() ?? '';
+  const extension = /\.([^./]+)$/.exec(name)?.[1]?.toLowerCase() ?? '';
   return Object.hasOwn(TABLE_READERS, extension)
     ? (extension as DuckDBTableFormat)
     : undefined;
+}
+
+/**
+ * Throws when a web page came in place of the file for a table, as servers of single-page apps send
+ * one for any URL that they do not know. Its type alone does not show it: PHP says `text/html` of
+ * all that it sends unless told otherwise, also of a CSV file.
+ */
+export function refusePage(
+  url: string,
+  type: string | null | undefined,
+  data: Uint8Array | undefined,
+): void {
+  // A decoder leaves out the byte order mark.
+  const start = new TextDecoder().decode(data?.subarray(0, 1000));
+  if (PAGE_START.test(start) || (isHtml(type) && /^\s*</.test(start)))
+    throw new Error(`for "${pathOf(url)}", ${PAGE}`);
+}
+
+/** Throws when a server answered with an error, or with a web page in place of DuckDB's own file. */
+export function checkAnswer(response: Response): void {
+  if (!response.ok)
+    throw new Error(`the server answered with status ${response.status}.`);
+  if (isHtml(response.headers.get('content-type'))) throw new Error(PAGE);
+}
+
+function isHtml(type: string | null | undefined): boolean {
+  return /^\s*text\/html\b/i.test(type ?? '');
 }
 
 /** Whether a file is JSON without a single row, which does not say what the columns are. */
