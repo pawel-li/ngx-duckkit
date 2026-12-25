@@ -62,3 +62,5 @@ What an app may notice, beyond the commit subjects:
 - **#8** With `provideDuckDBStub()`, `databaseSchema()` asks again after each answered write with `changes`, so a test has one more query to answer.
 - **#18** Numbers in the components follow Angular's `LOCALE_ID`, which is `en-US` by default, and no longer the browser. The Run button has `aria-disabled` in place of `disabled`: rename your own `disabled:` classes for it. `label` of the tree and the editor, and `placeholder` of the editor, can be `undefined` in code that reads them.
 - **#14** After the worker failed, a query on a connection from `DuckDB.database()` rejects. Before, it never ended.
+- **After the audit** `refresh()` as the first call of all loads its table once, past the browser's cache. Before, it loaded it twice. A loader gets `refresh: true` in that start.
+- **After the audit** Without a `limit`, the SQL editor also shows a join with two columns of the same name, as `id` and `id_1`. A text that starts with a byte order mark keeps it.
