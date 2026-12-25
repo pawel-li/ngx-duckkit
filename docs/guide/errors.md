@@ -54,12 +54,13 @@ If the message speaks of a **web page**, the URL is often wrong. Many servers se
 
 ## SqlResultError
 
-DuckDB ran the query, but its result cannot become rows. `columns` names the columns. [What to do](/guide/results#values-that-do-not-fit) depends on the type.
+DuckDB ran the query, but its result cannot be used. `columns` names the columns. For `unsupported-type`, [what to do](/guide/results#values-that-do-not-fit) depends on the type.
 
-| `code`              | Why                                         |
-| ------------------- | ------------------------------------------- |
-| `duplicate-columns` | Two columns have the same name              |
-| `unsupported-type`  | A value that JavaScript cannot hold or read |
+| `code`              | Why                                                                                  |
+| ------------------- | ------------------------------------------------------------------------------------ |
+| `duplicate-columns` | Two columns have the same name                                                       |
+| `unsupported-type`  | A value that JavaScript cannot hold or read                                          |
+| `too-many-columns`  | [`sqlResource.scalar()`](/guide/queries#one-row) got a row with more than one column |
 
 ## SqlRowValidationError
 

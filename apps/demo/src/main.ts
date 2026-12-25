@@ -57,6 +57,7 @@ const EXAMPLES: Record<string, () => Promise<object>> = {
   'guide/load-tables': () => import('./app/guide/load-tables'),
   'guide/newer-data': () => import('./app/guide/newer-data'),
   'guide/ngrx-store': () => import('./app/guide/ngrx-store'),
+  'guide/one-row': () => import('./app/guide/one-row'),
   'guide/optional-filters': () => import('./app/guide/optional-filters'),
   'guide/parse-function': () => import('./app/guide/parse-function'),
   'guide/picked-date': () => import('./app/guide/picked-date'),

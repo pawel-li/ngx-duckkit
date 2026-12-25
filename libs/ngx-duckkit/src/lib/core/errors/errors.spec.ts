@@ -26,6 +26,7 @@ describe('DUCKKIT_ERROR_CODE', () => {
       | 'query-failed'
       | 'duplicate-columns'
       | 'unsupported-type'
+      | 'too-many-columns'
       | 'row-invalid'
       | 'no-provider'
       | 'destroyed'

@@ -26,7 +26,7 @@ interface Order {
     <p>
       The resource is <b>{{ order.status() }}</b>
     </p>
-    @for (order of order.value(); track order.id) {
+    @if (order.value(); as order) {
       <p>{{ order.product }}, {{ order.amount | currency }}</p>
     }
   `,
@@ -35,7 +35,7 @@ export class WaitForValue {
   // #region docs
   readonly id = signal<number | null>(null);
 
-  readonly order = sqlResource<Order>(({ sql }) => {
+  readonly order = sqlResource.first<Order>(({ sql }) => {
     const id = this.id();
     return id === null
       ? undefined

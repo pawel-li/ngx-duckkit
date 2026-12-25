@@ -77,7 +77,8 @@ export function keepPreviousResource<T, R>(
       const loading =
         status === 'loading' || (status === 'reloading' && inner.error());
       if (loading && kept?.idles === request().idles) {
-        return kept.value ?? inner.value();
+        // `null` is a value too: the NULL of sqlResource.scalar().
+        return kept.value === undefined ? inner.value() : kept.value;
       }
       return inner.value();
     },

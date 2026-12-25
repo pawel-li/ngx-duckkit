@@ -10,6 +10,7 @@ description: Filter, sort and write with SQL that follows your signals.
 
 You get Angular's own `ResourceRef`, with the members that you know from `httpResource()`: `value()`, `status()`, `error()`, `isLoading()`, `hasValue()`, `reload()`, `set()` and `destroy()`.
 
+- The type in `sqlResource<Order>()` is that of one row, and `value()` is a list of them. For a single row or a count, see [One row, or one value](#one-row).
 - Call it in a field of your class, in a constructor, or anywhere with an `injector` option.
 - It runs only when the SQL or one of its values is different from last time.
 - When a newer query starts, the result of the older one is thrown away.
@@ -99,6 +100,21 @@ While a new query runs, `value()` goes back to `defaultValue`, so a list is empt
 - Rows that you put in with `set()` or `update()` count too.
 
 :::
+
+## One row, or one value {#one-row}
+
+`sqlResource.first()` gives you the first row in place of a list. `sqlResource.scalar()` gives you a single value, such as a count:
+
+<Example name="guide/one-row" />
+
+They take the same options as `sqlResource()`, and follow signals and tables in the same way.
+
+- **The type** in `first<Order>()` is that of the row, and in `scalar<number>()` that of the value.
+- **When there is no row**, `value()` is `defaultValue`, or `undefined` if you leave it out.
+- **A `NULL` stays `null`**, also with a `defaultValue`. `sum()` and `max()` give one when they find no rows. Write `scalar<number | null>()`, or `coalesce(sum(amount), 0)` in the SQL.
+- **Write `LIMIT 1`** when the query can give more rows. ngx-duckkit does not change your SQL, so DuckDB still runs all of it and sends every row.
+- `first()` also takes a [schema](/guide/validation) as the second argument. It checks only the first row.
+- `scalar()` needs a query with one column. A row with more is a [`SqlResultError`](/guide/errors#sqlresulterror).
 
 ## Waiting for a value
 

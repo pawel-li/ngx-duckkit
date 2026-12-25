@@ -25,7 +25,7 @@ interface Loaded {
   template: `
     <div>
       <button type="button" (click)="refresh()">Load again</button>
-      @for (info of loaded.value(); track $index) {
+      @if (loaded.value(); as info) {
         <p>
           {{ info.orders }} orders, read at
           <b>{{ info.read_at | date: 'mediumTime' }}</b>
@@ -38,11 +38,11 @@ export class NewerData {
   // #region docs
   readonly #duckdb = inject(DuckDB);
 
-  readonly loaded = sqlResource<Loaded>(
+  readonly loaded = sqlResource.first<Loaded>(
     ({ sql, table }) => sql`
       SELECT count(*) AS orders, now() AS read_at
       FROM ${table('orders')}`,
-    // Shows the old rows until the new ones are here.
+    // Shows the old row until the new one is here.
     { keepPrevious: true },
   );
 

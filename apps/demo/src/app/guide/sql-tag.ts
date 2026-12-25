@@ -22,7 +22,7 @@ import { sql, sqlResource } from 'ngx-duckkit';
         <code>{{ query().params | json }}</code>
       </dd>
       <dt>orders found</dt>
-      <dd>{{ found.value()?.[0]?.orders }}</dd>
+      <dd>{{ found.value() }}</dd>
     </dl>
   `,
 })
@@ -32,14 +32,13 @@ export class SqlTagExample {
 
   readonly query = computed(
     () => sql`
-      SELECT count(*) AS orders
+      SELECT count(*)
       FROM orders
       WHERE region = ${this.region()}`,
   );
 
-  readonly found = sqlResource<{ orders: number }>(
-    () => this.query(),
-    { keepPrevious: true },
-  );
+  readonly found = sqlResource.scalar<number>(() => this.query(), {
+    keepPrevious: true,
+  });
   // #endregion docs
 }

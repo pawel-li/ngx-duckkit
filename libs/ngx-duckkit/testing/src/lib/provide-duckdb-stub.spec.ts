@@ -152,6 +152,30 @@ describe('provideDuckDBStub() with a component', () => {
     expect(text()).toBe('13');
   });
 
+  it('answers sqlResource.first() and sqlResource.scalar() with rows', async () => {
+    const { stub } = setup();
+    const [order, none, count, wide] = TestBed.runInInjectionContext(() => [
+      sqlResource.first<Order>(sql`SELECT * FROM orders LIMIT 1`),
+      sqlResource.first<Order>(sql`SELECT * FROM old_orders LIMIT 1`, {
+        defaultValue: apac[0],
+      }),
+      sqlResource.scalar<number>(sql`SELECT count(*) AS n FROM orders`),
+      sqlResource.scalar<number>(sql`SELECT id, region FROM orders`),
+    ]);
+    TestBed.tick();
+    stub.expectOne('* FROM orders').flush(emea);
+    stub.expectOne('old_orders').flush([]);
+    stub.expectOne('count(*)').flush([{ n: 2 }]);
+    stub.expectOne('SELECT id, region').flush(emea);
+    await TestBed.inject(ApplicationRef).whenStable();
+
+    expect(order.value()).toEqual(emea[0]);
+    expect(none.value()).toEqual(apac[0]);
+    expect(count.value()).toBe(2);
+    expect(wide.error()).toMatchObject({ code: 'too-many-columns' });
+    stub.verify();
+  });
+
   it('cancels a query when a newer one replaces it', async () => {
     const { stub, fixture, component, text } = createOrders();
     const first = stub.expectOne('orders');

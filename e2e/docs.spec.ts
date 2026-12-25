@@ -201,6 +201,15 @@ const CHECKS: Record<string, (live: Locator) => Promise<void>> = {
     await changes(live.getByRole('list').last(), () => choose(live, 'APAC'));
     await expect(items(live)).toHaveCount(12);
   },
+  'guide/one-row': async (live) => {
+    await expect(live.getByText(/[\d,]+ orders/)).not.toHaveText('0 orders');
+    await expect(
+      live.getByText(/The largest: \w+ \w+, \$[\d.]+/),
+    ).toBeVisible();
+    await choose(live, 'Mars');
+    await expect(live.getByText('0 orders', { exact: true })).toBeVisible();
+    await expect(live.getByText('The largest')).toBeHidden();
+  },
   'guide/wait-for-value': async (live) => {
     await expect(live.getByText('The resource is idle')).toBeVisible();
     await live.getByRole('spinbutton').fill('42');

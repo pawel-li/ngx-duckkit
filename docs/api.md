@@ -11,7 +11,7 @@ sqlResource<Row>(query, options?)
 sqlResource(query, schema, options?)
 ```
 
-A resource with the rows of a query. See [Writing queries](/guide/queries).
+A resource with the rows of a query. `Row` is the type of one row, and `value()` is a `Row[]`. See [Writing queries](/guide/queries).
 
 - **`query`** is a function that returns SQL. It runs again when a signal in it changes. It gets `sql`, the [tag](/guide/queries#the-sql-tag), `table()`, which [follows a table](/guide/queries#table), and `chain()`, which [waits for another resource](/guide/queries#using-the-result-of-another-resource). Return `undefined` or `null` to run nothing. SQL that never changes needs no function: ``sqlResource(sql`FROM orders`)``.
 - **`schema`** checks the rows and gives them their type. It is a schema from Zod or a similar library, an object with `parse(row)`, or a function. See [Validating rows](/guide/validation).
@@ -24,6 +24,22 @@ A resource with the rows of a query. See [Writing queries](/guide/queries).
 | `injector`, `debugName` | The same as for Angular's `resource()`                                                                                                    |
 
 A plain string does not compile, because someone may have put values into it. For a text that you trust as a whole, use [`toSqlQuery()`](#sql).
+
+### sqlResource.first() and sqlResource.scalar() {#one-row}
+
+```ts
+sqlResource.first<Row>(query, options?)
+sqlResource.first(query, schema, options?)
+sqlResource.scalar<Value>(query, options?)
+```
+
+The same for one row, and for the only column of one row. See [One row, or one value](/guide/queries#one-row).
+
+- **`value()`** is a `Row` or a `Value`, and not a list. A `NULL` stays `null`.
+- **`defaultValue`** is one row or value too. You also get it when the query gives no row.
+- **`equal`** compares two rows or values.
+
+The other options are those of `sqlResource()`.
 
 ## tableResource() {#table-resource}
 
@@ -174,7 +190,7 @@ What `expectOne()` and `match()` give has these:
 
 | For             | Types                                                                                                                                                                                                             |
 | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sqlResource()` | `SqlResourceQuery`, `SqlResourceContext`, `SqlResourceOptions`                                                                                                                                                    |
+| `sqlResource()` | `SqlResourceQuery`, `SqlResourceContext`, `SqlResourceOptions`, `SqlResourceValueOptions`, `SqlResourceFn`                                                                                                        |
 | Table resources | `TableResourceSource`, `TableResourceData`, `TableResourceOptions`, `TableResourceRef`                                                                                                                            |
 | SQL             | `SqlTag`, `SqlQuery`, `SqlQueryInit`, `SqlInput`, `SqlParam`, `SqlValue`                                                                                                                                          |
 | Rows            | `SqlRow`, `SqlColumn`, `SqlColumnType`, `BigIntMode`, `ArrowTable`                                                                                                                                                |

@@ -105,4 +105,5 @@ export interface ArrowTable {
 /** The codes of a `SqlResultError`. */
 export type SqlResultErrorCode =
   | typeof DUCKKIT_ERROR_CODE.DUPLICATE_COLUMNS
+  | typeof DUCKKIT_ERROR_CODE.TOO_MANY_COLUMNS
   | typeof DUCKKIT_ERROR_CODE.UNSUPPORTED_TYPE;

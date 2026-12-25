@@ -23,7 +23,7 @@ interface Revenue {
     </label>
 
     <p>
-      <b>{{ total.value()[0]?.orders | number }}</b> orders match
+      <b>{{ total.value() | number }}</b> orders match
     </p>
     <ul>
       @for (row of revenue.value(); track row.region) {
@@ -51,11 +51,11 @@ export class RevenueByRegion {
     { defaultValue: [], keepPrevious: true },
   );
 
-  readonly total = sqlResource<{ orders: number }>(
+  readonly total = sqlResource.scalar<number>(
     ({ sql }) => sql`
-      SELECT count(*) AS orders
+      SELECT count(*)
       FROM orders ${this.#where(sql)}`,
-    { defaultValue: [], keepPrevious: true },
+    { defaultValue: 0, keepPrevious: true },
   );
   // #endregion docs
 }

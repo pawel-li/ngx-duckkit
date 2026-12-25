@@ -4,8 +4,10 @@
 export { sqlResource } from './lib/resource/sql-resource/sql-resource';
 export type {
   SqlResourceContext,
+  SqlResourceFn,
   SqlResourceOptions,
   SqlResourceQuery,
+  SqlResourceValueOptions,
 } from './lib/resource/sql-resource/types';
 export { tableResource } from './lib/resource/table-resource/table-resource';
 export type {

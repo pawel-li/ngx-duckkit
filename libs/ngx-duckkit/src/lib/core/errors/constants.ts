@@ -35,6 +35,8 @@ export const DUCKKIT_ERROR_CODE = {
   DUPLICATE_COLUMNS: 'duplicate-columns',
   /** `SqlResultError`: a column holds values that cannot be read exactly, such as `INTERVAL`. */
   UNSUPPORTED_TYPE: 'unsupported-type',
+  /** `SqlResultError`: `sqlResource.scalar()` got a row with more than one column. */
+  TOO_MANY_COLUMNS: 'too-many-columns',
   /** `SqlRowValidationError`: a row does not match the schema. */
   ROW_INVALID: 'row-invalid',
   /** `DuckkitError`: `DuckDB` was injected where no `provideDuckDB()` is in scope. */
