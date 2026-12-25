@@ -138,6 +138,25 @@ describe('SchemaTree', () => {
     expect(names()).toEqual(['memory']);
   });
 
+  it('opens to the left, and closes to the right, in text from right to left', async () => {
+    const style = document.createElement('style');
+    // jsdom does not know that `dir` sets it.
+    style.textContent = '* { direction: rtl }';
+    document.head.append(style);
+    try {
+      items()[0].focus();
+      await press('ArrowDown');
+      expect(await press('ArrowDown')).toBe('orders');
+      expect(await press('ArrowLeft')).toBe('orders'); // opens
+      expect(await press('ArrowLeft')).toBe('id'); // enters
+      expect(await press('ArrowRight')).toBe('orders'); // back to the parent
+      expect(await press('ArrowRight')).toBe('orders'); // closes
+      expect(names()).not.toContain('id');
+    } finally {
+      style.remove();
+    }
+  });
+
   it('follows keys that come faster than the page renders', async () => {
     item('orders').focus();
     const key = () =>

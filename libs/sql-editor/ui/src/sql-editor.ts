@@ -82,11 +82,12 @@ export function provideSqlEditorLabels(
       <div class="flex min-w-0 flex-1 items-center gap-1">
         <ng-content />
       </div>
+      <!-- Not 'disabled', which would take the focus from it while a query runs. -->
       <button
         type="button"
         data-slot="run"
         [class]="part('run')"
-        [disabled]="running()"
+        [attr.aria-disabled]="running() || null"
         (click)="editor.submit()"
       >
         <svg
@@ -97,7 +98,9 @@ export function provideSqlEditorLabels(
         >
           <path d="M2 1.5v9L10.5 6z" />
         </svg>
-        {{ running() ? labels().running : labels().run }}
+        <span aria-live="polite">{{
+          running() ? labels().running : labels().run
+        }}</span>
       </button>
     </div>
     <div
@@ -172,7 +175,7 @@ export class SqlEditor {
 const STYLES: Record<SqlEditorPart, string> = {
   toolbar:
     'flex items-center gap-2 border-b border-border bg-muted/50 px-2 py-1.5',
-  run: 'inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-default disabled:opacity-50',
+  run: 'inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring aria-disabled:cursor-default aria-disabled:opacity-50',
   editor: [
     'min-h-0 flex-1 overflow-auto font-mono text-sm leading-6',
     // The editor fills the space, so a click anywhere in it puts the cursor there.

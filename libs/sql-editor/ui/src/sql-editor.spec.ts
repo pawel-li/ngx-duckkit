@@ -134,11 +134,15 @@ describe('SqlEditor with sqlRunner()', () => {
   });
 
   it('cannot run twice at once', async () => {
-    find('[data-slot=run]').click();
+    const button = find('[data-slot=run]');
+    button.focus();
+    button.click();
     fixture.detectChanges();
-    expect(find<HTMLButtonElement>('[data-slot=run]').disabled).toBe(true);
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    // A disabled button would lose it, and the keyboard its place.
+    expect(document.activeElement).toBe(button);
     await fixture.whenStable();
-    expect(find<HTMLButtonElement>('[data-slot=run]').disabled).toBe(false);
+    expect(button.getAttribute('aria-disabled')).toBeNull();
   });
 
   it('ignores the key while a query runs, as when it is held down', async () => {

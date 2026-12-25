@@ -136,7 +136,7 @@
       @if (result(); as result) {
         <span role="status">
           {{ runner.limited() ? 'First ' : ''
-          }}{{ result.rows.length.toLocaleString() }}
+          }}{{ result.rows.length | number }}
           {{ result.rows.length === 1 ? 'row' : 'rows' }}
         </span>
       }
@@ -148,7 +148,7 @@
           (change)="limit.set(+max.value)"
         >
           @for (option of LIMITS; track option) {
-            <option [value]="option">{{ option.toLocaleString() }} rows</option>
+            <option [value]="option">{{ option | number }} rows</option>
           }
         </select>
       </label>

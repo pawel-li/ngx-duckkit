@@ -1,3 +1,4 @@
+import { DecimalPipe } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -27,6 +28,7 @@ interface Result {
 @Component({
   selector: 'app-root',
   imports: [
+    DecimalPipe,
     DkSchemaTreeActions,
     FileUpload,
     ResultsTable,

@@ -109,7 +109,7 @@ export class DkTree {
     if (index < 0) return;
     const item = items[index];
 
-    switch (event.key) {
+    switch (keyFor(event)) {
       case 'ArrowDown':
         this.#focus(items[index + 1]);
         break;
@@ -183,4 +183,11 @@ export class DkTreeItem {
     // The second click of a double click would undo the first.
     if (event.detail < 2) this.tree.toggle(this.item());
   }
+}
+
+/** The key, with the arrows for in and out swapped in text that goes from right to left. */
+function keyFor({ key, target }: KeyboardEvent): string {
+  if (key !== 'ArrowLeft' && key !== 'ArrowRight') return key;
+  if (getComputedStyle(target as Element).direction !== 'rtl') return key;
+  return key === 'ArrowLeft' ? 'ArrowRight' : 'ArrowLeft';
 }
