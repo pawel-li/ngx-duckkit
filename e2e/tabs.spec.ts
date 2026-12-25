@@ -40,6 +40,14 @@ async function openTabs(
   return pages;
 }
 
+/** Closes the tab that runs DuckDB, and waits until one of the `others` does. */
+async function close(host: Page, others: readonly Page[]) {
+  await host.close();
+  // WebKit says that a page is closed while it still ends. What another tab writes until it knows
+  // fails with `tab-closed`: there are tests for that below.
+  await expect.poll(() => workers(others)).toBe(1);
+}
+
 const refresh = (page: Page) =>
   page.getByRole('button', { name: 'Refresh' }).click();
 
@@ -94,12 +102,12 @@ test('goes on in the next tab when the one that runs DuckDB closes', async ({
 }) => {
   const [a, b, c] = await openTabs(browserOnDisk, url, 3);
   await add(a, 'Teal', 7.25);
-  await a.close();
+  await close(a, [b, c]);
   await add(b, 'Smew', 30);
   await expect(store(c)).toHaveText(['Teal 7.25', 'Smew 30']);
   expect(workers([b, c])).toBe(1);
 
-  await b.close();
+  await close(b, [c]);
   await add(c, 'Eider', 11);
   await ready(c);
   // It is all in the file, also what a tab wrote that did not have it open.

@@ -26,13 +26,19 @@ export const test = base.extend<{ browserOnDisk: Browser; url: string }>({
       `/?persistent&file=${browserName}-${testId}-${retry}-${Date.now()}.db`,
     );
   },
-  browserOnDisk: async ({ playwright, browserName, baseURL }, use) => {
+  browserOnDisk: async (
+    { playwright, browserName, baseURL },
+    use,
+    testInfo,
+  ) => {
     const profile = mkdtempSync(join(tmpdir(), 'ngx-duckkit-opfs-'));
+    const errors: string[] = [];
     const launch = async () => {
       const context = await playwright[browserName].launchPersistentContext(
         profile,
         { baseURL },
       );
+      context.on('weberror', (it) => errors.push(String(it.error())));
       return { context, page: context.pages()[0] ?? (await context.newPage()) };
     };
     const browser: Browser = {
@@ -45,6 +51,12 @@ export const test = base.extend<{ browserOnDisk: Browser; url: string }>({
       },
     };
     await use(browser);
+    // Such as that of a write, which the page does not show.
+    if (testInfo.status !== testInfo.expectedStatus && errors.length > 0)
+      await testInfo.attach('errors on the pages', {
+        body: errors.join('\n'),
+        contentType: 'text/plain',
+      });
     await browser.context.close();
     rmSync(profile, { recursive: true, force: true });
   },
