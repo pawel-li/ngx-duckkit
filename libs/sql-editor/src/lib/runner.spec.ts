@@ -423,10 +423,34 @@ describe('sqlRunner', () => {
     expect(runner.error()?.message).toContain('near ")"');
   });
 
-  it.each(["SELECT 'abc", 'SELECT "abc', 'SELECT $$abc'])(
-    'does not quote a limit that is not in the text: %s',
-    async (text) => {
-      const runner = create(() => 10);
+  it.each([undefined, 10])(
+    'shows two columns with the same name, as of a join, with the limit %s',
+    async (limit) => {
+      const runner = create(() => limit);
+      runner.run(
+        'SELECT * FROM (VALUES (2, 7), (1, 8)) a(id, b) JOIN (VALUES (7), (8)) b(id) ON a.b = b.id ORDER BY a.id DESC',
+      );
+      await settled();
+      expect(runner.error()).toBeUndefined();
+      expect(runner.rows.value()).toEqual([
+        { id: 2, b: 7, id_1: 7 },
+        { id: 1, b: 8, id_1: 8 },
+      ]);
+      expect(runner.limited()).toBe(false);
+    },
+  );
+
+  it.each(
+    ["SELECT 'abc", 'SELECT "abc', 'SELECT $$abc', 'SELECT 1 +'].flatMap(
+      (text) => [
+        [text, 10],
+        [text, undefined],
+      ],
+    ) as [string, number | undefined][],
+  )(
+    'does not quote a limit that is not in the text: %s, with the limit %s',
+    async (text, limit) => {
+      const runner = create(() => limit);
       runner.run(text);
       await settled();
       expect(runner.error()?.message).toContain('Parser Error');

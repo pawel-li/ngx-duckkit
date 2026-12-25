@@ -15,7 +15,7 @@ const ROLLS_BACK = /^(rollback|abort)\b/i;
 const OPAQUE =
   /--[^\n]*|\/\*|\be'(?:[^'\\]|''|\\[\s\S])*(?:'|$)|'(?:[^']|'')*(?:'|$)|"(?:[^"]|"")*(?:"|$)|\$(\w*)\$[\s\S]*?(?:\$\1\$|$)/gi;
 
-/** What goes before a statement to limit its rows; `) LIMIT n` goes after it. */
+/** What goes before a statement to limit its rows; `) LIMIT n` or `) LIMIT ALL` goes after it. */
 const LIMIT_PREFIX = 'FROM (';
 
 /** One statement of an SQL text, without its semicolon. */
@@ -85,8 +85,12 @@ export function splitStatements(text: string): SqlStatement[] {
 /**
  * The statement with at most this many rows, so that `SELECT * FROM` a huge table does not fill
  * the browser's memory. DuckDB keeps the order of the statement inside.
+ *
+ * Without a limit it has all rows. DuckDB then still gives a second column with the same name one
+ * of its own, as in a join of two tables with an `id`.
  */
-export function limitRows(statement: SqlStatement, limit: number): string {
+export function limitRows(statement: SqlStatement, limit?: number): string {
+  if (limit === undefined) return `${LIMIT_PREFIX}${statement.text}) LIMIT ALL`;
   if (!Number.isInteger(limit) || limit < 0) {
     throw new RangeError(
       `[ngx-duckkit-sql-editor] The limit must be a whole number from 0, not ${limit}.`,
@@ -117,7 +121,7 @@ export function withoutLimitText(
   message: string,
   position: number,
 ): string {
-  const own = message.replace(/\) LIMIT \d+"$/, '"');
+  const own = message.replace(/\) LIMIT (?:\d+|ALL)"$/, '"');
   const count = (bracket: string) => statement.code.split(bracket).length;
   return position < statement.text.length || count(')') > count('(')
     ? own

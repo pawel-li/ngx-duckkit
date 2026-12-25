@@ -76,7 +76,8 @@ export interface SqlRunner {
 interface Step {
   readonly statement: SqlStatement;
   readonly query: SqlQuery;
-  readonly limited: boolean;
+  /** Whether it went through `limitRows()`, with or without a limit. */
+  readonly wrapped: boolean;
 }
 
 /** What belongs to the rows of a result. */
@@ -146,12 +147,12 @@ export function sqlRunner(options: SqlRunnerOptions = {}): SqlRunner {
       reads,
       limit: max,
       steps: statements.map((statement, i) => {
-        const limited = i === last && statement.reads && max !== undefined;
-        const text = limited
+        const wrapped = i === last && statement.reads;
+        const text = wrapped
           ? // One more, to know whether there are more.
-            limitRows(statement, max + 1)
+            limitRows(statement, max === undefined ? max : max + 1)
           : statement.text;
-        return { statement, limited, query: toSqlQuery(text) };
+        return { statement, wrapped, query: toSqlQuery(text) };
       }),
     };
   });
@@ -183,7 +184,7 @@ export function sqlRunner(options: SqlRunnerOptions = {}): SqlRunner {
         onTimeout,
       });
       const limited =
-        !!steps.at(-1)?.limited && max !== undefined && all.length > max;
+        !!steps.at(-1)?.wrapped && max !== undefined && all.length > max;
       const rows = limited ? all.slice(0, max) : all;
       details.set(rows, { columns, limited });
       return rows;
@@ -226,12 +227,12 @@ export function sqlRunner(options: SqlRunnerOptions = {}): SqlRunner {
     const current = plan();
     const step = current?.steps.find(({ query }) => query === thrown.query);
     if (!current || !step) return { message };
-    const { statement, limited } = step;
-    const position = limited
+    const { statement, wrapped } = step;
+    const position = wrapped
       ? withoutLimit(statement, thrown.position)
       : thrown.position;
     return {
-      message: limited
+      message: wrapped
         ? withoutLimitText(statement, message, position)
         : message,
       position: current.from + statement.from + position,
