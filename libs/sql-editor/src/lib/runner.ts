@@ -21,6 +21,7 @@ import {
 import { SeparateConnection, StatementResult } from './connection';
 import {
   SqlStatement,
+  assertLimit,
   limitRows,
   splitStatements,
   withoutLimit,
@@ -136,6 +137,7 @@ export function sqlRunner(options: SqlRunnerOptions = {}): SqlRunner {
       limit: max,
       steps: statements.map((statement, i) => {
         const limited = i === last && statement.reads && max !== undefined;
+        if (limited) assertLimit(max);
         const text = limited
           ? // One more, to know whether there are more.
             limitRows(statement, max + 1)
