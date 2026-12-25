@@ -123,7 +123,7 @@ export function sameQuery(a: SqlQuery, b: SqlQuery): boolean {
         Object.is(value, other) ||
         (value instanceof Date &&
           other instanceof Date &&
-          value.getTime() === other.getTime())
+          Object.is(value.getTime(), other.getTime()))
       );
     })
   );

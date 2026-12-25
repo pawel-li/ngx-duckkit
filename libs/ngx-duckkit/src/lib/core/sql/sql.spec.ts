@@ -143,6 +143,12 @@ describe('sameQuery', () => {
     expect(sameQuery(sql`SELECT ${[1, 2]}`, sql`SELECT ${[1]}, ${2}`)).toBe(
       false,
     );
+    expect(
+      sameQuery(sql`SELECT ${new Date(NaN)}`, sql`SELECT ${new Date(NaN)}`),
+    ).toBe(true);
+    expect(sameQuery(sql`SELECT ${new Date(NaN)}`, sql`SELECT ${at(5)}`)).toBe(
+      false,
+    );
   });
 });
 
