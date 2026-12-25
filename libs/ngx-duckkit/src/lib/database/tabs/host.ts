@@ -1,3 +1,4 @@
+import { untilAborted } from '../../core/tasks/tasks';
 import {
   Guest,
   HostMessage,
@@ -12,6 +13,10 @@ export class TabHost {
   readonly #guests = new Map<string, Guest>();
   /** What to do with the answers to requests that DuckDB-WASM in this tab did not make. They count down from -1. */
   readonly #answers = new Map<number, (response: WorkerResponse) => void>();
+  /** Aborts guest-watching locks on normal leave, or once every guest has left after worker failure. */
+  readonly #watch = new AbortController();
+  #failDone: AbortController | undefined;
+  #releasing: Promise<void> | undefined;
   #requests = 0;
   #worker: Worker | undefined;
   #isOpen = false;
@@ -19,10 +24,17 @@ export class TabHost {
   constructor(tab: TabContext) {
     this.#tab = tab;
     tab.left.addEventListener('abort', () => {
-      for (const { channel } of this.#guests.values()) channel.close();
       // Some may still come from the worker.
       this.#answers.clear();
+      if (this.#failDone) return;
+      this.#watch.abort();
+      for (const { channel } of this.#guests.values()) channel.close();
     });
+  }
+
+  /** Resolves once the host lock may be released without racing ahead of a `failed` broadcast. */
+  readyToRelease(): Promise<void> {
+    return this.#releasing ?? Promise.resolve();
   }
 
   /** Takes the worker, before DuckDB-WASM listens to it, which would warn of answers for others. */
@@ -40,7 +52,28 @@ export class TabHost {
     });
     worker.addEventListener('error', ({ message }) => {
       // Those that still wait start one of their own, which may do better.
-      if (this.#isOpen) this.#tellAll({ type: 'failed', message });
+      if (!this.#isOpen) return;
+      this.#tellAll({ type: 'failed', message });
+      if (this.#tab.left.aborted || this.#failDone || this.#guests.size === 0)
+        return;
+      const done = (this.#failDone = new AbortController());
+      this.#tab.browser.page.addEventListener('pagehide', () => done.abort(), {
+        once: true,
+        signal: done.signal,
+      });
+      done.signal.addEventListener('abort', () => {
+        this.#watch.abort();
+        for (const { channel } of this.#guests.values()) channel.close();
+      });
+      const { browser, name, id } = this.#tab;
+      this.#releasing = new Promise<void>((resolve) => {
+        browser.locks
+          .request(`${name}:failed:${id}`, { signal: done.signal }, () => {
+            resolve();
+            return untilAborted(done.signal);
+          })
+          .catch(() => resolve());
+      });
     });
   }
 
@@ -52,7 +85,7 @@ export class TabHost {
 
   /** Answers a tab that says hello. */
   greet(from: string, version: string): void {
-    const { browser, name, left } = this.#tab;
+    const { browser, name } = this.#tab;
     let guest = this.#guests.get(from);
     if (!guest) {
       const channel = browser.channel(`${name}:${from}`);
@@ -71,7 +104,9 @@ export class TabHost {
       this.#guests.set(from, guest);
       // It has this lock for as long as it is there.
       browser.locks
-        .request(`${name}:${from}`, { signal: left }, () => this.#forget(from))
+        .request(`${name}:${from}`, { signal: this.#watch.signal }, () =>
+          this.#forget(from),
+        )
         .catch(() => undefined);
     }
     guest.channel.postMessage(this.#state());
@@ -124,6 +159,7 @@ export class TabHost {
     guest.isGone = true;
     guest.channel.close();
     this.#cleanUp(guest);
+    if (this.#failDone && this.#guests.size === 0) this.#failDone.abort();
   }
 
   /** Closes what a guest has left open. A transaction of its own is rolled back. */

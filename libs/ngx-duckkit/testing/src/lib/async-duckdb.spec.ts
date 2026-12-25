@@ -134,6 +134,26 @@ describe('asyncDuckDB', () => {
     await expect(rows('SELECT 1')).rejects.toThrow('connection was closed');
   });
 
+  it('closes every remaining connection when one close() throws during terminate()', async () => {
+    const first = {
+      close: vi.fn(() => {
+        throw new Error('close boom');
+      }),
+    };
+    const second = { close: vi.fn() };
+    let next = 0;
+    const fake = {
+      connect: () => (next++ === 0 ? first : second),
+    } as unknown as BlockingDuckDB;
+    const wrapper = asyncDuckDB(fake);
+    await wrapper.connect();
+    await wrapper.connect();
+
+    await expect(wrapper.terminate()).rejects.toThrow('close boom');
+    expect(first.close).toHaveBeenCalledTimes(1);
+    expect(second.close).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps an engine for the next test, but not one that crashed', async () => {
     const other = await startBlockingDuckDB();
     returnEngine(other);

@@ -237,6 +237,22 @@ describe('sqlResource with keepPrevious', () => {
     expectState(ducks, 'loading', LOCAL);
   });
 
+  it('handles set() before the first read of the resource when using chain()', async () => {
+    const key = signal(1);
+    const id = create(() =>
+      resource({ params: () => key(), loader: async ({ params }) => params }),
+    );
+    const ducks = create(() =>
+      sqlResource<Duck>(
+        ({ chain, sql }) =>
+          sql`SELECT name FROM kept_ducks WHERE id = ${chain(id)}`,
+        { defaultValue: [], keepPrevious: true },
+      ),
+    );
+    ducks.set(LOCAL);
+    expectState(ducks, 'local', LOCAL);
+  });
+
   it('keeps rows set while idle, also when the query function runs again and stays idle', async () => {
     const id = signal<number | undefined>(undefined);
     const other = signal(1);

@@ -28,6 +28,7 @@ export function keepPreviousResource<T, R>(
   // Not a signal: it changes only just before the resource leaves the loading state, or in set().
   let kept: KeptValue<T | undefined> | undefined;
   let context: ResourceParamsContext;
+  let destroyed = false;
 
   // A signal of its own, so that value() sees every new request. The status alone does not tell
   // two loads apart when nothing read it between them.
@@ -77,13 +78,16 @@ export function keepPreviousResource<T, R>(
       const loading =
         status === 'loading' || (status === 'reloading' && inner.error());
       if (loading && kept?.idles === request().idles) {
-        return kept.value ?? inner.value();
+        return kept.value !== undefined ? kept.value : inner.value();
       }
       return inner.value();
     },
     { equal: options.equal, debugName: options.debugName },
   );
   const set = (next: T | undefined) => {
+    if (destroyed) return;
+    // Ensure inner.params() has initialized `context` before keep() reads request().
+    untracked(inner.status);
     inner.set(next);
     keep(untracked(inner.value));
   };
@@ -114,6 +118,7 @@ export function keepPreviousResource<T, R>(
     update,
     reload: () => inner.reload(),
     destroy: () => {
+      destroyed = true;
       // Its status can still turn to loading, when the query changes, but nothing loads then.
       kept = undefined;
       inner.destroy();

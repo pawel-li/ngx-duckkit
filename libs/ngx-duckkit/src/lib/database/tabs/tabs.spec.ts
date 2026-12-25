@@ -468,6 +468,38 @@ describe('DatabaseTabs', () => {
       expect(guest.tab.left.reason).toMatchObject(CLOSED);
       expect(host.tab.left.aborted).toBe(false);
     });
+
+    it('propagates worker-failed even when host lock release races ahead of the broadcast', async () => {
+      const host = await startHost();
+      const guest = await start();
+      host.worker.crash('boom');
+      host.worker.terminate();
+      await settle();
+      expect(guest.tab.left.reason).toMatchObject({
+        code: 'worker-failed',
+        message: '[ngx-duckkit] The DuckDB worker failed: boom',
+      });
+      expect(browser.locksOf(host.fake)).toEqual([]);
+      expect(browser.locksOf(guest.fake)).toEqual([]);
+    });
+
+    it('resets silence count on host handover so a joining tab gets full timeout ticks', async () => {
+      const host = await open().join();
+      const second = open().join();
+      await settle();
+      const third = open().join();
+      await settle();
+
+      // Host leaves, second becomes host and announces 'host' to third (without opening yet).
+      host.leave();
+      const next = await second;
+      expect(next.worker).toBeUndefined();
+      // Even after 2 timer ticks (less than MAX_SILENCE = 3), third must still be waiting.
+      await wait(2 * HELLO_INTERVAL);
+      expect(await stateOf(third)).toBe('waiting');
+      use(next);
+      expect((await third).worker).toBeDefined();
+    });
   });
 
   describe('a host that does not answer', () => {
@@ -746,6 +778,17 @@ describe('DatabaseTabs', () => {
       await settle();
       b.changes.close();
       a.fake.crash();
+      await settle();
+      expect(b.heard).toEqual([]);
+    });
+
+    it('waits for its own lock before notifying other tabs of a write in progress', async () => {
+      const [a, b] = [open(), open()].map(listenTo);
+      // Called immediately after tabs.changes(), before a's exclusive lock grant settles.
+      const end = a.changes.begin(['orders']);
+      await settle();
+      expect(b.heard).toEqual([]);
+      end(false);
       await settle();
       expect(b.heard).toEqual([]);
     });
