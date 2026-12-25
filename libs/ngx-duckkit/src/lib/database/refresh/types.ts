@@ -20,8 +20,13 @@ export interface RefreshHost {
   readonly injector: Injector;
   /** Aborts when the injector is destroyed. */
   readonly destroyed: AbortSignal;
-  /** Starts DuckDB, if it has not started yet. */
-  readonly start: () => Promise<DuckDBSession>;
+  /**
+   * Starts DuckDB, if it has not started yet. `refreshed` is whether that has just loaded the
+   * table, with the newest rows, so that there is no need to load it again.
+   */
+  readonly start: (
+    table: string,
+  ) => Promise<{ session: DuckDBSession; refreshed: boolean }>;
   /**
    * Says that tables may change. What it gives says whether they have, and then has what shows
    * them follow. Only its first call counts.

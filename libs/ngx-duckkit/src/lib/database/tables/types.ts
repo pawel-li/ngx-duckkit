@@ -9,8 +9,8 @@ export interface DuckDBTableContext {
   /** Aborts when the file is no longer needed: another table failed, or the injector was destroyed. */
   readonly signal: AbortSignal;
   /**
-   * Whether `DuckDB.refresh()` asks for the file, and not the start of DuckDB: then get it past
-   * any cache, as `fromHttp()` does.
+   * Whether `DuckDB.refresh()` asks for the file, also when that call starts DuckDB: then get it
+   * past any cache, as `fromHttp()` does.
    */
   readonly refresh: boolean;
 }
@@ -93,4 +93,6 @@ export interface StartedTables {
   readonly loads: TableLoads;
   /** The names of those from an earlier visit that are older than their `maxAge`. */
   readonly old: readonly string[];
+  /** The one that this start got past any cache, as `refresh()` asked for it, if it loaded it. */
+  readonly refreshed?: string | undefined;
 }

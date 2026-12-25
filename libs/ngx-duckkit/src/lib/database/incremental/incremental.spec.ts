@@ -99,7 +99,11 @@ describe('DuckDB.refresh() of an incremental table', () => {
       asked,
       /** Gives the whole table. */
       load,
-      refresh: () => duckdb.refresh('orders'),
+      /** Once DuckDB runs, as a call that starts it loads the whole table. */
+      refresh: async () => {
+        await duckdb.database();
+        await duckdb.refresh('orders');
+      },
       rows: (columns = '*', order = 'id') =>
         duckdb.query(
           toSqlQuery(`SELECT ${columns} FROM orders ORDER BY ${order}`),
@@ -190,13 +194,15 @@ describe('DuckDB.refresh() of an incremental table', () => {
       expect(runs()).toBe(1);
     });
 
-    it('as the first call, once the whole table is there', async () => {
-      const { refresh, rows, asked, load } = setup(
+    it('from the second call on, when the first one starts DuckDB with the whole table', async () => {
+      const { duckdb, rows, asked, load } = setup(
         [() => json(ORDERS)],
         [() => json([{ id: 1, status: 'paid', version: 31 }])],
       );
-      await refresh();
+      await duckdb.refresh('orders');
+      expect(asked).toEqual([]);
 
+      await duckdb.refresh('orders');
       await expect(rows('status')).resolves.toEqual([
         { status: 'paid' },
         { status: 'open' },
@@ -858,6 +864,7 @@ describe('DuckDB.refresh() of an incremental table', () => {
         () => json([]),
         () => json(ORDERS.slice(0, 1)),
       ]);
+      await duckdb.database();
       await duckdb.refresh('orders', { full: true });
       await expect(
         rows('count(*) AS n, count(status) AS m', '1'),

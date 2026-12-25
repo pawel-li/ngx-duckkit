@@ -54,7 +54,7 @@ export function optionsOf(
 
 /**
  * Creates `tables` when DuckDB starts. In a database that is `kept` from one visit to the next,
- * only those that it does not have.
+ * only those that it does not have. It gets the table `newest` past any cache, as a refresh does.
  */
 export async function startTables(
   tables: DuckDBTables,
@@ -62,6 +62,7 @@ export async function startTables(
   injector: Injector,
   signals: AbortSignals,
   kept: boolean,
+  newest?: string,
 ): Promise<StartedTables> {
   const all = new Map(
     Object.entries(tables).map(([name, table]) => [name, optionsOf(table)]),
@@ -82,10 +83,12 @@ export async function startTables(
       )
       .map(([name]) => name);
   }
-  await loadTables(missing, target, injector, signals, loads);
+  await loadTables(missing, target, injector, signals, loads, newest);
   // A USE may come later, in init or in a query.
   const schema = await abortable(currentSchema(target), signals);
-  return { schema, loads, old };
+  const refreshed =
+    newest !== undefined && missing.has(newest) ? newest : undefined;
+  return { schema, loads, old, refreshed };
 }
 
 /**
@@ -101,18 +104,20 @@ async function loadTables(
   injector: Injector,
   signals: AbortSignals,
   loads: TableLoads,
+  newest: string | undefined,
 ): Promise<void> {
   const loadedAt = Date.now();
   const stop = new AbortController();
-  const context: DuckDBTableContext = {
-    signal: stop.signal,
-    refresh: false,
-  };
   const loading = [...tables].map(([name, options]) => {
     const { source } = options;
+    const context: DuckDBTableContext = {
+      signal: stop.signal,
+      refresh: name === newest,
+    };
+    const get = context.refresh ? download : lookAt;
     const file: Promise<string | DuckDBTableFile> =
       typeof source === 'string'
-        ? lookAt(source, stop.signal)
+        ? get(source, stop.signal)
         : getFile(source, context, injector);
     // One that fails is reported in its turn, or not at all if another failed before it.
     file.catch(() => undefined);

@@ -168,6 +168,7 @@ describe('DuckDB and NgZone', () => {
       [{ provide: HttpClient, useValue: http }],
     );
 
+    await duckdb.database();
     await duckdb.refresh('zone_loader');
     await duckdb.refresh('zone_http');
 

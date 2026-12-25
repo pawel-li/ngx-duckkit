@@ -145,7 +145,12 @@ export class DuckDB {
     tables: this.#options.tables ?? {},
     injector: this.#injector,
     destroyed: this.#destroyed.signal,
-    start: () => this.#start(),
+    start: async (table) => {
+      // Only the call that starts DuckDB knows that the rows are newer than itself.
+      const starts = !this.#started;
+      const session = await this.#start(table);
+      return { session, refreshed: starts && session.refreshed === table };
+    },
     begin: (tables) => this.beginChange(tables),
     tabs: this.#tabs,
   });
@@ -604,7 +609,8 @@ export class DuckDB {
     return this.#start().then(({ connection }) => connection);
   }
 
-  #start(): Promise<DuckDBSession> {
+  /** For `refresh()`, with the table that it wants the newest rows of. */
+  #start(newest?: string): Promise<DuckDBSession> {
     const destroyed = this.#destroyed.signal;
     if (destroyed.aborted) return Promise.reject(destroyed.reason);
     if (!this.#started) {
@@ -612,7 +618,7 @@ export class DuckDB {
       // those that starting reads.
       // Outside, so that the worker and its listeners are created there.
       const started = this.#zone.runOutsideAngular(() =>
-        untracked(() => this.#boot()),
+        untracked(() => this.#boot(newest)),
       );
       this.#started = started;
       // Forget a failed start, so that the next query tries again. This runs after #boot() has
@@ -627,13 +633,13 @@ export class DuckDB {
     return abortable(this.#started, [destroyed]);
   }
 
-  async #boot(): Promise<DuckDBSession> {
+  async #boot(newest?: string): Promise<DuckDBSession> {
     this.#status.set('loading');
     this.#error.set(undefined);
     const destroyed = this.#destroyed.signal;
     for (;;) {
       try {
-        return await this.#open();
+        return await this.#open(newest);
       } catch (cause) {
         // The tab that ran it closed meanwhile, which says nothing about the next one.
         if (isTabClosed(cause) && !destroyed.aborted) continue;
@@ -642,7 +648,7 @@ export class DuckDB {
     }
   }
 
-  async #open(): Promise<DuckDBSession> {
+  async #open(newest?: string): Promise<DuckDBSession> {
     const destroyed = this.#destroyed.signal;
     let db: AsyncDuckDB | undefined;
     let connecting: Promise<AsyncDuckDBConnection> | undefined;
@@ -669,7 +675,7 @@ export class DuckDB {
       connecting = db.connect();
       const connection = await abortable(connecting, signals);
       const context: DuckDBInitContext = { db, connection };
-      const prepare = () => this.#prepare(context, signals);
+      const prepare = () => this.#prepare(context, signals, newest);
       const started = await (this.#tabs
         ? this.#tabs.alone('start', prepare, signals)
         : prepare());
@@ -737,6 +743,7 @@ export class DuckDB {
   async #prepare(
     context: DuckDBInitContext,
     signals: AbortSignals,
+    newest: string | undefined,
   ): Promise<StartedTables> {
     const { tables = {}, init, storage, instantiate } = this.#options;
     const started = await startTables(
@@ -745,6 +752,7 @@ export class DuckDB {
       this.#injector,
       signals,
       storage !== undefined && !instantiate,
+      newest,
     );
     if (init) {
       const done = this.#zone.run(() =>

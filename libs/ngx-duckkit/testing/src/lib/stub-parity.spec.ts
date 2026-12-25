@@ -290,10 +290,9 @@ describe('the stub and a real DuckDB', () => {
     }));
 
   it('refresh a table, or say why not', () => {
-    // At the start, for the first refresh and for the second.
+    // For the first refresh, which starts DuckDB, and for the second.
     const load = vi
       .fn(csv)
-      .mockImplementationOnce(csv)
       .mockImplementationOnce(csv)
       .mockRejectedValueOnce(new Error('offline'));
     return both({ tables: { orders: load } }, async (steps) => {

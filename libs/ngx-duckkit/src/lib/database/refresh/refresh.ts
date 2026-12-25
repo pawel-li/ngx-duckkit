@@ -50,7 +50,12 @@ export class TableRefresher {
     const call = ++this.#calls;
     const options = optionsOf(table);
     for (;;) {
-      const session = await start();
+      const { session, refreshed } = await start(name);
+      if (refreshed) {
+        // What still shows the rows from before a restart follows.
+        this.#host.begin([name])(true);
+        return;
+      }
       const { queue, loads, failure } = session;
       const signals = [failure, destroyed];
       const run = async () => {
