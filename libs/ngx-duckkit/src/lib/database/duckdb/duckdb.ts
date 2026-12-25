@@ -503,10 +503,14 @@ export class DuckDB {
     let connecting: Promise<AsyncDuckDBConnection> | undefined;
     try {
       db = await (this.#options.instantiate?.() ??
-        startDuckDB(this.#options, (progress) => {
-          this.#download.set(progress);
-          return this.#downloadRead;
-        }));
+        startDuckDB(
+          this.#options,
+          (progress) => {
+            this.#download.set(progress);
+            return this.#downloadRead;
+          },
+          destroyed,
+        ));
       const failure = WORKER_FAILURES.get(db);
       const signals = [failure, destroyed];
       throwIfAborted(signals);

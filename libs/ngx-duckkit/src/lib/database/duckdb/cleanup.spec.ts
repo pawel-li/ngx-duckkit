@@ -13,10 +13,8 @@ describe('the worker that provideDuckDB() starts', () => {
   let kept: KeptDuckDB;
   /** Every worker that was started, in order, with how often it was ended. */
   let workers: { readonly ended: number }[];
-  /** Holds back the answer to the start of DuckDB, as a slow download does. */
-  let hold: boolean;
-  /** Lets go of what `hold` held back. */
-  let goOn: () => void;
+  /** Has DuckDB start without end, as with a slow download. */
+  let downloading: boolean;
 
   beforeAll(() => {
     kept = keepDuckDB();
@@ -27,8 +25,7 @@ describe('the worker that provideDuckDB() starts', () => {
   beforeEach(async () => {
     await kept.reset();
     workers = [];
-    hold = false;
-    goOn = () => undefined;
+    downloading = false;
     vi.stubGlobal(
       'Worker',
       class extends kept.Worker {
@@ -43,9 +40,8 @@ describe('the worker that provideDuckDB() starts', () => {
           request: { messageId: number; type: string; data: unknown },
           transfer: ArrayBuffer[],
         ): void {
-          const send = () => super.postMessage(request, transfer);
-          if (hold && request.type === 'INSTANTIATE') goOn = send;
-          else send();
+          if (downloading && request.type === 'INSTANTIATE') return;
+          super.postMessage(request, transfer);
         }
 
         override terminate(): void {
@@ -96,8 +92,8 @@ describe('the worker that provideDuckDB() starts', () => {
     expect(workers).toEqual([]);
   });
 
-  it('ends when the injector is destroyed while DuckDB downloads', async () => {
-    hold = true;
+  it('ends when the injector is destroyed while DuckDB downloads, and not after that', async () => {
+    downloading = true;
     const init = vi.fn();
     const route = openRoute({ init });
     const pending = route.get(DuckDB).query(sql`SELECT 1`);
@@ -106,7 +102,6 @@ describe('the worker that provideDuckDB() starts', () => {
 
     route.destroy();
     await failed;
-    goOn();
 
     await vi.waitFor(() => expect(workers).toMatchObject([{ ended: 1 }]));
     expect(init).not.toHaveBeenCalled();

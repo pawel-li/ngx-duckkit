@@ -26,15 +26,16 @@ export async function instantiateDuckDB(
 }
 
 /**
- * Does what {@link instantiateDuckDB} does, and also tells how far the download is. That is for the
- * service alone: apps have `DuckDB.download()`.
+ * Does what {@link instantiateDuckDB} does, for the service: it also tells how far the download is,
+ * and gives it up when `destroyed` aborts.
  */
 export async function startDuckDB(
   options: InstantiateDuckDBOptions,
   tell?: DownloadListener,
+  destroyed?: AbortSignal,
 ): Promise<AsyncDuckDB> {
   try {
-    return await start(options, tell);
+    return await start(options, tell, destroyed);
   } catch (error) {
     throw toStartError(error);
   }
@@ -43,6 +44,7 @@ export async function startDuckDB(
 async function start(
   options: InstantiateDuckDBOptions,
   tell: DownloadListener | undefined,
+  destroyed: AbortSignal | undefined,
 ): Promise<AsyncDuckDB> {
   if (typeof Worker === 'undefined' || typeof document === 'undefined') {
     throw new DuckDBStartError(
@@ -105,7 +107,7 @@ async function start(
           report?.moved(progress);
         },
       ),
-      [failure, watch.failed],
+      [failure, watch.failed, destroyed],
     ).finally(() => {
       watch.end();
       report?.end();

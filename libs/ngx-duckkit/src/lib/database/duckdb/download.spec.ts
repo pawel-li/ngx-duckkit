@@ -183,7 +183,7 @@ describe('DuckDB.download()', () => {
     expect(duckdb.download()).toBeUndefined();
   });
 
-  it('ends with the download also when the injector is destroyed before', async () => {
+  it('ends when the injector is destroyed', async () => {
     const { duckdb, injector } = setup();
     const failed = expect(duckdb.query(sql`SELECT 1`)).rejects.toMatchObject({
       code: 'destroyed',
@@ -193,10 +193,9 @@ describe('DuckDB.download()', () => {
 
     injector.destroy();
     await failed;
-    downloading.progress(2000);
-    downloading.arrive();
 
     await vi.waitFor(() => expect(downloading.ended).toBe(true));
+    downloading.progress(2000);
     expect(duckdb.download()).toBeUndefined();
   });
 
