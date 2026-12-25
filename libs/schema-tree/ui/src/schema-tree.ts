@@ -150,8 +150,8 @@ export class DkSchemaTreeActions {
     </div>
     @if (tree.items().length === 0) {
       <div data-slot="empty" [class]="part('empty')">
-        @if (filterText()) {
-          Nothing matches “{{ filterText() }}”.
+        @if (filterText().trim(); as query) {
+          Nothing matches “{{ query }}”.
         } @else {
           <ng-content>No tables yet.</ng-content>
         }
