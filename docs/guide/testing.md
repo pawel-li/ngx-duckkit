@@ -86,4 +86,4 @@ A query that needs the rows of another one starts later. Wait for it with `await
 - **It has no tables.** There is no `tables` and no `init`, and `refresh()` takes any name. So does `toFile()`, and its file has no MIME type.
 - **Queries wait side by side**, and you can answer them in any order. DuckDB runs one at a time.
 - **`DuckDB.status()` is `'loading'` until the first answer**, and not only while DuckDB starts.
-- **`database()`, `connection()` and the queries of the [SQL editor](/components/sql-editor) fail.** A page with the editor on it still works.
+- **`database()`, `connection()`, [`tableResource()`](/guide/loading-data#picked-files) and the queries of the [SQL editor](/components/sql-editor) fail.** A page with the editor on it still works.

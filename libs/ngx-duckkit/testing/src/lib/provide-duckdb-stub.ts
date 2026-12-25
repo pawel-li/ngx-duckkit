@@ -17,7 +17,8 @@ import { DuckDBTestingController } from './testing-controller';
  * - `toFile()` takes any name too, and its file has no MIME type.
  * - Queries wait side by side, to be answered in any order. DuckDB runs one at a time.
  * - `DuckDB.status()` is `loading` until the first answer, and not only while DuckDB starts.
- * - `DuckDB.database()`, `DuckDB.connection()` and the queries of the SQL editor reject.
+ * - `DuckDB.database()`, `DuckDB.connection()`, `tableResource()` and the queries of the SQL editor
+ *   reject.
  *
  * @example
  * ```ts

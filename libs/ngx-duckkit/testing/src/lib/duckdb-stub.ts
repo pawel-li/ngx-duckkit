@@ -113,7 +113,7 @@ export class DuckDBStub
     throw noDuckDB();
   }
 
-  /** The SQL editor runs its queries with this. */
+  /** The SQL editor and `tableResource()` run their queries with this. */
   async withSession(): Promise<never> {
     throw noDuckDB();
   }
@@ -283,7 +283,7 @@ function list(calls: readonly TestCall[]): string {
 
 function noDuckDB(): Error {
   return new Error(
-    '[ngx-duckkit] provideDuckDBStub() has no DuckDB for database(), connection() or the SQL editor. Use provideDuckDBTesting() for this test, which runs a real one.',
+    '[ngx-duckkit] provideDuckDBStub() has no DuckDB for database(), connection(), tableResource() or the SQL editor. Use provideDuckDBTesting() for this test, which runs a real one.',
   );
 }
 
