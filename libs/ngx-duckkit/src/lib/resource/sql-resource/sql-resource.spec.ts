@@ -662,7 +662,7 @@ describe('sqlResource', () => {
 
     expect(first.value()).toEqual([{ a: 1 }]);
     expect(second.status()).toBe('idle');
-    expect(calls.prepared.map((p) => p.params)).toEqual([[1]]);
+    expect(calls.prepared.map((p) => p.text)).toEqual(['SELECT 1 AS a']);
   });
 
   it('is destroyed together with the injector it was given', async () => {
