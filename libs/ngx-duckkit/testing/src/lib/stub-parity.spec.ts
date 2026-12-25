@@ -162,6 +162,7 @@ describe('the stub and a real DuckDB', () => {
       };
       for (const [name, parser] of Object.entries(parsers)) {
         const query = duckdb.query(toSqlQuery('FROM orders'), parser, {
+          debugName: 'orders',
           changes: ['orders'],
         });
         const done = query.catch((error: SqlRowValidationError) => [

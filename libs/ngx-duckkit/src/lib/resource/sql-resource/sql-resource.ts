@@ -165,7 +165,11 @@ function createResource<V>(
       return (last = next);
     },
     loader: async ({ params, abortSignal }) => {
-      const rows = await duckdb.query(params, { signal: abortSignal });
+      const { debugName } = options;
+      const rows = await duckdb.query(params, {
+        signal: abortSignal,
+        debugName,
+      });
       return read(rows, params);
     },
     defaultValue: options.defaultValue,

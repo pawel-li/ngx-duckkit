@@ -28,7 +28,8 @@ export interface SqlResourceOptions<T> {
   injector?: Injector;
   /**
    * Name of the resource in Angular DevTools. Defaults to the SQL text for a query that never
-   * changes, and to `sqlResource` otherwise.
+   * changes, and to `sqlResource` otherwise. The `log` of `provideDuckDB()` gets only one that you
+   * give.
    */
   debugName?: string;
 }

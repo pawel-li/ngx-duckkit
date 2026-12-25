@@ -31,6 +31,8 @@ export type {
   DuckDBStatus,
   QueryOptions,
 } from './lib/database/duckdb/types';
+export { logQueries } from './lib/database/log/log';
+export type { QueryLogEntry } from './lib/database/log/types';
 export { fromHttp } from './lib/database/from-http/from-http';
 export type { FromHttpOptions } from './lib/database/from-http/types';
 export { incremental } from './lib/database/incremental/incremental';

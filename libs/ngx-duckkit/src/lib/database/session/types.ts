@@ -2,6 +2,7 @@ import { DuckkitError } from '../../core/errors/errors';
 import { BigIntMode } from '../../core/rows/types';
 import { TaskQueue } from '../../core/tasks/tasks';
 import { DuckDBInitContext } from '../instantiate/types';
+import { QueryLog } from '../log/types';
 import { StartedTables } from '../tables/types';
 
 /** A started database, with what `DuckDB` needs to run queries on it. */
@@ -16,4 +17,6 @@ export interface DuckDBSession extends DuckDBInitContext, StartedTables {
   readonly destroyed: AbortSignal;
   /** How to return 64-bit integers. */
   readonly bigint: BigIntMode | undefined;
+  /** Where the queries of the app are logged, if it wants that. */
+  readonly log: QueryLog | undefined;
 }

@@ -49,7 +49,7 @@ export class TemporaryTable {
     const { signal } = this.#dropped;
 
     // All in one task, which runs again on the next database when the tab that runs this one closes.
-    await this.#duckdb.withSession(query, signal, (session) => {
+    await this.#duckdb.withSession(query, signal, (session, _, watch) => {
       const { db, connection, queue, failure, destroyed } = session;
       this.#session = session;
       return queue.run(async () => {
@@ -63,10 +63,15 @@ export class TemporaryTable {
         try {
           // By the tag, which keeps where the values are.
           const create = sql`${toSqlQuery(prefix)}${query}`;
-          await run(connection, create, [failure, destroyed]);
+          const ends = [failure, destroyed];
+          const running = run(connection, create, ends, watch).catch(
+            (cause: unknown) => {
+              throw new SqlQueryError(query, cause, prefix);
+            },
+          );
+          watch?.follow(running, this.#options.debugName);
+          await running;
           this.#made = true;
-        } catch (cause) {
-          throw new SqlQueryError(query, cause, prefix);
         } finally {
           // A view reads it for each query.
           if (file && !(this.#made && this.#kind === 'VIEW'))

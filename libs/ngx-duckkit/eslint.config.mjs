@@ -17,6 +17,7 @@ import baseConfig from '../../eslint.config.mjs';
 const DATABASE_FOLDERS = [
   // What the others build on.
   'errors',
+  'log',
   'statements',
   'files',
   'catalog',

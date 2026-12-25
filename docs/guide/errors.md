@@ -81,6 +81,43 @@ These are plain `DuckkitError`s:
 
 A query that you cancel, or that a newer one replaces, fails with an `AbortError`, as in `fetch()`.
 
+## See what DuckDB runs {#log}
+
+Nothing is logged unless you ask for it. During development, `logQueries` shows each query in the console, with its rows, its times and its values:
+
+```ts
+import { logQueries, provideDuckDB } from 'ngx-duckkit';
+
+provideDuckDB({ log: logQueries });
+```
+
+Name your queries to find them, with the `debugName` of `sqlResource()`, `tableResource()`, `query()` and `exec()`. A line then looks like this:
+
+```
+[ngx-duckkit] orders: 12 rows, 3.4 ms (waited 120.0 ms) SELECT * FROM orders WHERE region = ? ['EMEA']
+```
+
+`logQueries` does nothing in production mode. For anything else, give `log` a function of your own. It gets an entry for each query, once DuckDB is done with it:
+
+| Field       | What it is                                                                                                            |
+| ----------- | --------------------------------------------------------------------------------------------------------------------- |
+| `query`     | The query, as `{ text, params }`                                                                                      |
+| `debugName` | Its name, if you gave one                                                                                             |
+| `rows`      | How many rows it gave. `undefined` after an error, and for `exec()`, `toFile()` and `tableResource()`                 |
+| `waited`    | How long it waited for its turn, in milliseconds. For the first query, that includes the download and start of DuckDB |
+| `took`      | How long DuckDB took, in milliseconds                                                                                 |
+| `error`     | Why it failed                                                                                                         |
+
+::: warning Entries can hold personal data
+The values are in `query.params`. But `query.text` can hold some too, such as what `sqlLiteral()` or `toSqlQuery()` put there, and DuckDB repeats a part of the SQL, numbers included, in the message of an `error`. `log` also runs in production, so think of this before you send entries to a server.
+:::
+
+- The log says what DuckDB did. So it has a query that was cancelled while it ran, but not one that was cancelled before its turn, or that could not be sent. A row that does not match your schema is no error here, because DuckDB ran the query.
+- A query that runs again, because the tab that ran a [shared database](/guide/persistence#tabs) closed, has an entry for each time.
+- Not logged are the queries of the [SQL editor](/components/sql-editor), of `tables`, `refresh()` and `init`, those on a connection that you use yourself, and the small ones of ngx-duckkit itself. The one of `databaseSchema()` is logged, under that name.
+- `log` runs outside Angular's zone. What it throws goes to Angular's `ErrorHandler`, and the query goes on.
+- Do not run a query with `DuckDB` in `log`. That one is logged too, and so on without end.
+
 ## Good to know
 
 - When DuckDB [refreshes an old table](/guide/persistence#max-age) at the start, nobody waits for it. If it fails, the error goes to Angular's `ErrorHandler`.

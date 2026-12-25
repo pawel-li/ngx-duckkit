@@ -27,7 +27,7 @@ export interface TableResourceOptions {
   readonly format?: DuckDBTableFormat;
   /** Injector to create the resource in. The table goes with it. Defaults to the current injection context. */
   readonly injector?: Injector;
-  /** Name of the resource in Angular DevTools. Defaults to `tableResource`. */
+  /** Name of the resource in Angular DevTools, where it defaults to `tableResource`, and in the `log` of `provideDuckDB()`. */
   readonly debugName?: string;
 }
 

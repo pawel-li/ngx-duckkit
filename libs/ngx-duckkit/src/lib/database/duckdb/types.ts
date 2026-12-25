@@ -4,6 +4,7 @@ import {
   DuckDBInitContext,
   InstantiateDuckDBOptions,
 } from '../instantiate/types';
+import { QueryLogEntry } from '../log/types';
 import { DuckDBTables } from '../tables/types';
 
 /** Options for {@link provideDuckDB}. */
@@ -39,6 +40,22 @@ export interface DuckDBOptions extends InstantiateDuckDBOptions {
   /** How to return 64-bit integers, `count(*)` included. Defaults to `'number'`. */
   readonly bigint?: BigIntMode;
   /**
+   * Gets an entry for each query that DuckDB ran, once it has ended, also when nobody waits for its
+   * result any more. `logQueries` shows them in the console during development. Without a `log`,
+   * nothing is logged or measured.
+   *
+   * **An entry can hold personal data**, in the values, the text and the error. Think of that before
+   * you send it anywhere.
+   *
+   * These are the queries of `sqlResource()`, `tableResource()`, `query()`, `exec()` and `toFile()`.
+   * Those of the SQL editor, of `tables`, `refresh()` and `init`, on a connection of your own, and
+   * the small ones of the library itself are not logged. Nor is a query that DuckDB never ran.
+   *
+   * It runs outside Angular's zone. What it throws goes to the `ErrorHandler`, and the query goes on.
+   * Run no query in it with `DuckDB`, as that is logged too, without end.
+   */
+  readonly log?: (entry: QueryLogEntry) => void;
+  /**
    * Replaces how the database is started, for example to reuse an `AsyncDuckDB` you already
    * have. The other start-up options (`bundles`, `extensions`, `config`, `storage`, `logger`) are
    * then ignored.
@@ -68,4 +85,6 @@ export interface QueryOptions {
    * wrote.
    */
   readonly changes?: readonly string[];
+  /** Names the query in the `log` of `provideDuckDB()`. */
+  readonly debugName?: string;
 }

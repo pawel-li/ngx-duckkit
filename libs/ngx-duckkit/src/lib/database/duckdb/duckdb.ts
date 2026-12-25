@@ -36,6 +36,8 @@ import { SqlQueryError, toStartError } from '../errors/errors';
 import { WORKER_FAILURES } from '../instantiate/constants';
 import { startDuckDB } from '../instantiate/instantiate';
 import { DuckDBInitContext } from '../instantiate/types';
+import { QueryWatch } from '../log/log';
+import { QueryLog } from '../log/types';
 import { TableRefresher } from '../refresh/refresh';
 import { RefreshOptions } from '../refresh/types';
 import { checkEngine } from '../session/session';
@@ -262,26 +264,29 @@ export class DuckDB {
   #runInTurn<T>(
     query: SqlQuery,
     read: (table: ArrowTable, bigint?: BigIntMode) => T,
-    { signal, changes = [] }: QueryOptions = {},
+    { signal, changes = [], debugName }: QueryOptions = {},
   ): Promise<T> {
     signal?.throwIfAborted();
 
-    return this.withSession(query, signal, async (session, begun) => {
+    return this.withSession(query, signal, async (session, begun, watch) => {
       const { connection, queue, failure, bigint } = session;
       const signals = [signal, failure, this.#destroyed.signal];
       const table = await queue.run(async () => {
         begun();
         // In the queue, as a write goes on, and changes the tables, also when `signal` aborts.
         const end = this.#begin(changes);
+        const running = run(connection, query, signals, watch).catch(
+          (cause: unknown) => {
+            throw new SqlQueryError(query, cause);
+          },
+        );
+        watch?.follow(running, debugName, read === tableToRows);
         try {
           // DuckDB-WASM leaves it open when the worker fails.
-          const result = await abortable(run(connection, query, signals), [
-            failure,
-          ]);
+          const result = await abortable(running, [failure]);
           end(true);
           return result;
-        } catch (cause) {
-          const error = new SqlQueryError(query, cause);
+        } catch (error) {
           // Before the next one gets to it.
           await checkEngine(session, error, [failure, this.#destroyed.signal]);
           // DuckDB keeps what the statements before the one that failed wrote, and may have done
@@ -316,16 +321,20 @@ export class DuckDB {
     writableFormat(name);
     signal?.throwIfAborted();
 
-    return this.withSession(query, signal, (session, begun) => {
+    return this.withSession(query, signal, (session, begun, watch) => {
       const { db, connection, queue, failure } = session;
       const signals = [signal, failure, this.#destroyed.signal];
       return queue.run(() => {
         begun();
-        return writeFile(db, query, name, (copy) =>
-          run(connection, copy, signals).catch((cause: unknown) => {
-            throw new SqlQueryError(query, cause, COPY_PREFIX);
-          }),
-        );
+        return writeFile(db, query, name, (copy) => {
+          const running = run(connection, copy, signals, watch).catch(
+            (cause: unknown) => {
+              throw new SqlQueryError(query, cause, COPY_PREFIX);
+            },
+          );
+          watch?.follow(running, undefined);
+          return running;
+        });
       }, signals);
     });
   }
@@ -334,24 +343,31 @@ export class DuckDB {
    * Runs `task`, which runs `query`, on the started database. When another tab ran that, and
    * closes, `task` runs again on the next one: if it had not `begun`, or if the query only reads,
    * and then once. Rejects when the worker fails or the injector is destroyed, also when `task`
-   * goes on. `signal` counts only until `task` starts.
+   * goes on. `signal` counts only until `task` starts. With a `log`, `task` gets a `watch`, for a
+   * query that belongs there.
    *
    * @internal For the ngx-duckkit packages; it may change in any release.
    */
   withSession<T>(
     query: SqlQuery,
     signal: AbortSignal | undefined,
-    task: (session: DuckDBSession, begun: () => void) => Promise<T>,
+    task: (
+      session: DuckDBSession,
+      begun: () => void,
+      watch: QueryWatch | undefined,
+    ) => Promise<T>,
   ): Promise<T> {
+    const called = this.#options.log ? performance.now() : 0;
     return this.#zone.runOutsideAngular(async () => {
       for (let runs = 0; ; ) {
         const before = runs;
         const session = await abortable(this.#start(), [signal]);
         const { failure } = session;
         const ends = [failure, this.#destroyed.signal];
+        const watch = session.log && new QueryWatch(session.log, query, called);
         const run = async () => {
           try {
-            return await task(session, () => void runs++);
+            return await task(session, () => void runs++, watch);
           } catch (error) {
             // Not for one that is cancelled, which would wait for the answer.
             await checkEngine(session, error, [signal, ...ends]);
@@ -569,11 +585,32 @@ export class DuckDB {
         fail,
         destroyed,
         bigint,
+        log: this.#queryLog(failure),
       };
     } catch (error) {
       if (db) await this.#release(db, connecting);
       throw error;
     }
+  }
+
+  /** The `log` of the app, if it has one, for a database that fails with `failure`. */
+  #queryLog(failure: AbortSignal): QueryLog | undefined {
+    const { log, instantiate } = this.#options;
+    if (!log) return undefined;
+    // Now, as a query may end after the injector is destroyed.
+    const errors = this.#injector.get(ErrorHandler);
+    return {
+      // Called after an `await` in withSession(): outside the zone, and where no signal is tracked.
+      tell: (entry) => {
+        try {
+          log(entry);
+        } catch (error) {
+          this.#zone.run(() => errors.handleError(error));
+        }
+      },
+      // A database of the app goes on with the query when the injector is destroyed.
+      ends: instantiate ? [failure] : [failure, this.#destroyed.signal],
+    };
   }
 
   /** Creates `tables` and runs `init`. */
@@ -631,7 +668,7 @@ function missingProvider(): never {
 }
 
 /**
- * Runs a query on a connection, with its values as parameters.
+ * Runs a query on a connection, with its values as parameters. Tells `watch` when DuckDB gets it.
  *
  * @internal
  */
@@ -639,13 +676,19 @@ export async function run(
   connection: AsyncDuckDBConnection,
   query: SqlQuery,
   signals: AbortSignals,
+  watch?: QueryWatch,
 ): Promise<ArrowTable> {
-  if (query.params.length === 0) return connection.query(query.text);
+  if (query.params.length === 0) {
+    watch?.begin();
+    return connection.query(query.text);
+  }
 
   // Prepared also when all values are in the text, so that a query with values is one statement.
   const { text, params } = toSentQuery(query);
+  watch?.begin();
   const statement = await connection.prepare(text);
   try {
+    if (signals.some((signal) => signal?.aborted)) watch?.cancel();
     throwIfAborted(signals);
     return await statement.query(...params);
   } finally {
