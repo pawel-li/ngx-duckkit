@@ -125,7 +125,7 @@ DuckDB then fails to start, with the code `storage-unsupported`. It does not go 
 
 - your version of DuckDB-WASM is too old
 - the page is not on HTTPS or `localhost`
-- the browser gives the page no storage, as some do in private windows
+- the browser gives the page no storage, as some do in private windows, or when people block site data
 
 ## It is not a backup
 

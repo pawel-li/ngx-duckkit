@@ -108,7 +108,7 @@ export function nodeDuckDB(blocking: BlockingDuckDB): {
 /** Has the library take a database for one whose worker fails once a test aborts this. */
 export function workerFailure(db: AsyncDuckDB): AbortController {
   const failure = new AbortController();
-  WORKER_FAILURES.set(db, failure.signal);
+  WORKER_FAILURES.set(db, failure);
   return failure;
 }
 

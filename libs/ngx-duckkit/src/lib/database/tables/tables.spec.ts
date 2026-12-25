@@ -325,7 +325,7 @@ describe('provideDuckDB({ tables })', () => {
     const dead = nodeDuckDB(blocking).db;
     dead.registerFileBuffer = () => new Promise(() => undefined);
     const worker = new AbortController();
-    WORKER_FAILURES.set(dead, worker.signal);
+    WORKER_FAILURES.set(dead, worker);
     const load = vi.fn(async () => file('a\n1\n'));
     const { duckdb } = setup({
       instantiate: vi

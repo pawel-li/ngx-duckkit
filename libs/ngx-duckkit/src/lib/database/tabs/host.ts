@@ -1,3 +1,7 @@
+import { DUCKKIT_ERROR_CODE } from '../../core/errors/constants';
+import { DuckkitError } from '../../core/errors/errors';
+import { workerFailed } from '../errors/errors';
+import { FAILED } from './constants';
 import {
   Guest,
   HostMessage,
@@ -9,6 +13,8 @@ import {
 /** Has other tabs, the guests, use the DuckDB that this one runs. */
 export class TabHost {
   readonly #tab: TabContext;
+  /** Has the tab take part no more. */
+  readonly #leave: (reason: Error) => void;
   readonly #guests = new Map<string, Guest>();
   /** What to do with the answers to requests that DuckDB-WASM in this tab did not make. They count down from -1. */
   readonly #answers = new Map<number, (response: WorkerResponse) => void>();
@@ -16,9 +22,14 @@ export class TabHost {
   #worker: Worker | undefined;
   #isOpen = false;
 
-  constructor(tab: TabContext) {
+  constructor(tab: TabContext, leave: (reason: Error) => void) {
     this.#tab = tab;
+    this.#leave = leave;
     tab.left.addEventListener('abort', () => {
+      const { code, message }: DuckkitError = tab.left.reason;
+      // Those that still wait start one of their own, which may do better.
+      if (this.#isOpen && code === DUCKKIT_ERROR_CODE.WORKER_FAILED)
+        this.#tellAll({ type: FAILED, message });
       for (const { channel } of this.#guests.values()) channel.close();
       // Some may still come from the worker.
       this.#answers.clear();
@@ -37,10 +48,6 @@ export class TabHost {
       const answer = this.#answers.get(requestId);
       this.#answers.delete(requestId);
       answer?.(response);
-    });
-    worker.addEventListener('error', ({ message }) => {
-      // Those that still wait start one of their own, which may do better.
-      if (this.#isOpen) this.#tellAll({ type: 'failed', message });
     });
   }
 
@@ -95,6 +102,10 @@ export class TabHost {
         response: { requestId: messageId, type, data },
       } satisfies HostMessage);
 
+    if (type === FAILED)
+      return this.#leave(
+        new DuckkitError(DUCKKIT_ERROR_CODE.WORKER_FAILED, data as string),
+      );
     if (type.startsWith('REGISTER_')) files.add((data as [string])[0]);
     else if (type === 'DROP_FILE') files.delete(data as string);
     else if (type === 'DROP_FILES') {
@@ -112,6 +123,9 @@ export class TabHost {
     this.#ask(type, data, (response) => {
       if (response.type === 'CONNECTION_INFO')
         connections.add(response.data as number);
+      // It always works, unless DuckDB is broken. That tab has not started, so it cannot ask.
+      else if (type === 'CONNECT' && response.type === 'ERROR')
+        return this.#leave(workerFailed((response.data as Error).message));
       if (guest.isGone) this.#cleanUp(guest);
       else answer(response);
     });

@@ -26,6 +26,15 @@ export function toStartError(thrown: unknown): DuckDBStartError {
       });
 }
 
+/** The error of everything that waits for a worker that has failed, and of `DuckDB.error()`. */
+export function workerFailed(why: string, cause?: unknown): DuckkitError {
+  return new DuckkitError(
+    DUCKKIT_ERROR_CODE.WORKER_FAILED,
+    `[ngx-duckkit] The DuckDB worker failed: ${why}`,
+    { cause },
+  );
+}
+
 /**
  * Thrown when DuckDB rejects a query, such as for a syntax error or a missing table, with the
  * code `query-failed`. `query` is what ran and `cause` the original error. The message is

@@ -933,7 +933,7 @@ describe('instantiateDuckDB', () => {
 
   it('reports a worker that dies after the start', async () => {
     const db = await instantiateDuckDB({ bundles: selfHostedBundles() });
-    const failure = WORKER_FAILURES.get(db);
+    const failure = WORKER_FAILURES.get(db)?.signal;
     expect(failure?.aborted).toBe(false);
 
     const cause = new Error('out of memory');

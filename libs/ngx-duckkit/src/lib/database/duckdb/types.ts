@@ -45,6 +45,10 @@ export interface DuckDBOptions extends InstantiateDuckDBOptions {
    *
    * The database stays yours: only the connection opened on it is closed when the injector is
    * destroyed or starting fails, so another part of the page can go on using it.
+   *
+   * It is called again after DuckDB has failed, so do not return the same broken database then. Ending the
+   * worker of that is up to you. ngx-duckkit notices when WebAssembly breaks, as queries then fail,
+   * but not a worker that crashes, unless the database is from `instantiateDuckDB()`.
    */
   readonly instantiate?: () => Promise<AsyncDuckDB>;
 }

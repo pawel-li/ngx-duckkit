@@ -318,7 +318,7 @@ describe('the stub and a real DuckDB', () => {
         text === 'SELECT 1' ? busy() : query(text);
       return connection;
     };
-    WORKER_FAILURES.set(db, worker.signal);
+    WORKER_FAILURES.set(db, worker);
     const failed = new DuckkitError(
       'worker-failed',
       '[ngx-duckkit] The DuckDB worker failed: out of memory',

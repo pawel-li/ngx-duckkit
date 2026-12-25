@@ -1,12 +1,12 @@
 import type { AsyncDuckDB, DuckDBBundles } from '@duckdb/duckdb-wasm';
 import { DUCKKIT_ERROR_CODE } from '../../core/errors/constants';
-import { DuckkitError } from '../../core/errors/errors';
 import { sqlString } from '../../core/sql/sql';
 import { abortable } from '../../core/tasks/tasks';
-import { DuckDBStartError, toStartError } from '../errors/errors';
+import { DuckDBStartError, toStartError, workerFailed } from '../errors/errors';
 import { runStatements } from '../statements/statements';
 import { WORKER_FAILURES } from './constants';
 import { DownloadReport, DownloadWatch } from './download';
+import { SilenceWatch } from './silence';
 import { DownloadListener, InstantiateDuckDBOptions } from './types';
 
 /**
@@ -68,7 +68,7 @@ async function start(
   if (tab?.worker) {
     // Another tab runs DuckDB, and has the database open.
     const db = new duckdb.AsyncDuckDB(logger, tab.worker);
-    WORKER_FAILURES.set(db, tab.left);
+    WORKER_FAILURES.set(db, tab.leaving);
     return db;
   }
 
@@ -92,8 +92,10 @@ async function start(
   let db: AsyncDuckDB | undefined;
   try {
     const worker = new Worker(blobUrl ?? script);
+    const silence = new SilenceWatch(worker);
     tab?.attach(worker);
-    const failure = failureOf(worker, tab?.left);
+    const failing = watchErrors(worker, tab?.leaving);
+    const failure = failing.signal;
     db = new duckdb.AsyncDuckDB(logger, worker);
     const watch = new DownloadWatch(wasm);
     const report = tell && new DownloadReport(wasm, tell);
@@ -122,7 +124,8 @@ async function start(
       const folder = absolute(options.extensions);
       await abortable(useExtensions(db, folder), [failure]);
     }
-    WORKER_FAILURES.set(db, failure);
+    WORKER_FAILURES.set(db, failing);
+    silence.start(db, failing);
     tab?.open();
     return db;
   } catch (error) {
@@ -142,26 +145,26 @@ function useExtensions(db: AsyncDuckDB, folder: string): Promise<void> {
 }
 
 /**
- * A signal that aborts when `worker` cannot load its script, or fails later. Also when `left`
- * does, as a tab that shares the database then ends its worker.
+ * Aborts `failing` when `worker` cannot load its script, or fails later, and ends the worker when
+ * that aborts for any reason. A tab that shares the database brings its own, which aborts when it
+ * takes part no more.
  */
-function failureOf(worker: Worker, left?: AbortSignal): AbortSignal {
-  const failure = new AbortController();
-  left?.addEventListener('abort', () => failure.abort(left.reason));
-  worker.addEventListener('error', (event) => {
-    // A script that does not load, as for a 404 or a Content Security Policy, gives no message.
-    const reason = event.message || 'its script did not load';
-    failure.abort(
-      new DuckkitError(
-        DUCKKIT_ERROR_CODE.WORKER_FAILED,
-        `[ngx-duckkit] The DuckDB worker failed: ${reason}`,
-        { cause: event.error ?? event },
+function watchErrors(
+  worker: Worker,
+  failing = new AbortController(),
+): AbortController {
+  // DuckDB-WASM has dropped its requests, so it is of no more use: free its memory.
+  failing.signal.addEventListener('abort', () => worker.terminate());
+  worker.addEventListener('error', (event) =>
+    failing.abort(
+      // A script that does not load, as for a 404 or a Content Security Policy, gives no message.
+      workerFailed(
+        event.message || 'its script did not load',
+        event.error ?? event,
       ),
-    );
-    // DuckDB-WASM has dropped its requests, so it is of no more use: free its memory.
-    worker.terminate();
-  });
-  return failure.signal;
+    ),
+  );
+  return failing;
 }
 
 /**

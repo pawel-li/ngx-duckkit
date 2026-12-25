@@ -7,12 +7,12 @@ export const HARD_SPACES =
 
 /**
  * What browsers say when DuckDB-WASM cannot download a file, where that is hard to tell, and what
- * it means. An extension that did not download makes each later try fail inside WebAssembly.
+ * it means. Without its extension a query fails inside WebAssembly, and works once that downloads.
  */
 export const HINTS: readonly (readonly [message: RegExp, hint: string])[] = [
   [
-    /table index is out of bounds|call_indirect|signature mismatch/i,
-    'DuckDB fails like this once one of its extensions did not download, such as the one for Parquet, JSON or time zones. Reload the page to try again. To serve the extensions yourself, see `extensions` in provideDuckDB().',
+    /table index is out of bounds|^index out of bounds$|call_indirect|signature mismatch/i,
+    'DuckDB fails like this once one of its extensions did not download, such as the one for Parquet, JSON or time zones. The query works once that does, without a reload. To serve the extensions yourself, see `extensions` in provideDuckDB().',
   ],
   [
     /^\s*A network error occurred\.?\s*$/i,

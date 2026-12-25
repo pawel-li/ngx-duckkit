@@ -52,12 +52,18 @@ When you run a query on the shared connection yourself, its errors arrive as JSO
 
 ## If the worker fails
 
-DuckDB runs in a Web Worker. When that crashes:
+DuckDB runs in a Web Worker. That can crash, or DuckDB can break inside it, so that every query fails. Then:
 
 1. The queries that wait fail with the code `worker-failed`, and `DuckDB.status()` is `'error'`.
 2. The next query starts a new worker, loads `tables` and runs `init` again.
 
 Tables that you made later are gone, uploaded files too. With [`opfs()`](/guide/persistence) they stay. Those of [`tableResource()`](/guide/loading-data#picked-files) are made again. When [tabs share the database](/guide/persistence#tabs), DuckDB crashes for all of them.
+
+After an error that is not from DuckDB itself, ngx-duckkit asks DuckDB for something simple. DuckDB counts as broken only when that fails too. The query that failed first is then the `cause` of the error.
+
+A phone can also end the worker of a page in the background, without a word. So when people come back to the page, ngx-duckkit asks the worker whether it is there. If it has nothing else to do and does not answer for 30 seconds, it counts as failed. If it ended while a query ran, that cannot be told from a long query, and the query waits.
+
+If DuckDB comes from your own [`instantiate`](/api#provide-duckdb), that function is called again. Return a new database then, and stop the old worker yourself. A worker of your own that crashes or ends without a word goes unnoticed.
 
 ## Do not load too many rows
 

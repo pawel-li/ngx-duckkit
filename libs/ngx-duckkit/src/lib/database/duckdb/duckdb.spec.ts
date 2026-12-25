@@ -598,7 +598,7 @@ describe('DuckDB', () => {
   it('rejects running and waiting queries when the worker fails, and starts again on the next', async () => {
     const dead = busyEngine();
     const worker = new AbortController();
-    WORKER_FAILURES.set(dead.db, worker.signal);
+    WORKER_FAILURES.set(dead.db, worker);
     const init = vi.fn();
     const instantiate = vi
       .fn<() => Promise<AsyncDuckDB>>()
@@ -629,7 +629,7 @@ describe('DuckDB', () => {
   it('fails the start when the worker fails while init waits for it', async () => {
     const { db } = nodeDuckDB(blocking);
     const worker = new AbortController();
-    WORKER_FAILURES.set(db, worker.signal);
+    WORKER_FAILURES.set(db, worker);
     const init = vi.fn(() => new Promise(() => undefined));
     const { duckdb } = setup({ instantiate: async () => db, init });
 

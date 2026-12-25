@@ -73,7 +73,7 @@ These are plain `DuckkitError`s:
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | `no-provider`    | There is no `provideDuckDB()` in your app                                                                              |
 | `destroyed`      | `DuckDB` was used after its app was destroyed, or the injector of its route                                            |
-| `worker-failed`  | DuckDB crashed: see [If the worker fails](/guide/good-to-know#if-the-worker-fails)                                     |
+| `worker-failed`  | DuckDB crashed, broke or is gone: see [If the worker fails](/guide/good-to-know#if-the-worker-fails)                   |
 | `tab-closed`     | The tab that ran a [shared database](/guide/persistence#tab-closed) closed during a write, which may be done or not    |
 | `refresh-failed` | `refresh()` could not [load the table again](/guide/loading-data#loading-newer-data). The original error is in `cause` |
 | `unknown-table`  | `refresh()` got a name that is not in your `tables`                                                                    |

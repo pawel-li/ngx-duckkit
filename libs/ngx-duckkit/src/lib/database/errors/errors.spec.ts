@@ -11,11 +11,12 @@ describe('reasonOf', () => {
   // As Chromium and Safari word them. Firefox gives DuckDB's own message.
   it.each([
     'table index is out of bounds',
+    'index out of bounds',
     "Out of bounds call_indirect (evaluating 'u(..._)')",
     'null function or function signature mismatch',
   ])('says what WebAssembly means by "%s"', (message) => {
     expect(reasonOf(new WebAssembly.RuntimeError(message))).toMatch(
-      /extensions did not download.*Parquet, JSON or time zones.*Reload the page.*`extensions` in provideDuckDB/s,
+      /extensions did not download.*Parquet, JSON or time zones.*works once that does.*`extensions` in provideDuckDB/s,
     );
   });
 

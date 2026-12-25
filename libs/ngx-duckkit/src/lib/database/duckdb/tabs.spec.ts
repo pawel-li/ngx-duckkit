@@ -692,6 +692,65 @@ describe('DuckDB in several tabs', () => {
     });
   });
 
+  describe('when DuckDB is broken', () => {
+    /** Has the first worker run a DuckDB of its own, as a trap would break it for all tests. */
+    let own: KeptDuckDB;
+    beforeEach(() => {
+      own = keepDuckDB();
+      const Shared = Worker;
+      vi.stubGlobal('Worker', function (this: unknown, url: string) {
+        const worker =
+          workers.length > 0
+            ? new Shared(url)
+            : (new own.Worker(url) as unknown as HeldWorker);
+        if (workers.length === 0) workers.push(worker as HeldWorker);
+        return worker;
+      });
+    });
+    afterEach(() => own.end());
+
+    async function breakIt({ duckdb }: Tab) {
+      const connection = await duckdb.connection();
+      const statement = await connection.prepare('SELECT ?::VARCHAR');
+      await expect(statement.query('x'.repeat(2_000_000))).rejects.toThrow(
+        'memory access out of bounds',
+      );
+    }
+
+    it.each([
+      ['the one that runs it', 0],
+      ['another one', 1],
+    ])('is replaced when %s finds out', async (_, finder) => {
+      const ended = vi.spyOn(own.Worker.prototype, 'terminate');
+      const tabs = await openTabs(3);
+      await breakIt(tabs[1]);
+      const failed = {
+        code: 'worker-failed',
+        message:
+          '[ngx-duckkit] The DuckDB worker failed: memory access out of bounds',
+      };
+      await expect(failure(tabs[finder].items())).resolves.toMatchObject(
+        failed,
+      );
+      for (const { duckdb } of tabs) {
+        await until(() => expect(duckdb.status()).toBe('error'));
+        expect(duckdb.error()).toMatchObject(failed);
+      }
+      expect(ended.mock.contexts).toContain(workers[0]);
+      for (const tab of tabs) await expect(tab.items()).resolves.toEqual([]);
+      expect(workers).toHaveLength(2);
+    });
+
+    it('is replaced when a tab cannot even connect', async () => {
+      const [host] = await openTabs(1);
+      await breakIt(host);
+      const next = openTab();
+      await failure(next.items());
+      await expect(next.items()).resolves.toEqual([]);
+      expect(workers).toHaveLength(2);
+    });
+  });
+
   it('gives DuckDB to the others while a page is in the back/forward cache', async () => {
     const [host, guest] = await openTabs(2);
     host.fake.page.dispatchEvent(new Event('pagehide'));

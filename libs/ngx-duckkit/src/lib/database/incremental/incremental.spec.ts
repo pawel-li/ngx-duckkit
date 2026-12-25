@@ -1169,7 +1169,7 @@ describe('DuckDB.refresh() of an incremental table', () => {
   it('starts from the whole table again after the worker failed', async () => {
     const engines = [nodeDuckDB(blocking), nodeDuckDB(blocking)];
     const worker = new AbortController();
-    WORKER_FAILURES.set(engines[0].db, worker.signal);
+    WORKER_FAILURES.set(engines[0].db, worker);
     const { refresh, rows, asked, load } = setup(
       [() => json(ORDERS), () => json([{ id: 1, status: 'x', version: 70 }])],
       [

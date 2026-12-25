@@ -177,7 +177,7 @@ describe('DuckDB.refresh()', () => {
   function failingWorker() {
     const engines = [newEngine(), newEngine()];
     const worker = new AbortController();
-    WORKER_FAILURES.set(engines[0].db, worker.signal);
+    WORKER_FAILURES.set(engines[0].db, worker);
     const failed = new DuckkitError('worker-failed', 'out of memory');
     return { engines, failed, fail: () => worker.abort(failed) };
   }

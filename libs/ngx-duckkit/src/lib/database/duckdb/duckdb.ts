@@ -38,6 +38,7 @@ import { startDuckDB } from '../instantiate/instantiate';
 import { DuckDBInitContext } from '../instantiate/types';
 import { TableRefresher } from '../refresh/refresh';
 import { RefreshOptions } from '../refresh/types';
+import { checkEngine } from '../session/session';
 import { DuckDBSession } from '../session/types';
 import { startTables } from '../tables/tables';
 import { StartedTables } from '../tables/types';
@@ -78,8 +79,8 @@ export function provideDuckDB(
  * An in-browser DuckDB database, running in a Web Worker.
  *
  * DuckDB starts lazily, on the first query. All queries share one connection and run one at a
- * time. When the worker fails, the queries waiting for it reject and the next one starts DuckDB
- * again, `tables` and `init` included. So it does when the tabs of the app share the database, and
+ * time. When the worker fails, or DuckDB breaks inside it, the queries waiting for it reject and the
+ * next one starts DuckDB again, `tables` and `init` included. So it does when the tabs of the app share the database, and
  * the one that ran it closes; there, only a write that was under way rejects.
  *
  * With Zone.js, it starts DuckDB and runs queries outside Angular's zone, so that the messages of
@@ -280,10 +281,13 @@ export class DuckDB {
           end(true);
           return result;
         } catch (cause) {
+          const error = new SqlQueryError(query, cause);
+          // Before the next one gets to it.
+          await checkEngine(session, error, [failure, this.#destroyed.signal]);
           // DuckDB keeps what the statements before the one that failed wrote, and may have done
           // this one before it ended.
-          end(SEVERAL.test(query.text) || failure?.aborted === true);
-          throw new SqlQueryError(query, cause);
+          end(SEVERAL.test(query.text) || failure.aborted);
+          throw error;
         }
       }, signals);
       return read(table, bigint);
@@ -344,19 +348,26 @@ export class DuckDB {
         const before = runs;
         const session = await abortable(this.#start(), [signal]);
         const { failure } = session;
+        const ends = [failure, this.#destroyed.signal];
+        const run = async () => {
+          try {
+            return await task(session, () => void runs++);
+          } catch (error) {
+            // Not for one that is cancelled, which would wait for the answer.
+            await checkEngine(session, error, [signal, ...ends]);
+            throw error;
+          }
+        };
         try {
           // DuckDB-WASM leaves its calls open when the worker ends.
-          return await abortable(
-            task(session, () => void runs++),
-            [failure, this.#destroyed.signal],
-          );
+          return await abortable(run(), ends);
         } catch (error) {
           // tableToRows() does not know the query; name it, as SqlQueryError does.
           if (error instanceof SqlResultError) {
             const { code, columns, message, cause } = error;
             throw new SqlResultError(code, columns, message, { query, cause });
           }
-          const reason = failure?.reason;
+          const { reason } = failure;
           if (error !== reason || !isTabClosed(reason)) throw error;
           if (runs > before && (runs > 1 || !onlyReads(query.text)))
             throw error;
@@ -511,7 +522,9 @@ export class DuckDB {
           },
           destroyed,
         ));
-      const failure = WORKER_FAILURES.get(db);
+      // The app ends a worker of its own itself. We only use its database no more.
+      const failing = WORKER_FAILURES.get(db) ?? new AbortController();
+      const failure = failing.signal;
       const signals = [failure, destroyed];
       throwIfAborted(signals);
       // Before anything is read that another tab may change.
@@ -535,7 +548,7 @@ export class DuckDB {
       throwIfAborted(signals);
 
       // Before any query listens, so that a query started as another rejects gets a new worker.
-      failure?.addEventListener('abort', () => {
+      failure.addEventListener('abort', () => {
         this.#started = undefined;
         if (!isTabClosed(failure.reason)) return this.#fail(failure.reason);
         // Nothing is wrong. The tab that people look at runs DuckDB next, rather than one in the
@@ -547,7 +560,16 @@ export class DuckDB {
       for (const table of started.old) void this.#refreshOld(table, signals);
       const { bigint } = this.#options;
       const queue = new TaskQueue();
-      return { ...context, ...started, queue, failure, destroyed, bigint };
+      const fail = (error: DuckkitError) => failing.abort(error);
+      return {
+        ...context,
+        ...started,
+        queue,
+        failure,
+        fail,
+        destroyed,
+        bigint,
+      };
     } catch (error) {
       if (db) await this.#release(db, connecting);
       throw error;

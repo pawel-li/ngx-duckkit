@@ -8,6 +8,7 @@ import { SqlQueryError, reasonOf } from '../errors/errors';
 import { isEmptyArray } from '../files/files';
 import { DuckDBTableFile } from '../files/types';
 import { createTable, download, getFile, optionsOf } from '../tables/tables';
+import { checkEngine } from '../session/session';
 import {
   DuckDBIncrementalRefresh,
   DuckDBTableOptions,
@@ -61,7 +62,7 @@ export class TableRefresher {
         return;
       } catch (cause) {
         // The next tab that runs DuckDB can do it all the same.
-        if (isTabClosed(failure?.reason)) continue;
+        if (isTabClosed(failure.reason)) continue;
         throwIfAborted(signals);
         throw new DuckkitError(
           DUCKKIT_ERROR_CODE.REFRESH_FAILED,
@@ -169,9 +170,12 @@ export class TableRefresher {
     try {
       // DuckDB-WASM leaves it open when the worker fails.
       return await abortable(write(end), signals);
+    } catch (error) {
+      await checkEngine(session, error, signals);
+      throw error;
     } finally {
       // DuckDB may have done it, and ended before it said so.
-      end(session.failure?.aborted === true);
+      end(session.failure.aborted);
     }
   }
 

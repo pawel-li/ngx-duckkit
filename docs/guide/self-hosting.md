@@ -101,6 +101,6 @@ If you do not serve the [extensions](#extensions) yourself, also allow `https://
 
 This happens when the browser is offline, for example. The query that needs the extension fails.
 
-In some browsers, later queries that need it then fail with an unclear message, such as `function signature mismatch`, until the page is loaded again. The [`SqlQueryError`](/guide/errors#sqlqueryerror) says what is behind it. Queries that need no extension still work.
+The message can be unclear, such as `function signature mismatch`. The [`SqlQueryError`](/guide/errors#sqlqueryerror) says what is behind it. Queries that need no extension still work, and your tables stay. Once the extension can download, the query works, without a reload.
 
 To have an extension ready before people go offline, load it in `init`: `LOAD parquet`.
