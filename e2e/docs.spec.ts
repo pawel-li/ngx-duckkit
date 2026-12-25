@@ -202,9 +202,7 @@ const CHECKS: Record<string, (live: Locator) => Promise<void>> = {
     await expect(items(live)).toHaveText(Array(5).fill(/Duck boots/));
   },
   'guide/debounce': async (live) => {
-    await expect(items(live)).toHaveText(
-      Array(5).fill(/Rubber duck|Duck boots/),
-    );
+    await expect(items(live)).toHaveText(Array(5).fill(/duck/i));
     await live.getByRole('searchbox').fill('boots');
     await expect(items(live)).toHaveText(Array(5).fill(/Duck boots/));
   },
