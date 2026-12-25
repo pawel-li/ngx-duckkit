@@ -167,6 +167,17 @@ describe('DkEditor', () => {
     expect(diagnosticCount(view.state)).toBe(1);
   });
 
+  it('clamps a negative error position safely to the start of the text', async () => {
+    host.value.set('SELECT 1');
+    host.error.set({ message: 'err', position: -1 });
+    await fixture.whenStable();
+    const marks: unknown[] = [];
+    forEachDiagnostic(view.state, (d, from, to) =>
+      marks.push([d.message, from, to]),
+    );
+    expect(marks).toEqual([['err', 0, 6]]);
+  });
+
   it('marks nothing for an error without a place', async () => {
     host.error.set({ message: 'No' });
     await fixture.whenStable();

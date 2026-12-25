@@ -172,22 +172,25 @@ async function runOn(
     // transaction, so that its COMMIT keeps nothing and does not say so.
     // Nor can it be stopped, once it runs.
     signal?.throwIfAborted();
-    return [await connection.query(text)];
+    const tables = [await connection.query(text)];
+    // Clear mayHaveBegun immediately if the statement ended the transaction (COMMIT/ROLLBACK/etc.).
+    await inTransaction(opened);
+    return tables;
   }
-  opened.mayHaveBegun = statement.begins;
+  let tables: readonly ArrowTable[] | undefined;
   const set = PLAIN_SET.exec(statement.code)?.[0];
   if (set !== undefined) {
     // A plain SET changes some settings, such as `default_null_order`, for every connection.
     const session = `${set} SESSION${text.slice(set.length)}`;
     try {
-      return [await connection.query(session)];
+      tables = [await connection.query(session)];
     } catch {
       // It has no value per connection, as `threads`, or it is wrong: then this says how.
     }
   } else {
     const streamed = await toStreamed(connection, statement, text);
     try {
-      if (streamed) return await stream(connection, streamed, signal);
+      if (streamed) tables = await stream(connection, streamed, signal);
     } catch (error) {
       // Streaming reports these in another shape. What does not parse has not run.
       const parsed = !(error as Error).message?.startsWith(
@@ -196,9 +199,13 @@ async function runOn(
       if (parsed && streamed === text) throw error;
     }
   }
-  // Not what was just cancelled, nor what nobody waits for: this one cannot be stopped.
-  signal?.throwIfAborted();
-  return [await connection.query(text)];
+  if (!tables) {
+    // Not what was just cancelled, nor what nobody waits for: this one cannot be stopped.
+    signal?.throwIfAborted();
+    tables = [await connection.query(text)];
+  }
+  if (statement.begins) opened.mayHaveBegun = true;
+  return tables;
 }
 
 async function inTransaction(opened: Opened): Promise<boolean> {

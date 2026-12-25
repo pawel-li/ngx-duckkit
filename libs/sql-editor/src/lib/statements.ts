@@ -72,16 +72,21 @@ export function splitStatements(text: string): SqlStatement[] {
   });
 }
 
-/**
- * The statement with at most this many rows, so that `SELECT * FROM` a huge table does not fill
- * the browser's memory. DuckDB keeps the order of the statement inside.
- */
-export function limitRows(statement: SqlStatement, limit: number): string {
+/** Checks that a row limit is a whole number from 0. */
+export function assertLimit(limit: number): void {
   if (!Number.isInteger(limit) || limit < 0) {
     throw new RangeError(
       `[ngx-duckkit-sql-editor] The limit must be a whole number from 0, not ${limit}.`,
     );
   }
+}
+
+/**
+ * The statement with at most this many rows, so that `SELECT * FROM` a huge table does not fill
+ * the browser's memory. DuckDB keeps the order of the statement inside.
+ */
+export function limitRows(statement: SqlStatement, limit: number): string {
+  assertLimit(limit);
   return `${LIMIT_PREFIX}${statement.text}) LIMIT ${limit}`;
 }
 

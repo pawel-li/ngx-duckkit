@@ -227,6 +227,28 @@ describe('SeparateConnection', () => {
       });
     });
 
+    it('does not claim a transaction is gone after a syntax-invalid BEGIN', async () => {
+      const { run, closeTab } = setupTwo();
+      await expect(run('BEGIN INVALID')).rejects.toThrow();
+      closeTab();
+      await expect(run('SELECT 1 AS a')).resolves.toMatchObject({
+        rows: [{ a: 1 }],
+      });
+    });
+
+    it.each(['COMMIT', 'ROLLBACK'])(
+      'does not claim a transaction is gone after BEGIN and %s',
+      async (end) => {
+        const { run, closeTab } = setupTwo();
+        await run('BEGIN');
+        await run(end);
+        closeTab();
+        await expect(run('SELECT 1 AS a')).resolves.toMatchObject({
+          rows: [{ a: 1 }],
+        });
+      },
+    );
+
     it.each([
       ['runs what was under way again, if it only reads', 'SELECT 1 AS a', 1],
       [
