@@ -36,12 +36,12 @@ This is the part that makes the tables. Give it options here:
 
 <Example name="components/upload-options" region="importer" live />
 
-| Option       | What it does                                                                                                              |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------- |
-| `onConflict` | When there is a table with that name: `'rename'` makes `sales_2`, `'replace'` replaces it. `'rename'` if you leave it out |
-| `schema`     | The schema for the tables. `main` if you leave it out                                                                     |
-| `readers`    | Which files to read, and the DuckDB function for each. CSV, TSV, Parquet, JSON and JSON Lines if you leave it out         |
-| `injector`   | Only when you call it outside a class field or a constructor                                                              |
+| Option       | What it does                                                                                                                                                            |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `onConflict` | When there is a table with that name: `'rename'` makes `sales_2`, `'replace'` replaces it. `'rename'` if you leave it out                                               |
+| `schema`     | The schema for the tables. `main` if you leave it out                                                                                                                   |
+| `readers`    | Which files to read, and the DuckDB function for each. CSV, TSV, Parquet, JSON and JSON Lines if you leave it out. To add to these, start with `FILE_READERS`, as above |
+| `injector`   | Only when you call it outside a class field or a constructor                                                                                                            |
 
 It gives you:
 

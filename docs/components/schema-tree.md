@@ -43,6 +43,8 @@ Call it in a class field or a constructor, or give it an `injector`.
 | `dataType`, `nullable` | For a column                                                |
 | `rowCount`             | For a table: about how many rows it has                     |
 
+`toSchemaTree(rows)` makes such a tree from rows of your own, one for each column. Their type is `SchemaRow`.
+
 ## dk-schema-tree {#dk-schema-tree}
 
 | Input or output      | What it is for                                                                                                    |

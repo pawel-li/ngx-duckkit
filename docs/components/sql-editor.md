@@ -125,3 +125,5 @@ The words of the SQL have classes for your colors: `tok-keyword`, `tok-string`, 
 The Tab key leaves the editor, which people who only use a keyboard need. To indent with it, add `keymap.of([indentWithTab])` from CodeMirror to `extensions`.
 
 In the styled component, all of this is in `editor()`: `viewChild.required(SqlEditor)` gives you the component, and its `editor()` is the `dkEditor` inside.
+
+Do you have a CodeMirror editor of your own already? `sql({ dialect: duckdbDialect })` gives it the words of DuckDB. `sql` is from `@codemirror/lang-sql`, and `duckdbDialect` from `ngx-duckkit-sql-editor`.
