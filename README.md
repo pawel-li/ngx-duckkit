@@ -99,18 +99,20 @@ src/
       keep-previous/     a resource that holds its last value while loading
     database/            DuckDB-WASM inside Angular
       duckdb/            the DuckDB service and provideDuckDB()
-      instantiate/       starts DuckDB-WASM in a Web Worker
-      opfs/              opfs(), which keeps the database after a reload
-      tabs/              has the tabs of an app share that database
-      tables/            loads the tables given to provideDuckDB()
-      from-http/         fromHttp(), a table through HttpClient
-      loads/             notes when each of those tables was loaded, and up to which version
-      refresh/           DuckDB.refresh(), which loads one of them again
-      changes/           merges the rows that changed on the server into a table
+      refresh/           DuckDB.refresh(), which loads one of the tables again
+      session/           the type of what the service needs of a DuckDB that has started
       to-file/           DuckDB.toFile(), which gives the rows of a query as a file
+      from-http/         fromHttp(), a table through HttpClient
+      incremental/       incremental(), which merges the rows that changed on the server into a table
+      tables/            loads the tables given to provideDuckDB()
+      loads/             notes when each of those tables was loaded, and up to which version
+      opfs/              opfs(), which keeps the database after a reload
+      instantiate/       starts DuckDB-WASM in a Web Worker
+      tabs/              has the tabs of an app share the database of opfs()
       catalog/           names of tables, schemas and columns
-      files/             gives DuckDB a file while it reads it
+      files/             the file formats, and gives DuckDB a file while it reads it
       statements/        runs settings for the whole database
+      errors/            the errors for a start or a query that fails
     core/                plain TypeScript: no Angular, no DuckDB-WASM
       sql/               the sql`` tag, which turns values into query parameters
       rows/              turns DuckDB's Arrow results into plain objects
@@ -121,7 +123,9 @@ src/
 testing/src/             `ngx-duckkit/testing`: DuckDB in Node, for the tests of apps
 ```
 
-A layer imports only from the layers below it: `resource` → `database` → `core`. A query runs through them in that order: `sqlResource()` hands its query function the `sql` tag to build it with, `DuckDB` runs it in the worker, `rows` turns the result into plain objects, and `schema` checks them when a parser is given.
+A layer imports only from the layers below it: `resource` → `database` → `core`. The folders of `database/` are in order too, as listed here: each imports only from those below it, so that they never need each other in a circle.
+
+A query runs through the layers in that order: `sqlResource()` hands its query function the `sql` tag to build it with, `DuckDB` runs it in the worker, `rows` turns the result into plain objects, and `schema` checks them when a parser is given.
 
 Inside a folder:
 
@@ -137,9 +141,12 @@ A folder only has `types.ts` or `constants.ts` when it needs one. `npm run lint`
 - a type, interface or constant declared outside its folder's `types.ts` or `constants.ts`
 - an `enum` anywhere: use a union type instead
 - code in `types.ts`, or functions and classes in `constants.ts`
-- a file that is not inside a module folder of `core/`, `database/` or `resource/`
+- a file that is not inside a module folder of `core/`, `database/` or `resource/`, or that is in a folder of `database/` without a place in the order
 - an import that goes up a layer: `database/` importing from `resource/`, or `core/` importing from either
+- an import that goes up inside `database/`, from a folder to one above it
 - an `@angular/*` or `@duckdb/*` import in `core/`
+
+The order of `database/` is the list `DATABASE_FOLDERS` in that file, from the bottom up. A new folder needs a place in it.
 
 Specs are exempt from the declaration and import rules, so a test can use whatever it needs.
 
@@ -225,6 +232,8 @@ Nx caches test, lint and build results and replays them when nothing changed; ad
 
 The unit tests cannot cover the Web Worker, so `e2e` does. It packs every library, installs them in a clean Angular app outside this workspace, copies a component into it, and runs that app in Chromium, Firefox and WebKit: queries, a worker that crashes or does not load, files, keys and the SQL editor. It also tests the workbench, with an accessibility check of each style. And it runs every example in the built docs.
 
+The app is built a second time with DuckDB 2, the pre-release that `opfs()` needs. There it also tests what stays after a reload, and several tabs with one database.
+
 ```bash
 # Once: download the browsers
 npx playwright install chromium firefox webkit
@@ -246,6 +255,8 @@ npx nx run-many -t lint test build
 npm run build:docs
 ```
 
+CI then installs DuckDB 2, and runs all unit tests again: see [ci.yml](.github/workflows/ci.yml).
+
 #### Trying the built library in another app
 
 ```bash
@@ -254,7 +265,7 @@ npm run build
 cd dist/libs/ngx-duckkit && npm pack
 
 # In the other Angular 22 app: install the tarball and the DuckDB peer dependency
-npm install /path/to/ngx-duckkit-0.1.0.tgz @duckdb/duckdb-wasm
+npm install /path/to/ngx-duckkit-<version>.tgz @duckdb/duckdb-wasm
 ```
 
 A tarball installs like a published package. `npm link` can make the other app load this workspace's copy of `@angular/core` as well as its own, which breaks dependency injection.
@@ -262,6 +273,8 @@ A tarball installs like a published package. `npm link` can make the other app l
 ## Releasing
 
 Releases use [Nx Release](https://nx.dev/features/manage-releases). The four packages share one version, and each release is tagged `vX.Y.Z`. The next version comes from [Conventional Commits](https://www.conventionalcommits.org). While the version is `0.x`, `feat:` and `fix:` bump the patch number and breaking changes bump the minor; from 1.0 on, normal semver applies.
+
+The component packages use what is inside `ngx-duckkit`, so each needs exactly the version that it was released with. The release writes that version into their `peerDependencies`, and `ng update ngx-duckkit` updates all the packages that an app has.
 
 ```bash
 npm run release              # build, bump the version, update CHANGELOG.md, commit and tag
@@ -272,11 +285,11 @@ Add `-- --dry-run` to preview a release without changing anything.
 
 ### CI/CD
 
-| Workflow      | Runs on                         | What it does                                                                   |
-| ------------- | ------------------------------- | ------------------------------------------------------------------------------ |
-| `ci.yml`      | pull requests, pushes to `main` | Lints, tests and builds every project and the docs, and runs the browser tests |
-| `publish.yml` | `v*` tags                       | Tests the package in browsers and publishes it to npm via trusted publishing   |
-| `docs.yml`    | pushes to `main`                | Builds the docs with their live examples and deploys them to GitHub Pages      |
+| Workflow      | Runs on                         | What it does                                                                                            |
+| ------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `ci.yml`      | pull requests, pushes to `main` | Lints, tests and builds every project and the docs, tests again on DuckDB 2, and runs the browser tests |
+| `publish.yml` | `v*` tags                       | Tests the package in browsers and publishes it to npm via trusted publishing                            |
+| `docs.yml`    | pushes to `main`                | Builds the docs with their live examples and deploys them to GitHub Pages                               |
 
 ### One-time setup
 

@@ -154,6 +154,7 @@ describe('limitRows', () => {
       `near "'a) LIMIT 6"`,
     ],
     ['SELECT 1 +', 10, 'error at or near ")"', 'error at end of input'],
+    ["SELECT ')' +", 12, 'error at or near ")"', 'error at end of input'],
     ['SELECT 1)', 9, 'error at or near ")"', 'error at or near ")"'],
     ['SELECT ) + 1', 7, 'error at or near ")"', 'error at or near ")"'],
   ])(

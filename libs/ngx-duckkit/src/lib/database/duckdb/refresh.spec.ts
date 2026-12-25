@@ -14,12 +14,14 @@ import { TestBed } from '@angular/core/testing';
 import { nodeDuckDB, startBlockingDuckDB } from '../../../testing/node-duckdb';
 import { DuckkitError } from '../../core/errors/errors';
 import { sql, sqlIdentifier } from '../../core/sql/sql';
+import { SqlQueryError } from '../errors/errors';
+import { DuckDBTableFile } from '../files/types';
 import { fromHttp } from '../from-http/from-http';
 import { WORKER_FAILURES } from '../instantiate/constants';
-import { DuckDBTableFile, DuckDBTableLoader } from '../tables/types';
+import { DuckDBInitContext } from '../instantiate/types';
+import { DuckDBTableLoader } from '../tables/types';
 import { DuckDB, provideDuckDB } from './duckdb';
-import { SqlQueryError } from './errors';
-import { DuckDBInitContext, DuckDBOptions } from './types';
+import { DuckDBOptions } from './types';
 
 interface Deferred<T> {
   promise: Promise<T>;

@@ -1,21 +1,21 @@
 import { tableToRows } from '../../core/rows/rows';
 import { sqlIdentifier, sqlString } from '../../core/sql/sql';
 import { currentSchema } from '../catalog/catalog';
-import { DuckDBTableOptions, TableTarget } from '../tables/types';
+import { TableTarget } from '../catalog/types';
 import { LIBRARY_SCHEMA } from './constants';
-import { LoadsTable, TableLoad } from './types';
+import { LoadOptions, LoadsTable, TableLoad } from './types';
 
 /**
  * Remembers when each of the `tables` was loaded, and up to which version, for those with options
  * that go by it. In a table of the database too, when that is kept for the next visit.
  */
 export class TableLoads {
-  readonly #tables: ReadonlyMap<string, DuckDBTableOptions>;
+  readonly #tables: ReadonlyMap<string, LoadOptions>;
   readonly #table: LoadsTable | undefined;
   readonly #loads = new Map<string, TableLoad>();
 
   constructor(
-    tables: ReadonlyMap<string, DuckDBTableOptions> = new Map(),
+    tables: ReadonlyMap<string, LoadOptions> = new Map(),
     table?: LoadsTable,
   ) {
     this.#tables = tables;
@@ -48,7 +48,7 @@ export class TableLoads {
   }
 
   /** Whether a table was loaded longer ago than its `maxAge`. */
-  isOld(name: string, { maxAge }: DuckDBTableOptions): boolean {
+  isOld(name: string, { maxAge }: LoadOptions): boolean {
     if (maxAge === undefined) return false;
     const age = Date.now() - (this.#loads.get(name)?.loadedAt ?? NaN);
     // Also when nobody knows, or when the clock was ahead then.
@@ -57,7 +57,7 @@ export class TableLoads {
 
   async set(
     name: string,
-    options: DuckDBTableOptions,
+    options: LoadOptions,
     { loadedAt, since }: TableLoad,
   ): Promise<void> {
     if (!isNoted(options)) return;
@@ -76,7 +76,7 @@ export class TableLoads {
   /** Replaces a table with `create`, which gives the version that its new rows reach. */
   async replace(
     name: string,
-    options: DuckDBTableOptions,
+    options: LoadOptions,
     loadedAt: number,
     create: () => Promise<string | undefined>,
   ): Promise<void> {
@@ -92,7 +92,7 @@ export class TableLoads {
 
 /** The loads from earlier visits, from a table that is created if some of `tables` go by them. */
 export async function readLoads(
-  tables: ReadonlyMap<string, DuckDBTableOptions>,
+  tables: ReadonlyMap<string, LoadOptions>,
   target: TableTarget,
 ): Promise<TableLoads> {
   if (![...tables.values()].some(isNoted)) return new TableLoads();
@@ -110,7 +110,7 @@ export async function readLoads(
   return loads;
 }
 
-function isNoted({ maxAge, incremental }: DuckDBTableOptions): boolean {
+function isNoted({ maxAge, incremental }: LoadOptions): boolean {
   return maxAge !== undefined || incremental !== undefined;
 }
 

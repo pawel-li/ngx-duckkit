@@ -1,7 +1,7 @@
 import type { AsyncDuckDB, DuckDBConfig } from '@duckdb/duckdb-wasm';
 import { DUCKKIT_ERROR_CODE } from '../../core/errors/constants';
 import { messageOf } from '../../core/errors/errors';
-import { DuckDBStartError } from '../instantiate/errors';
+import { DuckDBStartError } from '../errors/errors';
 import { DuckDBStorage } from '../instantiate/types';
 import { runStatements } from '../statements/statements';
 import { DatabaseTabs } from '../tabs/tabs';

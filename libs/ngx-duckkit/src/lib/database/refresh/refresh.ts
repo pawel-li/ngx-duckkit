@@ -4,20 +4,11 @@ import { DuckkitError, isTabClosed } from '../../core/errors/errors';
 import { toSqlQuery } from '../../core/sql/sql';
 import { abortable, throwIfAborted } from '../../core/tasks/tasks';
 import { tableName } from '../catalog/catalog';
-import { mergeChanges } from '../changes/changes';
-import { SqlQueryError, reasonOf } from '../duckdb/errors';
-import {
-  createTable,
-  download,
-  getFile,
-  isEmptyArray,
-  optionsOf,
-} from '../tables/tables';
-import {
-  DuckDBIncrementalRefresh,
-  DuckDBTableFile,
-  DuckDBTableSource,
-} from '../tables/types';
+import { SqlQueryError, reasonOf } from '../errors/errors';
+import { isEmptyArray } from '../files/files';
+import { DuckDBTableFile } from '../files/types';
+import { createTable, download, getFile, optionsOf } from '../tables/tables';
+import { DuckDBIncrementalRefresh, DuckDBTableSource } from '../tables/types';
 import { Refresh, RefreshHost, RefreshOptions } from './types';
 
 /**
@@ -148,10 +139,7 @@ export class TableRefresher {
     return session.queue.run(async () => {
       if (this.#isLate(refresh)) return true;
       return this.#write(refresh, async (end) => {
-        const merged =
-          file.data.byteLength === 0 || isEmptyArray(file)
-            ? { changed: false, since }
-            : await mergeChanges(name, file, incremental, target, signals);
+        const merged = await incremental.merge(name, file, target, signals);
         if (!merged) return false;
         this.#done.set(name, call);
         end(merged.changed);

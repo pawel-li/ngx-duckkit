@@ -1,7 +1,6 @@
 import { tableToRows } from '../../core/rows/rows';
 import { sqlIdentifier } from '../../core/sql/sql';
-import { TableTarget } from '../tables/types';
-import { TableColumn, TableSchema } from './types';
+import { TableColumn, TableSchema, TableTarget } from './types';
 
 /** The quoted name of a table, with its schema when that need not be the current one. */
 export function tableName(name: string, schema?: TableSchema): string {

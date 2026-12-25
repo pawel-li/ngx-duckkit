@@ -1,4 +1,4 @@
-import { DuckDBTableFormat } from '../tables/types';
+import { DuckDBTableFormat } from '../files/types';
 
 /** Options for {@link fromHttp}. */
 export interface FromHttpOptions {

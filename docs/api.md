@@ -47,11 +47,11 @@ On a route, it also goes on when people leave the route, because Angular keeps t
 
 In `tables`, an object in place of a source can have these:
 
-| Option        | What it does                                                                                                                                            |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `source`      | Where the whole table comes from                                                                                                                        |
-| `maxAge`      | How old the table may be when DuckDB starts, in milliseconds. It needs `storage`. See [Refreshing old tables](/guide/persistence#max-age)               |
-| `incremental` | `{ changes, key, version, deleted }`: how `refresh()` gets only the rows that changed. See [Getting only what changed](/guide/loading-data#incremental) |
+| Option        | What it does                                                                                                                                                     |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `source`      | Where the whole table comes from                                                                                                                                 |
+| `maxAge`      | How old the table may be when DuckDB starts, in milliseconds. It needs `storage`. See [Refreshing old tables](/guide/persistence#max-age)                        |
+| `incremental` | `incremental({ changes, key, version, deleted })`: `refresh()` gets only the rows that changed. See [Getting only what changed](/guide/loading-data#incremental) |
 
 ## DuckDB {#duckdb}
 
@@ -61,7 +61,7 @@ Inject it to write, to run a query once, or to use the DuckDB-WASM API.
 | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `query<Row>(sql, options)`   | A promise of the rows. It fails with one of the [errors](/guide/errors). With `{ signal }` you can stop waiting for it, but DuckDB [goes on](/guide/good-to-know#one-connection). With `{ changes: ['orders'] }` you say which tables it [writes to](/guide/queries#changes) |
 | `toFile(sql, name, options)` | A promise of the rows as a `File`: CSV, Parquet or JSON, by the end of the name. Takes a `signal` too. See [Saving rows as a file](/guide/results#to-file)                                                                                                                   |
-| `refresh(table, options)`    | Loads one of your `tables` again, and replaces it. See [Loading newer data](/guide/loading-data#loading-newer-data). An `incremental` table gets [only what changed](/guide/loading-data#incremental), unless you add `{ full: true }`                                       |
+| `refresh(table, options)`    | Loads one of your `tables` again, and replaces it. See [Loading newer data](/guide/loading-data#loading-newer-data). A table with `incremental()` gets [only what changed](/guide/loading-data#incremental), unless you add `{ full: true }`                                 |
 | `status()`                   | `'idle'`, `'loading'`, `'ready'` or `'error'`                                                                                                                                                                                                                                |
 | `error()`                    | Why the status is `'error'`. The next query tries again                                                                                                                                                                                                                      |
 | `database()`                 | A promise of DuckDB-WASM's `AsyncDuckDB`, to register files or insert Arrow tables                                                                                                                                                                                           |
@@ -83,6 +83,7 @@ Inject it to write, to run a query once, or to use the DuckDB-WASM API.
 | Export                       | What it does                                                                                                                         |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
 | `fromHttp(url, { format })`  | Loads a table with Angular's `HttpClient`. See [From your own API](/guide/loading-data#from-your-own-api)                            |
+| `incremental(options)`       | Has `refresh()` get only the rows of a table that changed. See [Getting only what changed](/guide/loading-data#incremental)          |
 | `opfs(name, options)`        | Keeps the database in the browser, for one tab at a time, or for all with `{ shared: true }`. See [Keeping data](/guide/persistence) |
 | `selfHostedBundles(folder)`  | Takes the files of DuckDB from your own site. See [Serving DuckDB yourself](/guide/self-hosting)                                     |
 | `instantiateDuckDB(options)` | Starts DuckDB-WASM without Angular. Takes `bundles`, `extensions`, `config`, `storage` and `logger`                                  |
@@ -117,15 +118,15 @@ These are for the Angular CLI.
 
 ::: details Every type, for code that needs to name one
 
-| For             | Types                                                                                                                                                                                       |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sqlResource()` | `SqlResourceQuery`, `SqlResourceContext`, `SqlResourceOptions`                                                                                                                              |
-| SQL             | `SqlTag`, `SqlQuery`, `SqlQueryInit`, `SqlInput`, `SqlParam`, `SqlValue`                                                                                                                    |
-| Rows            | `SqlRow`, `SqlColumn`, `SqlColumnType`, `BigIntMode`, `ArrowTable`                                                                                                                          |
-| Schemas         | `SqlRowParser`, `SqlRowSchema`, `StandardSchemaV1`, `StandardSchemaV1Issue`                                                                                                                 |
-| Database        | `DuckDBOptions`, `DuckDBInitContext`, `DuckDBStatus`, `QueryOptions`, `RefreshOptions`, `InstantiateDuckDBOptions`, `DuckDBStorage`, `OpfsOptions`                                          |
-| Tables          | `DuckDBTables`, `DuckDBTableOptions`, `DuckDBIncrementalRefresh`, `DuckDBTableSource`, `DuckDBTableLoader`, `DuckDBTableContext`, `DuckDBTableFile`, `DuckDBTableFormat`, `FromHttpOptions` |
-| Errors          | `DuckkitErrorCode`, `DuckDBStartErrorCode`, `SqlResultErrorCode`                                                                                                                            |
-| Testing         | `DuckDBTestingOptions`                                                                                                                                                                      |
+| For             | Types                                                                                                                                                                                                             |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sqlResource()` | `SqlResourceQuery`, `SqlResourceContext`, `SqlResourceOptions`                                                                                                                                                    |
+| SQL             | `SqlTag`, `SqlQuery`, `SqlQueryInit`, `SqlInput`, `SqlParam`, `SqlValue`                                                                                                                                          |
+| Rows            | `SqlRow`, `SqlColumn`, `SqlColumnType`, `BigIntMode`, `ArrowTable`                                                                                                                                                |
+| Schemas         | `SqlRowParser`, `SqlRowSchema`, `StandardSchemaV1`, `StandardSchemaV1Issue`                                                                                                                                       |
+| Database        | `DuckDBOptions`, `DuckDBInitContext`, `DuckDBStatus`, `QueryOptions`, `RefreshOptions`, `InstantiateDuckDBOptions`, `DuckDBStorage`, `OpfsOptions`                                                                |
+| Tables          | `DuckDBTables`, `DuckDBTableOptions`, `DuckDBIncrementalRefresh`, `IncrementalOptions`, `DuckDBTableSource`, `DuckDBTableLoader`, `DuckDBTableContext`, `DuckDBTableFile`, `DuckDBTableFormat`, `FromHttpOptions` |
+| Errors          | `DuckkitErrorCode`, `DuckDBStartErrorCode`, `SqlResultErrorCode`                                                                                                                                                  |
+| Testing         | `DuckDBTestingOptions`                                                                                                                                                                                            |
 
 :::

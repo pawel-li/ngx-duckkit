@@ -1,5 +1,11 @@
 import { ArrowTable } from '../../core/rows/types';
 
+/** The options of a table that its loads go by. */
+export interface LoadOptions {
+  readonly maxAge?: number;
+  readonly incremental?: { readonly version: string };
+}
+
 /** What is known of the last load of a table. */
 export interface TableLoad {
   /** When its rows were asked for, in epoch milliseconds. */

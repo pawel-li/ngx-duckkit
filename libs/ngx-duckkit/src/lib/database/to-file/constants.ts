@@ -1,4 +1,4 @@
-import { DuckDBTableFormat } from '../tables/types';
+import { DuckDBTableFormat } from '../files/types';
 
 /** How DuckDB writes each format, and the MIME type of its files. */
 export const FILE_WRITERS: Readonly<

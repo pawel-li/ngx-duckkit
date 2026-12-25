@@ -1,6 +1,6 @@
 import { HttpClient } from '@angular/common/http';
 import { inject } from '@angular/core';
-import { formatOf } from '../tables/tables';
+import { formatOf } from '../files/files';
 import { DuckDBTableLoader } from '../tables/types';
 import { FromHttpOptions } from './types';
 

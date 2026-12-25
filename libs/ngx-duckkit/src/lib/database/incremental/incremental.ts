@@ -3,25 +3,52 @@ import { sqlIdentifier, sqlString } from '../../core/sql/sql';
 import { throwIfAborted } from '../../core/tasks/tasks';
 import { AbortSignals } from '../../core/tasks/types';
 import { columnsOf, findColumn, foldCase, tableName } from '../catalog/catalog';
-import { TableColumn } from '../catalog/types';
-import { tableReader, withFile } from '../files/files';
-import { TABLE_READERS } from '../tables/constants';
-import {
-  DuckDBIncrementalRefresh,
-  DuckDBTableFile,
-  TableTarget,
-} from '../tables/types';
+import { TableColumn, TableTarget } from '../catalog/types';
+import { TABLE_READERS } from '../files/constants';
+import { isEmptyArray, tableReader, withFile } from '../files/files';
+import { DuckDBTableFile } from '../files/types';
+import { DuckDBIncrementalRefresh, MergedChanges } from '../tables/types';
 import { CHANGES, CHANGES_READER_OPTIONS, DELETED, PLACE } from './constants';
-import { MergedChanges } from './types';
+import { IncrementalOptions } from './types';
 
 /**
- * Creates a table that is refreshed by its changes from `file`, which goes after `FROM`. Gives
- * the highest version in it.
+ * Has `DuckDB.refresh()` get only the rows of a table that changed, and merge them into it. For the
+ * `incremental` option of one of the `tables` of `provideDuckDB()`; without it, none of this code
+ * is in your app.
+ *
+ * @example
+ * ```ts
+ * provideDuckDB({
+ *   tables: {
+ *     orders: {
+ *       source: '/api/orders.parquet',
+ *       incremental: incremental({
+ *         changes: (since) => `/api/orders/changes.json?since=${since}`,
+ *         key: 'id',
+ *         version: 'updated_at',
+ *       }),
+ *     },
+ *   },
+ * });
+ * ```
  */
-export async function createWithVersion(
+export function incremental(
+  options: IncrementalOptions,
+): DuckDBIncrementalRefresh {
+  const { changes, version } = options;
+  return {
+    version,
+    changes,
+    create: (table, file, target) => create(table, file, options, target),
+    merge: (name, file, target, signals) =>
+      merge(name, file, options, target, signals),
+  };
+}
+
+async function create(
   table: string,
   file: string,
-  { key, version, deleted }: DuckDBIncrementalRefresh,
+  { key, version, deleted }: IncrementalOptions,
   target: TableTarget,
 ): Promise<string | undefined> {
   const columns = await columnsOf(`FROM ${file}`, target);
@@ -44,13 +71,15 @@ export async function createWithVersion(
  * Gives `undefined`, and leaves the table alone, when the changes do not fit its columns, as
  * DuckDB chose their types by the rows that it had. Then the whole table has to be loaded again.
  */
-export function mergeChanges(
+async function merge(
   name: string,
   file: DuckDBTableFile,
-  { key, version, deleted }: DuckDBIncrementalRefresh,
+  { key, version, deleted }: IncrementalOptions,
   target: TableTarget,
   signals: AbortSignals,
 ): Promise<MergedChanges | undefined> {
+  if (file.data.byteLength === 0 || isEmptyArray(file))
+    return { changed: false, since: undefined };
   return withFile(target.db, file.data, async (path) => {
     throwIfAborted(signals);
     const table = tableName(name, target.schema);

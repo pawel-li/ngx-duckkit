@@ -27,7 +27,6 @@ const UNSUPPORTED_DATABASE = {
   reset: NEW_DATABASE,
   instantiate: NEW_DATABASE,
   detach: 'It has no worker.',
-  isDetached: 'It has no worker.',
   connectInternal: USE_CONNECTION,
   disconnect: USE_CONNECTION,
   runQuery: USE_CONNECTION,
@@ -127,6 +126,7 @@ export function asyncDuckDB(blocking: BlockingDuckDB): AsyncDuckDB {
       terminated = true;
       for (const close of connections) close();
     },
+    isDetached: () => terminated,
     ping: () => call(() => null),
     getVersion: () => call(() => blocking.getVersion()),
     getFeatureFlags: () => call(() => blocking.getFeatureFlags()),

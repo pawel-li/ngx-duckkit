@@ -10,11 +10,13 @@ import { nodeDuckDB, startBlockingDuckDB } from '../../../testing/node-duckdb';
 import { DuckkitError } from '../../core/errors/errors';
 import { sql, sqlIdentifier } from '../../core/sql/sql';
 import { DuckDB, provideDuckDB } from '../duckdb/duckdb';
-import { DuckDBInitContext, DuckDBOptions } from '../duckdb/types';
+import { DuckDBOptions } from '../duckdb/types';
+import { DuckDBStartError } from '../errors/errors';
+import { formatOf, isEmptyArray } from '../files/files';
+import { DuckDBTableFile } from '../files/types';
 import { WORKER_FAILURES } from '../instantiate/constants';
-import { DuckDBStartError } from '../instantiate/errors';
-import { formatOf, isEmptyArray, missingTables } from './tables';
-import { DuckDBTableFile } from './types';
+import { DuckDBInitContext } from '../instantiate/types';
+import { missingTables } from './tables';
 
 type Blocking = Awaited<ReturnType<typeof startBlockingDuckDB>>;
 

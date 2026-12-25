@@ -7,12 +7,14 @@ import { TestBed } from '@angular/core/testing';
 import { textOf } from '../../../testing/files';
 import { KeptDuckDB, keepDuckDB } from '../../../testing/node-duckdb';
 import { fakeBrowser } from '../../../testing/tabs';
+import { tableToRows } from '../../core/rows/rows';
 import { sql, toSqlQuery } from '../../core/sql/sql';
+import { SqlQueryError } from '../errors/errors';
+import { DuckDBTableFile } from '../files/types';
+import { incremental } from '../incremental/incremental';
 import { selfHostedBundles } from '../instantiate/instantiate';
-import { DuckDBTableFile } from '../tables/types';
 import { DatabaseTabs } from '../tabs/tabs';
 import { DuckDB, provideDuckDB } from './duckdb';
-import { SqlQueryError } from './errors';
 import { DuckDBOptions } from './types';
 
 // Each test waits for DuckDB, which takes seconds on a busy machine.
@@ -291,18 +293,17 @@ describe('DuckDB in several tabs', () => {
       ).resolves.toBeInstanceOf(SqlQueryError);
     });
 
-    it('can each run SQL of people on a connection apart', async () => {
+    it('can each read in steps, on a connection of its own', async () => {
       const [host, guest] = await openTabs(2);
       await guest.query('CREATE TABLE t AS SELECT i FROM range(5000) t(i)');
       for (const { duckdb } of [host, guest]) {
-        const { query, close } = duckdb.separateConnection();
-        const result = await query(
-          toSqlQuery(`SELECT i, 'a'::ENUM('a', 'b') AS e FROM t ORDER BY i`),
-        );
-        expect(result.rows).toHaveLength(5000);
-        expect(result.rows[4999]).toEqual({ i: 4999, e: 'a' });
-        expect(result.columns.map(({ name }) => name)).toEqual(['i', 'e']);
-        close();
+        const connection = await (await duckdb.database()).connect();
+        const rows: unknown[] = [];
+        for await (const batch of await connection.send('FROM t ORDER BY i'))
+          rows.push(...tableToRows(batch));
+        expect(rows).toHaveLength(5000);
+        expect(rows[4999]).toEqual({ i: 4999 });
+        await connection.close();
       }
     });
 
@@ -418,14 +419,14 @@ describe('DuckDB in several tabs', () => {
         tables: {
           orders: {
             source: async () => csv('id,item,version', '1,duck,1'),
-            incremental: {
+            incremental: incremental({
               key: 'id',
               version: 'version',
               changes: (since) => {
                 asked.push(since);
                 return async () => files.shift() ?? csv('id,item,version');
               },
-            },
+            }),
           },
         },
       });
@@ -523,6 +524,8 @@ describe('DuckDB in several tabs', () => {
       // These start as a query that only reads, and must not run twice.
       `WITH one AS (SELECT 1, 'duck') INSERT INTO orders FROM one`,
       `SELECT 1; TRUNCATE orders`,
+      // This says so at once, however many comments there are to look past.
+      `${'/* a */'.repeat(34)} INSERT INTO orders VALUES (1, 'duck')`,
     ])(
       'a write that was under way says that it may be done: %s',
       async (text) => {
@@ -574,26 +577,6 @@ describe('DuckDB in several tabs', () => {
       });
       await expect(reading).resolves.toEqual([]);
       await expect(guest.items()).resolves.toEqual([]);
-    });
-
-    it('a transaction of people does not go on without its start', async () => {
-      const [host, guest] = await openTabs(2);
-      const { query } = guest.duckdb.separateConnection();
-      const run = (text: string) => query(toSqlQuery(text));
-      await run('BEGIN');
-      await run(`INSERT INTO orders VALUES (1, 'duck')`);
-      host.close();
-      await expect(guest.items()).resolves.toEqual([]);
-      await expect(
-        failure(run(`INSERT INTO orders VALUES (2, 'pond')`)),
-      ).resolves.toMatchObject({
-        code: 'tab-closed',
-        message: expect.stringContaining('begin it again'),
-        cause: expect.objectContaining(CLOSED),
-      });
-      // It says so once.
-      await run(`INSERT INTO orders VALUES (3, 'swan')`);
-      await expect(guest.items()).resolves.toEqual(['swan']);
     });
 
     it('a refresh starts over in the next one', async () => {

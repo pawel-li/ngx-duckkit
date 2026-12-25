@@ -1,3 +1,5 @@
+import { DuckDBTableFormat } from 'ngx-duckkit';
+
 /** File extensions, lower case and with their dot, and the DuckDB function that reads each. */
 export type FileReaders = Readonly<Record<string, string>>;
 
@@ -9,7 +11,8 @@ export const FILE_READERS: FileReaders = {
   '.json': 'read_json',
   '.jsonl': 'read_json',
   '.ndjson': 'read_json',
-};
+  // All that the core reads.
+} satisfies Readonly<Record<`.${DuckDBTableFormat}`, string>>;
 
 /** The part of a file name from its last dot, in lower case. Empty when there is none. */
 export function extensionOf(fileName: string): string {

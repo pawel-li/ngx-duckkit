@@ -11,14 +11,14 @@ import {
   callableStandardSchema,
   plainStandardSchema,
 } from '../../../testing/schemas';
-import { DuckDB, provideDuckDB } from '../../database/duckdb/duckdb';
-import { QueryOptions } from '../../database/duckdb/types';
 import { SqlRow } from '../../core/rows/types';
 import { SqlRowValidationError } from '../../core/schema/errors';
-import { SqlQueryError } from '../../database/duckdb/errors';
 import { StandardSchemaV1Result } from '../../core/schema/types';
 import { sql, toSqlQuery } from '../../core/sql/sql';
 import { SqlQuery } from '../../core/sql/types';
+import { DuckDB, provideDuckDB } from '../../database/duckdb/duckdb';
+import { QueryOptions } from '../../database/duckdb/types';
+import { SqlQueryError } from '../../database/errors/errors';
 import { sqlResource } from './sql-resource';
 import { SqlResourceQuery } from './types';
 

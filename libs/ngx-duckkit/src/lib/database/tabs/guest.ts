@@ -1,6 +1,6 @@
 import { DUCKKIT_ERROR_CODE } from '../../core/errors/constants';
 import { DuckkitError } from '../../core/errors/errors';
-import { DuckDBStartError } from '../instantiate/errors';
+import { DuckDBStartError } from '../errors/errors';
 import { HELLO_INTERVAL, HOST_ONLY, MAX_SILENCE } from './constants';
 import {
   HostMessage,

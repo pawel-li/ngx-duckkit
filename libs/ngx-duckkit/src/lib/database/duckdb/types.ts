@@ -1,24 +1,10 @@
-import type { AsyncDuckDB, AsyncDuckDBConnection } from '@duckdb/duckdb-wasm';
-import { InstantiateDuckDBOptions } from '../instantiate/types';
-import { BigIntMode, SqlColumn, SqlRow } from '../../core/rows/types';
-import { SqlQueryInit } from '../../core/sql/types';
-import { TaskQueue } from '../../core/tasks/tasks';
-import { DuckDBTables, StartedTables } from '../tables/types';
-
-/** The started database and the connection every query runs on, as {@link DuckDBOptions.init} receives them. */
-export interface DuckDBInitContext {
-  readonly db: AsyncDuckDB;
-  /** The connection every query runs on, so temporary tables and `SET` settings made here stay. */
-  readonly connection: AsyncDuckDBConnection;
-}
-
-/** A started database, with what `DuckDB` needs to run queries on it. */
-export interface DuckDBSession extends DuckDBInitContext, StartedTables {
-  /** Hands queries to the worker one at a time, so those aborted while they wait never reach it. */
-  readonly queue: TaskQueue;
-  /** Aborts when the worker fails; `undefined` for a database `instantiateDuckDB()` did not start. */
-  readonly failure: AbortSignal | undefined;
-}
+import type { AsyncDuckDB } from '@duckdb/duckdb-wasm';
+import { BigIntMode } from '../../core/rows/types';
+import {
+  DuckDBInitContext,
+  InstantiateDuckDBOptions,
+} from '../instantiate/types';
+import { DuckDBTables } from '../tables/types';
 
 /** Options for {@link provideDuckDB}. */
 export interface DuckDBOptions extends InstantiateDuckDBOptions {
@@ -29,7 +15,8 @@ export interface DuckDBOptions extends InstantiateDuckDBOptions {
    *
    * A table that already exists, as a database from `instantiate` may have, is replaced. With
    * `storage` it is kept, and not downloaded again. Give an object with the `source` to add a
-   * `maxAge`, after which it is, or what `refresh()` needs to get only the rows that changed.
+   * `maxAge`, after which it is, or `incremental()`, with which `refresh()` gets only the rows that
+   * changed.
    *
    * @example
    * ```ts
@@ -77,35 +64,4 @@ export interface QueryOptions {
    * wrote.
    */
   readonly changes?: readonly string[];
-}
-
-/** @internal The rows of a query with their columns, which are there also without rows. */
-export interface SeparateResult {
-  readonly rows: SqlRow[];
-  readonly columns: readonly SqlColumn[];
-}
-
-/** @internal What `DuckDB.separateConnection()` gives. */
-export interface SeparateConnection {
-  /**
-   * Runs text without parameters, one at a time. The signal also stops the query in the worker,
-   * except one that cannot run in steps, such as with `RETURNING`, with an ENUM inside a
-   * list, or in a transaction.
-   */
-  query(
-    input: SqlQueryInit,
-    options?: Pick<QueryOptions, 'signal'>,
-  ): Promise<SeparateResult>;
-  /** Closes the connection, which rolls back what is open. */
-  close(): void;
-}
-
-/** What `SqlQueryError` reads from DuckDB's error message. */
-export interface DuckDBErrorReport {
-  readonly message: string;
-  readonly kind?: string;
-  readonly subtype?: string;
-  readonly position?: number;
-  readonly identifier?: string;
-  readonly candidates: readonly string[];
 }

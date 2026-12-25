@@ -12,50 +12,34 @@ import {
   untracked,
 } from '@angular/core';
 import type { AsyncDuckDB, AsyncDuckDBConnection } from '@duckdb/duckdb-wasm';
-import { toStartError } from '../instantiate/errors';
-import { WORKER_FAILURES } from '../instantiate/constants';
-import { instantiateDuckDB } from '../instantiate/instantiate';
 import { DUCKKIT_ERROR_CODE } from '../../core/errors/constants';
 import {
   DuckkitError,
   isDuckkitError,
   isTabClosed,
-  messageOf,
 } from '../../core/errors/errors';
 import { SqlResultError } from '../../core/rows/errors';
-import { tableToColumns, tableToRows } from '../../core/rows/rows';
+import { tableToRows } from '../../core/rows/rows';
 import { ArrowTable, SqlRow } from '../../core/rows/types';
-import { sqlIdentifier, toSqlQuery } from '../../core/sql/sql';
+import { toSqlQuery } from '../../core/sql/sql';
 import { SqlParam, SqlQuery, SqlQueryInit } from '../../core/sql/types';
 import { TaskQueue, abortable, throwIfAborted } from '../../core/tasks/tasks';
 import { AbortSignals } from '../../core/tasks/types';
+import { foldCase } from '../catalog/catalog';
+import { SqlQueryError, toStartError } from '../errors/errors';
+import { WORKER_FAILURES } from '../instantiate/constants';
+import { instantiateDuckDB } from '../instantiate/instantiate';
+import { DuckDBInitContext } from '../instantiate/types';
 import { TableRefresher } from '../refresh/refresh';
 import { RefreshOptions } from '../refresh/types';
+import { DuckDBSession } from '../session/types';
 import { startTables } from '../tables/tables';
 import { StartedTables } from '../tables/types';
 import type { SharedChanges } from '../tabs/shared-changes';
-import {
-  BEGIN,
-  CHANGE,
-  DUCKDB_OPTIONS,
-  ENUM,
-  MAY_HAVE_BEGUN,
-  PLAIN_SET,
-  READ,
-  SEVERAL,
-  WRITE,
-} from './constants';
 import { COPY_PREFIX } from '../to-file/constants';
 import { writableFormat, writeFile } from '../to-file/to-file';
-import { SqlQueryError } from './errors';
-import {
-  DuckDBInitContext,
-  DuckDBOptions,
-  DuckDBSession,
-  DuckDBStatus,
-  QueryOptions,
-  SeparateConnection,
-} from './types';
+import { CHANGE, DUCKDB_OPTIONS, READ, SEVERAL } from './constants';
+import { DuckDBOptions, DuckDBStatus, QueryOptions } from './types';
 
 /**
  * Configures the DuckDB database for an application, or for one route and its children.
@@ -181,10 +165,10 @@ export class DuckDB {
     const query = toSqlQuery(input);
     signal?.throwIfAborted();
 
-    const table = await this.#use(query, signal, (session, begun) => {
-      const { connection, queue, failure } = session;
+    return this.withSession(query, signal, async (session, begun) => {
+      const { connection, queue, failure, bigint } = session;
       const signals = [signal, failure, this.#destroyed.signal];
-      return queue.run(async () => {
+      const table = await queue.run(async () => {
         begun();
         // In the queue, as a write goes on, and changes the tables, also when `signal` aborts.
         const end = this.#begin(changes);
@@ -202,8 +186,8 @@ export class DuckDB {
           throw new SqlQueryError(query, cause);
         }
       }, signals);
+      return tableToRows(table, bigint) as T[];
     });
-    return this.#toRows<T>([table], query);
   }
 
   /**
@@ -228,7 +212,7 @@ export class DuckDB {
     writableFormat(name);
     signal?.throwIfAborted();
 
-    return this.#use(query, signal, (session, begun) => {
+    return this.withSession(query, signal, (session, begun) => {
       const { db, connection, queue, failure } = session;
       const signals = [signal, failure, this.#destroyed.signal];
       return queue.run(() => {
@@ -243,30 +227,44 @@ export class DuckDB {
   }
 
   /**
-   * Runs `task` on the started database. When another tab ran that, and closes, `task` runs again
-   * on the next one: if it had not `begun`, or if the query only reads, and then once.
+   * Runs `task`, which runs `query`, on the started database. When another tab ran that, and
+   * closes, `task` runs again on the next one: if it had not `begun`, or if the query only reads,
+   * and then once. Rejects when the worker fails or the injector is destroyed, also when `task`
+   * goes on. `signal` counts only until `task` starts.
+   *
+   * @internal For the ngx-duckkit packages; it may change in any release.
    */
-  async #use<T>(
-    { text }: SqlQuery,
+  async withSession<T>(
+    query: SqlQuery,
     signal: AbortSignal | undefined,
     task: (session: DuckDBSession, begun: () => void) => Promise<T>,
   ): Promise<T> {
     for (let runs = 0; ; ) {
       const before = runs;
       const session = await abortable(this.#start(), [signal]);
+      const { failure } = session;
       try {
-        return await task(session, () => void runs++);
+        // DuckDB-WASM leaves its calls open when the worker ends.
+        return await abortable(
+          task(session, () => void runs++),
+          [failure, this.#destroyed.signal],
+        );
       } catch (error) {
-        const reason = session.failure?.reason;
+        // tableToRows() does not know the query; name it, as SqlQueryError does.
+        if (error instanceof SqlResultError) {
+          const { code, columns, message, cause } = error;
+          throw new SqlResultError(code, columns, message, { query, cause });
+        }
+        const reason = failure?.reason;
         if (error !== reason || !isTabClosed(reason)) throw error;
-        if (runs > before && (runs > 1 || !onlyReads(text))) throw error;
+        if (runs > before && (runs > 1 || !onlyReads(query.text))) throw error;
       }
     }
   }
 
   /**
    * Gets one of the `tables` of `provideDuckDB()` again from its source, and replaces it. One with
-   * `incremental` gets only the rows that changed, and merges them in. Each `sqlResource()` that
+   * `incremental()` gets only the rows that changed, and merges them in. Each `sqlResource()` that
    * names the table with `table()` then runs its query again, if anything is different.
    *
    * Queries run on the old rows while the file downloads, and wait only while DuckDB changes the
@@ -333,119 +331,10 @@ export class DuckDB {
   }
 
   #version(table: string): WritableSignal<number> {
-    const name = table.toLowerCase();
+    const name = foldCase(table);
     let version = this.#versions.get(name);
     if (!version) this.#versions.set(name, (version = signal(0)));
     return version;
-  }
-
-  /**
-   * A connection apart from the app's, for SQL that a person writes: its transactions, `USE`,
-   * `SET` and temporary tables are its own, and the app's queries run in between the steps of a
-   * long one. It starts with the settings of the app's connection. A setting that DuckDB has only
-   * once, such as `threads`, still changes for all.
-   *
-   * @internal For the ngx-duckkit packages; it may change in any release.
-   */
-  separateConnection(): SeparateConnection {
-    const destroyed = this.#destroyed.signal;
-    let current:
-      | {
-          readonly session: DuckDBSession;
-          readonly opened: Promise<AsyncDuckDBConnection>;
-          readonly queue: TaskQueue;
-          /** Once it is open. */
-          connection?: AsyncDuckDBConnection;
-        }
-      | undefined;
-
-    /** Gives the connection on a session: a new one after the last ended, or did not open. */
-    const connect = (session: DuckDBSession) => {
-      const last = current;
-      if (last?.session === session) return last;
-      const opened = connectLike(session);
-      const next: NonNullable<typeof current> = {
-        session,
-        opened,
-        queue: new TaskQueue(),
-      };
-      current = next;
-      opened.then(
-        (connection) => (next.connection = connection),
-        () => {
-          if (current === next) current = undefined;
-        },
-      );
-      if (last?.connection && MAY_HAVE_BEGUN.has(last.connection)) {
-        // What comes next would be saved at once, instead of with the COMMIT.
-        const reason: DuckkitError = last.session.failure?.reason;
-        throw new DuckkitError(
-          reason.code,
-          '[ngx-duckkit] DuckDB has started again since the last statement. A transaction that was open is gone, with all that it changed: begin it again.',
-          { cause: reason },
-        );
-      }
-      return next;
-    };
-
-    const close = () => {
-      const closing = current;
-      current = undefined;
-      // After what it still runs.
-      closing?.queue
-        .run(async () => (await closing.opened).close(), [])
-        .catch(() => undefined);
-    };
-    // When DuckDB is ours, its worker ends, and the connection with it.
-    if (this.#options.instantiate) destroyed.addEventListener('abort', close);
-
-    return {
-      query: async (input, { signal } = {}) => {
-        const query = toSqlQuery(input);
-        signal?.throwIfAborted();
-        const batches = await this.#use(
-          query,
-          signal,
-          async (session, begun) => {
-            const { opened, queue } = connect(session);
-            // One at a time: the next waits until DuckDB has stopped one that is aborted.
-            return queue.run(async () => {
-              const connection = await opened;
-              begun();
-              return runApart(connection, query, signal).catch(
-                (cause: unknown) => {
-                  throw new SqlQueryError(query, cause);
-                },
-              );
-            }, [signal, session.failure, destroyed]);
-          },
-        );
-        return {
-          rows: this.#toRows(batches, query),
-          // Each batch has the same ones.
-          columns: tableToColumns(batches[0], this.#options.bigint),
-        };
-      },
-      close: () => {
-        destroyed.removeEventListener('abort', close);
-        if (!destroyed.aborted) close();
-      },
-    };
-  }
-
-  #toRows<T>(tables: readonly ArrowTable[], query: SqlQuery): T[] {
-    try {
-      return tables.flatMap((table) =>
-        tableToRows(table, this.#options.bigint),
-      ) as T[];
-    } catch (error) {
-      // tableToRows() does not know the query; name it, as SqlQueryError does.
-      if (!(error instanceof SqlResultError)) throw error;
-      throw new SqlResultError(error.code, error.columns, error.message, {
-        query,
-        cause: error.cause,
-      });
-    }
   }
 
   /**
@@ -539,7 +428,9 @@ export class DuckDB {
       });
       this.#status.set('ready');
       for (const table of started.old) void this.#refreshOld(table, signals);
-      return { ...context, ...started, queue: new TaskQueue(), failure };
+      const { bigint } = this.#options;
+      const queue = new TaskQueue();
+      return { ...context, ...started, queue, failure, bigint };
     } catch (error) {
       if (db) await this.#release(db, connecting);
       throw error;
@@ -618,150 +509,6 @@ async function run(
 /** Whether it does no harm to run a query twice. */
 function onlyReads(text: string): boolean {
   return READ.test(text) && !SEVERAL.test(text) && !CHANGE.test(text);
-}
-
-async function inTransaction(
-  connection: AsyncDuckDBConnection,
-): Promise<boolean> {
-  if (!MAY_HAVE_BEGUN.has(connection)) return false;
-  // Outside a transaction, each query has one of its own.
-  const id = async () =>
-    tableToRows(await connection.query('SELECT txid_current() AS id'))[0]['id'];
-  try {
-    if ((await id()) === (await id())) return true;
-  } catch {
-    // Only a transaction that failed does not answer.
-    return true;
-  }
-  MAY_HAVE_BEGUN.delete(connection);
-  return false;
-}
-
-/**
- * Runs a query without parameters on a connection of its own, for that connection alone. Settles
- * only when DuckDB is done with it, also after `signal` aborts.
- */
-async function runApart(
-  connection: AsyncDuckDBConnection,
-  { text }: SqlQuery,
-  signal: AbortSignal | undefined,
-): Promise<readonly ArrowTable[]> {
-  if (await inTransaction(connection)) {
-    // As it is: what follows tries things that may fail, and from DuckDB 2 on any error ends the
-    // transaction, so that its COMMIT keeps nothing and does not say so.
-    // Nor can it be stopped, once it runs.
-    signal?.throwIfAborted();
-    return [await connection.query(text)];
-  }
-  if (BEGIN.test(text)) MAY_HAVE_BEGUN.add(connection);
-  const set = PLAIN_SET.exec(text)?.[0];
-  if (set !== undefined) {
-    // A plain SET changes some settings, such as `default_null_order`, for every connection.
-    const session = `${set} SESSION${text.slice(set.length)}`;
-    try {
-      return [await connection.query(session)];
-    } catch {
-      // It has no value per connection, as `threads`, or it is wrong: then this says how.
-    }
-  } else {
-    const streamed = await toStreamed(connection, text);
-    try {
-      if (streamed) return await stream(connection, streamed, signal);
-    } catch (error) {
-      // Streaming reports these in another shape. What does not parse has not run.
-      const parsed = !messageOf(error).startsWith('{"exception_type":"Parser"');
-      if (parsed && streamed === text) throw error;
-    }
-  }
-  // Not what was just cancelled, nor what nobody waits for: this one cannot be stopped.
-  signal?.throwIfAborted();
-  return [await connection.query(text)];
-}
-
-/**
- * The text to stream for the result that `query()` gives, if there is one. DuckDB-WASM leaves out
- * the values of an ENUM when it streams, so those are read as text, which they become anyway.
- */
-async function toStreamed(
-  connection: AsyncDuckDBConnection,
-  text: string,
-): Promise<string | undefined> {
-  if (WRITE.test(text)) return /\breturning\b/i.test(text) ? undefined : text;
-  try {
-    const columns = tableToRows(await connection.query(`DESCRIBE ${text}`)) as {
-      column_name: string;
-      column_type: string;
-    }[];
-    const enums = columns.filter((it) => it.column_type.includes('ENUM('));
-    if (enums.length === 0) return text;
-    // Not one inside a list or a struct, nor text that is no query, such as a table's name.
-    if (!READ.test(text) || enums.some((it) => !ENUM.test(it.column_type)))
-      return undefined;
-    const casts = enums.map(({ column_name }) => {
-      const { text: name } = sqlIdentifier(column_name);
-      return `${name}::VARCHAR AS ${name}`;
-    });
-    return `SELECT * REPLACE (${casts.join(', ')}) FROM (${text}\n)`;
-  } catch {
-    return undefined;
-  }
-}
-
-/**
- * Runs in short steps, between which the worker answers other connections, and stops the query
- * when `signal` aborts.
- */
-async function stream(
-  connection: AsyncDuckDBConnection,
-  text: string,
-  signal: AbortSignal | undefined,
-): Promise<readonly ArrowTable[]> {
-  signal?.throwIfAborted();
-  const sending = connection.send(text);
-  // Makes send() reject. Should it fail, the query goes on to its end, and this waits for it.
-  const cancel = () => void connection.cancelSent().catch(() => undefined);
-  signal?.addEventListener('abort', cancel);
-  // Only until the result is there: after that there is nothing to cancel, only rows to leave.
-  const reader = await sending.finally(() =>
-    signal?.removeEventListener('abort', cancel),
-  );
-  const batches: ArrowTable[] = [];
-  for await (const batch of reader) {
-    signal?.throwIfAborted();
-    batches.push(batch);
-  }
-  // The columns are known, and their names checked, also when there are no rows.
-  return batches.length > 0
-    ? batches
-    : [{ numRows: 0, schema: reader.schema, getChildAt: () => null }];
-}
-
-/** Opens a connection with the settings of the app's, such as the time zone or `USE` in `init`. */
-async function connectLike({
-  db,
-  connection,
-}: DuckDBSession): Promise<AsyncDuckDBConnection> {
-  const opened = await db.connect();
-  const settings = async (of: AsyncDuckDBConnection) =>
-    tableToRows(
-      await of.query(`SELECT name, value FROM duckdb_settings()`),
-    ) as { name: string; value: string | null }[];
-  try {
-    const theirs = new Map(
-      (await settings(opened)).map(({ name, value }) => [name, value]),
-    );
-    for (const { name, value } of await settings(connection)) {
-      if (value === null || value === theirs.get(name)) continue;
-      // One that cannot be set is left as it is.
-      await opened
-        .query(`SET SESSION ${name} = '${value.replaceAll("'", "''")}'`)
-        .catch(() => undefined);
-    }
-  } catch {
-    // The app's connection cannot answer, as in a transaction that failed: go on without.
-  }
-  await opened.query('SET errors_as_json = true').catch(() => undefined);
-  return opened;
 }
 
 /** DuckDB-WASM sends parameters as JSON, which has no `bigint`, `Date`, `undefined` or infinity. */

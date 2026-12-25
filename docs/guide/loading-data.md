@@ -80,7 +80,7 @@ TanStack Query needs [one more step](/guide/tanstack-query#loading-newer-data).
 
 ## Getting only what changed {#incremental}
 
-Is the table large, and do only a few rows change? Then let your server send just those. Write the table as an object, with `incremental` next to its `source`:
+Is the table large, and do only a few rows change? Then let your server send just those. Write the table as an object, with `incremental()` next to its `source`:
 
 <Example name="guide/changed-rows" />
 

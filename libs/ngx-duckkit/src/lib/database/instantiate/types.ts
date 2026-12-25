@@ -1,10 +1,10 @@
 import type {
   AsyncDuckDB,
+  AsyncDuckDBConnection,
   DuckDBBundles,
   DuckDBConfig,
   Logger,
 } from '@duckdb/duckdb-wasm';
-import { DUCKKIT_ERROR_CODE } from '../../core/errors/constants';
 import type { DatabaseTabs } from '../tabs/tabs';
 
 /** Options for {@link instantiateDuckDB}. */
@@ -37,10 +37,9 @@ export interface DuckDBStorage {
   readonly tabs?: DatabaseTabs;
 }
 
-/** The codes of a `DuckDBStartError`. */
-export type DuckDBStartErrorCode =
-  | typeof DUCKKIT_ERROR_CODE.NOT_IN_BROWSER
-  | typeof DUCKKIT_ERROR_CODE.BAD_BUNDLE
-  | typeof DUCKKIT_ERROR_CODE.START_FAILED
-  | typeof DUCKKIT_ERROR_CODE.STORAGE_UNSUPPORTED
-  | typeof DUCKKIT_ERROR_CODE.STORAGE_IN_USE;
+/** The started database and the connection every query runs on, as {@link DuckDBOptions.init} receives them. */
+export interface DuckDBInitContext {
+  readonly db: AsyncDuckDB;
+  /** The connection every query runs on, so temporary tables and `SET` settings made here stay. */
+  readonly connection: AsyncDuckDBConnection;
+}

@@ -6,7 +6,7 @@ import {
   untilAborted,
 } from '../../core/tasks/tasks';
 import { AbortSignals } from '../../core/tasks/types';
-import { DuckDBStartError } from '../instantiate/errors';
+import { DuckDBStartError } from '../errors/errors';
 import { NAME_PREFIX, PROTOCOL } from './constants';
 import { GuestWorker } from './guest';
 import { TabHost } from './host';
