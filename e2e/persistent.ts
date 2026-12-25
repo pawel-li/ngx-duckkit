@@ -88,7 +88,8 @@ export const run = (page: Page, text: string) =>
 export async function add(page: Page, name: string, price: number) {
   await page.getByLabel('Name', { exact: true }).fill(name);
   await page.getByLabel('Price', { exact: true }).fill(String(price));
-  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  // Not with the mouse: a row from another tab moves the button, and the click lands next to it.
+  await page.getByRole('button', { name: 'Add', exact: true }).press('Enter');
   await expect(store(page).filter({ hasText: name })).toBeVisible();
 }
 
