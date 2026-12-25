@@ -91,3 +91,4 @@ export type {
   StandardSchemaV1,
   StandardSchemaV1Issue,
 } from './lib/core/schema/types';
+export type { DownloadProgress } from './lib/core/progress/types';

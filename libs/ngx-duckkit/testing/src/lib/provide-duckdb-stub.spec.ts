@@ -692,6 +692,61 @@ describe('DuckDB.status() and DuckDB.error()', () => {
   });
 });
 
+describe('DuckDB.download()', () => {
+  it('is what the test sets, from the first query to the first answer', async () => {
+    const { stub, duckdb } = setup();
+    // As a component with a progress bar reads it.
+    const percent = computed(() => {
+      const { loaded = 0, total } = duckdb.download() ?? {};
+      return total && (100 * loaded) / total;
+    });
+    const query = duckdb.query(sql`SELECT 1`);
+    expect(duckdb.download()).toBeUndefined();
+    stub.setDownload({ loaded: 1e6, total: undefined });
+    expect(duckdb.download()).toEqual({ loaded: 1e6, total: undefined });
+    expect(percent()).toBeUndefined();
+    stub.setDownload({ loaded: 9e6, total: 36e6 });
+    expect(percent()).toBe(25);
+    // DuckDB goes on to start.
+    stub.setDownload(undefined);
+    expect(duckdb.download()).toBeUndefined();
+    expect(duckdb.status()).toBe('loading');
+
+    stub.setDownload({ loaded: 36e6, total: 36e6 });
+    stub.expectOne('SELECT 1').flush([]);
+    expect(duckdb.download()).toBeUndefined();
+    await query;
+  });
+
+  it.each(['failStart', 'failWorker'] as const)(
+    'ends with %s(), and begins anew',
+    (fail) => {
+      const { stub, duckdb } = setup();
+      duckdb.query(sql`SELECT 1`).catch(() => undefined);
+      stub.setDownload({ loaded: 9e6, total: 36e6 });
+      stub[fail]('No network');
+      expect(duckdb.download()).toBeUndefined();
+
+      void duckdb.query(sql`SELECT 1`);
+      expect(duckdb.download()).toBeUndefined();
+      stub.setDownload({ loaded: 1e6, total: 36e6 });
+      expect(duckdb.download()?.loaded).toBe(1e6);
+    },
+  );
+
+  it('cannot be set at a time when DuckDB does not download', () => {
+    const { stub, duckdb } = setup();
+    const set = () => stub.setDownload({ loaded: 9e6, total: 36e6 });
+    expect(thrown(set)).toContain(
+      'setDownload() works while DuckDB.status() is loading, and it is idle.',
+    );
+    void duckdb.query(sql`SELECT 1`);
+    stub.expectOne('SELECT 1').flush([]);
+    expect(thrown(set)).toContain('and it is ready');
+    expect(duckdb.download()).toBeUndefined();
+  });
+});
+
 describe('DuckDBTestingController', () => {
   const date = new Date('2026-01-01T00:00:00Z');
 

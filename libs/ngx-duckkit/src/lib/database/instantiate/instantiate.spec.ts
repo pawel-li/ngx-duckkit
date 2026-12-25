@@ -1,5 +1,8 @@
 import { AsyncDuckDB } from '@duckdb/duckdb-wasm';
+import type { Server, ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { duckdbDistFiles } from '../../../testing/node-duckdb';
+import { DownloadProgress } from '../../core/progress/types';
 import { DuckDBStartError } from '../errors/errors';
 import {
   ASK_AFTER,
@@ -7,7 +10,11 @@ import {
   TRY_AFTER,
   WORKER_FAILURES,
 } from './constants';
-import { instantiateDuckDB, selfHostedBundles } from './instantiate';
+import {
+  instantiateDuckDB,
+  selfHostedBundles,
+  startDuckDB,
+} from './instantiate';
 import { DuckDBStorage } from './types';
 
 interface WorkerMessage {
@@ -566,6 +573,323 @@ describe('instantiateDuckDB', () => {
       expect(vi.getTimerCount()).toBe(0);
       await seconds(GIVE_UP_AFTER);
       expect(asked).toEqual([]);
+    });
+  });
+
+  describe('how far the download is', () => {
+    /** The bytes of the file, and of what a server sends when it compresses it. */
+    const SIZE = 35_913_747;
+    const PACKED = 8_000_000;
+    const plain = { 'content-length': SIZE };
+    const packed = { 'content-length': PACKED, 'content-encoding': 'br' };
+    const { createServer } = globalThis.process.getBuiltinModule('http');
+
+    let server: Server;
+    /** What the server does with a request, and what it was asked. */
+    let answer: (response: ServerResponse) => unknown;
+    let asked: string[];
+    /** The requests of the page, and what the browser lets it see of their answers. */
+    let requests: Promise<Response>[];
+    let seen: (response: Response) => Response;
+    let told: (DownloadProgress | undefined)[];
+    /** Whether anyone looks at what is told. */
+    let looks: boolean;
+
+    beforeEach(async () => {
+      silentOn = 'INSTANTIATE';
+      asked = [];
+      requests = [];
+      told = [];
+      looks = true;
+      answer = (response) => response.writeHead(200, plain).end();
+      seen = (response) => response;
+      server = createServer(({ method, url }, response) => {
+        asked.push(`${method} ${url}`);
+        answer(response);
+      });
+      await new Promise<void>((resolve) =>
+        server.listen(0, '127.0.0.1', resolve),
+      );
+      const { fetch } = globalThis;
+      vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
+        const request = fetch(url, init).then((response) => seen(response));
+        requests.push(request);
+        return request;
+      });
+    });
+
+    afterEach(() => {
+      server.closeAllConnections();
+      server.close();
+    });
+
+    const bundles = () => {
+      const { port } = server.address() as AddressInfo;
+      return selfHostedBundles(`http://127.0.0.1:${port}`);
+    };
+
+    async function start() {
+      const started = startDuckDB({ bundles: bundles() }, (progress) => {
+        told.push(progress);
+        return looks;
+      });
+      await vi.waitFor(() =>
+        expect(workers.at(-1)?.messages[0]?.type).toBe('INSTANTIATE'),
+      );
+      const [worker] = workers.slice(-1);
+      const finish = () => {
+        worker.send(worker.messages[0].messageId, 'OK');
+        return started;
+      };
+      return { started, worker, finish };
+    }
+
+    /** Waits until the page has heard what the server says. */
+    async function heard(): Promise<void> {
+      await Promise.allSettled(requests);
+      await new Promise((resolve) => setTimeout(resolve));
+    }
+
+    /** What was told of a download that never has a total. */
+    const withoutTotal = (...loaded: number[]) =>
+      loaded.map((loaded) => ({ loaded, total: undefined }));
+
+    it('has a total once the server says that it sends the file as it is', async () => {
+      const { worker, finish } = await start();
+      expect(told).toEqual([]);
+      worker.progress(1000, SIZE);
+      await heard();
+      worker.progress(2000, SIZE);
+      worker.progress(SIZE, SIZE);
+      await finish();
+
+      expect(told).toStrictEqual([
+        { loaded: 1000, total: undefined },
+        { loaded: 2000, total: SIZE },
+        { loaded: SIZE, total: SIZE },
+        undefined,
+      ]);
+      expect(asked).toEqual([
+        expect.stringMatching(/^HEAD \/duckdb-(mvp|eh|base)\.wasm$/),
+      ]);
+    });
+
+    it('has no total when the server compresses the file, as that one counts other bytes', async () => {
+      answer = (response) => response.writeHead(200, packed).end();
+      const { worker, finish } = await start();
+      worker.progress(1000, PACKED);
+      await heard();
+      worker.progress(2000, PACKED);
+      worker.progress(PACKED + 1, PACKED);
+      worker.progress(SIZE, PACKED);
+      await finish();
+
+      expect(told).toStrictEqual([
+        ...withoutTotal(1000, 2000, PACKED + 1, SIZE),
+        undefined,
+      ]);
+      expect(asked).toHaveLength(1);
+    });
+
+    it('has no total, and asks nothing, when the server gives no length', async () => {
+      const { worker, finish } = await start();
+      worker.progress(1000, 0);
+      worker.progress(SIZE, 0);
+      await finish();
+
+      expect(told).toStrictEqual([...withoutTotal(1000, SIZE), undefined]);
+      expect(requests).toEqual([]);
+    });
+
+    it.each<[string, number, (response: ServerResponse) => unknown]>([
+      [
+        'refuses to say more',
+        SIZE,
+        (response) => response.writeHead(405).end(),
+      ],
+      [
+        'does not say that it compresses, but gives another length',
+        PACKED,
+        (response) => response.writeHead(200, plain).end(),
+      ],
+      [
+        'leaves the length out then',
+        SIZE,
+        (response) => response.writeHead(200).end(),
+      ],
+      ['hangs up', SIZE, (response) => response.destroy()],
+    ])('has no total when the server %s', async (_, total, says) => {
+      answer = says;
+      const { worker, finish } = await start();
+      worker.progress(1000, total);
+      await heard();
+      worker.progress(2000, total);
+      await finish();
+
+      expect(told).toStrictEqual([...withoutTotal(1000, 2000), undefined]);
+      expect(asked).toHaveLength(1);
+    });
+
+    it.each([
+      [
+        'does not let the page see',
+        'a plain file',
+        undefined,
+        plain,
+        undefined,
+      ],
+      [
+        'does not let the page see',
+        'a packed file',
+        undefined,
+        packed,
+        undefined,
+      ],
+      ['lets the page see', 'a plain file', '*', plain, SIZE],
+      ['lets the page see', 'a packed file', '*', packed, undefined],
+    ])(
+      'from another origin that %s its headers, with %s',
+      async (_, __, exposed, headers, total) => {
+        answer = (response) => response.writeHead(200, headers).end();
+        // As browsers do: they always show the length, and never say that they leave a header out.
+        seen = ({ headers }) =>
+          Object.defineProperty(
+            new Response(null, {
+              headers: [
+                ...[...headers].filter(
+                  ([name]) => exposed || name === 'content-length',
+                ),
+                ...(exposed
+                  ? [['access-control-expose-headers', exposed] as const]
+                  : []),
+              ] as [string, string][],
+            }),
+            'type',
+            { value: 'cors' },
+          );
+        const { worker, finish } = await start();
+        const length = headers['content-length'];
+        worker.progress(1000, length);
+        await heard();
+        worker.progress(2000, length);
+        await finish();
+
+        expect(told).toStrictEqual([
+          { loaded: 1000, total: undefined },
+          { loaded: 2000, total },
+          undefined,
+        ]);
+      },
+    );
+
+    it('loses a total that turns out to be too small', async () => {
+      // Compresses the file, and does not say so.
+      answer = (response) =>
+        response.writeHead(200, { 'content-length': PACKED }).end();
+      const { worker, finish } = await start();
+      worker.progress(1000, PACKED);
+      await heard();
+      worker.progress(PACKED, PACKED);
+      worker.progress(PACKED + 1, PACKED);
+      await finish();
+
+      expect(told).toStrictEqual([
+        { loaded: 1000, total: undefined },
+        { loaded: PACKED, total: PACKED },
+        { loaded: PACKED + 1, total: undefined },
+        undefined,
+      ]);
+    });
+
+    it('does not ask through a service worker, as that of Angular would get the whole file', async () => {
+      vi.stubGlobal('navigator', { serviceWorker: { controller: {} } });
+      const { worker, finish } = await start();
+      worker.progress(1000, SIZE);
+      worker.progress(2000, SIZE);
+      await finish();
+
+      expect(told).toStrictEqual([...withoutTotal(1000, 2000), undefined]);
+      expect(requests).toEqual([]);
+    });
+
+    it('has no total in a frame where browsers throw when asked for the service worker', async () => {
+      vi.stubGlobal('navigator', {
+        get serviceWorker() {
+          throw new DOMException('The context is sandboxed', 'SecurityError');
+        },
+      });
+      const { worker, finish } = await start();
+      worker.progress(1000, SIZE);
+      await heard();
+      worker.progress(2000, SIZE);
+      await finish();
+
+      expect(told).toStrictEqual([...withoutTotal(1000, 2000), undefined]);
+    });
+
+    it('is not told when the worker says nothing, as with a file from the cache', async () => {
+      const { finish } = await start();
+      await finish();
+      expect(told.filter((progress) => progress)).toEqual([]);
+      expect(requests).toEqual([]);
+    });
+
+    it('does not hold up the start when the server does not answer', async () => {
+      answer = () => undefined;
+      const { worker, finish } = await start();
+      worker.progress(1000, SIZE);
+      await vi.waitFor(() => expect(asked).toHaveLength(1));
+
+      await expect(finish()).resolves.toBeInstanceOf(AsyncDuckDB);
+      expect(told).toStrictEqual([...withoutTotal(1000), undefined]);
+      // Nor is the request left behind.
+      await expect(requests[0]).rejects.toMatchObject({ name: 'AbortError' });
+    });
+
+    it('is over when the start fails, whatever the worker still says', async () => {
+      const { started, worker } = await start();
+      const failed = expect(started).rejects.toMatchObject({
+        code: 'start-failed',
+      });
+      worker.progress(1000, SIZE);
+      worker.dispatchEvent(new Event('error'));
+      worker.progress(2000, SIZE);
+      await failed;
+      worker.progress(3000, SIZE);
+
+      expect(told.at(-1)).toBeUndefined();
+      expect(told.filter((progress) => progress)).toStrictEqual(
+        withoutTotal(1000, 2000),
+      );
+    });
+
+    it('asks nothing until somebody looks', async () => {
+      looks = false;
+      const { worker, finish } = await start();
+      worker.progress(1000, SIZE);
+      worker.progress(2000, SIZE);
+      expect(requests).toEqual([]);
+      looks = true;
+      worker.progress(3000, SIZE);
+      await heard();
+      worker.progress(4000, SIZE);
+      await finish();
+
+      expect(told).toStrictEqual([
+        ...withoutTotal(1000, 2000, 3000),
+        { loaded: 4000, total: SIZE },
+        undefined,
+      ]);
+      expect(asked).toHaveLength(1);
+    });
+
+    it('costs nothing when nobody listens', async () => {
+      const started = instantiateDuckDB({ bundles: bundles() });
+      await vi.waitFor(() => expect(workers[0]?.messages).toHaveLength(1));
+      workers[0].progress(1000, SIZE);
+      workers[0].send(workers[0].messages[0].messageId, 'OK');
+      await started;
+      expect(requests).toEqual([]);
     });
   });
 

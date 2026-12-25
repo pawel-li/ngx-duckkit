@@ -84,6 +84,7 @@ Inject it to write, to run a query once, or to use the DuckDB-WASM API. After th
 | `refresh(table, options)`     | Loads one of your `tables` again, and replaces it. See [Loading newer data](/guide/loading-data#loading-newer-data). A table with `incremental()` gets [only what changed](/guide/loading-data#incremental), unless you add `{ full: true }`                                 |
 | `status()`                    | `'idle'`, `'loading'`, `'ready'` or `'error'`                                                                                                                                                                                                                                |
 | `error()`                     | Why the status is `'error'`. The next query tries again                                                                                                                                                                                                                      |
+| `download()`                  | While DuckDB downloads, how far it is: `{ loaded, total }`, in bytes. `total` can be `undefined`. See [Show the download](/guide/good-to-know#download)                                                                                                                      |
 | `database()`                  | A promise of DuckDB-WASM's `AsyncDuckDB`, to register files or insert Arrow tables                                                                                                                                                                                           |
 | `connection()`                | A promise of the connection that all queries share. See [Good to know](/guide/good-to-know#connection-is-shared)                                                                                                                                                             |
 
@@ -152,6 +153,7 @@ A query is open until your test has found it. `match` is a part of the SQL, a re
 | `expectNone(match)`           | Throws when an open query matches                                                                                |
 | `expectRefresh(table)`        | Gives the open `refresh()` of a table, to answer it with `flush()` or `error(reason)`. Throws when there is none |
 | `verify({ ignoreCancelled })` | Throws when a query or a `refresh()` is still open. Call it after each test                                      |
+| `setDownload(progress)`       | Sets `DuckDB.download()`, while the status is `'loading'`. The first answer ends it                              |
 | `failStart(reason?)`          | DuckDB does not start. All that waits fails with one `DuckDBStartError`                                          |
 | `failWorker(reason?)`         | The worker of DuckDB fails. All that waits fails with one `worker-failed` error                                  |
 
@@ -177,7 +179,7 @@ What `expectOne()` and `match()` give has these:
 | SQL             | `SqlTag`, `SqlQuery`, `SqlQueryInit`, `SqlInput`, `SqlParam`, `SqlValue`                                                                                                                                          |
 | Rows            | `SqlRow`, `SqlColumn`, `SqlColumnType`, `BigIntMode`, `ArrowTable`                                                                                                                                                |
 | Schemas         | `SqlRowParser`, `SqlRowSchema`, `StandardSchemaV1`, `StandardSchemaV1Issue`                                                                                                                                       |
-| Database        | `DuckDBOptions`, `DuckDBInitContext`, `DuckDBStatus`, `QueryOptions`, `RefreshOptions`, `InstantiateDuckDBOptions`, `DuckDBStorage`, `OpfsOptions`                                                                |
+| Database        | `DuckDBOptions`, `DuckDBInitContext`, `DuckDBStatus`, `DownloadProgress`, `QueryOptions`, `RefreshOptions`, `InstantiateDuckDBOptions`, `DuckDBStorage`, `OpfsOptions`                                            |
 | Tables          | `DuckDBTables`, `DuckDBTableOptions`, `DuckDBIncrementalRefresh`, `IncrementalOptions`, `DuckDBTableSource`, `DuckDBTableLoader`, `DuckDBTableContext`, `DuckDBTableFile`, `DuckDBTableFormat`, `FromHttpOptions` |
 | Errors          | `DuckkitErrorCode`, `DuckDBStartErrorCode`, `SqlResultErrorCode`                                                                                                                                                  |
 | Testing         | `DuckDBTestingOptions`, `DuckDBRequestMatch`, `DuckDBTestRequest`, `DuckDBQueryErrorInit`, `DuckDBTestRefresh`                                                                                                    |

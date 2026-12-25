@@ -6,6 +6,7 @@ import {
   Injector,
   NgZone,
   WritableSignal,
+  computed,
   inject,
   makeEnvironmentProviders,
   runInInjectionContext,
@@ -19,6 +20,7 @@ import {
   isDuckkitError,
   isTabClosed,
 } from '../../core/errors/errors';
+import { DownloadProgress } from '../../core/progress/types';
 import { SqlResultError } from '../../core/rows/errors';
 import { tableToRows } from '../../core/rows/rows';
 import { ArrowTable, BigIntMode, SqlRow } from '../../core/rows/types';
@@ -32,7 +34,7 @@ import { AbortSignals } from '../../core/tasks/types';
 import { foldCase } from '../catalog/catalog';
 import { SqlQueryError, toStartError } from '../errors/errors';
 import { WORKER_FAILURES } from '../instantiate/constants';
-import { instantiateDuckDB } from '../instantiate/instantiate';
+import { startDuckDB } from '../instantiate/instantiate';
 import { DuckDBInitContext } from '../instantiate/types';
 import { TableRefresher } from '../refresh/refresh';
 import { RefreshOptions } from '../refresh/types';
@@ -103,6 +105,9 @@ export class DuckDB {
   readonly #zone = inject(NgZone);
   readonly #status = signal<DuckDBStatus>('idle');
   readonly #error = signal<DuckkitError | undefined>(undefined);
+  readonly #download = signal<DownloadProgress | undefined>(undefined);
+  /** Whether anyone has read `download`. If not, a start does not ask the server for the total. */
+  #downloadRead = false;
   /** Aborts when the injector is destroyed, which ends every query. */
   readonly #destroyed = new AbortController();
   #started: Promise<DuckDBSession> | undefined;
@@ -127,6 +132,18 @@ export class DuckDB {
    * query tries again.
    */
   readonly error = this.#error.asReadonly();
+  /**
+   * While DuckDB downloads, how far its `.wasm` file is, to show to people who wait. `loaded` goes
+   * up to about 36 MB. `total` is `undefined` when the server compresses the file, as jsDelivr does.
+   *
+   * After the download it is `undefined` again, while DuckDB starts, `tables` load and `init` runs.
+   * It stays so when the file comes from the browser's cache too fast to tell, when another tab
+   * runs DuckDB (`opfs(…, { shared: true })`), and with your own `instantiate`.
+   */
+  readonly download = computed(() => {
+    this.#downloadRead = true;
+    return this.#download();
+  });
 
   constructor() {
     inject(DestroyRef).onDestroy(() => {
@@ -486,7 +503,10 @@ export class DuckDB {
     let connecting: Promise<AsyncDuckDBConnection> | undefined;
     try {
       db = await (this.#options.instantiate?.() ??
-        instantiateDuckDB(this.#options));
+        startDuckDB(this.#options, (progress) => {
+          this.#download.set(progress);
+          return this.#downloadRead;
+        }));
       const failure = WORKER_FAILURES.get(db);
       const signals = [failure, destroyed];
       throwIfAborted(signals);

@@ -4,6 +4,7 @@ import { messageOf } from '../../core/errors/errors';
 import { DuckDBStartError } from '../errors/errors';
 import { checkAnswer } from '../files/files';
 import { ASK_AFTER, GIVE_UP_AFTER, TRY_AFTER } from './constants';
+import { DownloadListener } from './types';
 
 /**
  * Notices that DuckDB's `.wasm` file does not reach the worker. DuckDB-WASM does not say so: the
@@ -115,4 +116,75 @@ export class DownloadWatch {
       ),
     );
   }
+}
+
+/**
+ * Tells how far the download of DuckDB's `.wasm` file is, for people to see.
+ *
+ * The worker counts the bytes after unpacking, but its total is the length that the server gives. When
+ * the server compresses the file, that is the length of the compressed one, which the count passes
+ * after a quarter of the way. The worker does not say which it is, so the page asks the server for
+ * the headers of the file, once somebody looks. Until they say that it is not compressed, there is
+ * no total.
+ */
+export class DownloadReport {
+  readonly #url: string;
+  readonly #tell: DownloadListener;
+  readonly #ended = new AbortController();
+  #asked = false;
+  #total: number | undefined;
+
+  constructor(url: string, tell: DownloadListener) {
+    this.#url = url;
+    this.#tell = tell;
+  }
+
+  /** Hears from the worker that more has arrived. */
+  moved({ bytesLoaded: loaded, bytesTotal }: InstantiationProgress): void {
+    // The worker may still have something to say after the start has failed.
+    if (this.#ended.signal.aborted) return;
+    // Then the server compresses the file, and does not say so.
+    if (this.#total !== undefined && loaded > this.#total)
+      this.#total = undefined;
+    const wanted = this.#tell({ loaded, total: this.#total });
+    if (wanted && bytesTotal > 0 && !this.#asked) {
+      this.#asked = true;
+      void this.#ask(bytesTotal);
+    }
+  }
+
+  /** The file has arrived, or will not. */
+  end(): void {
+    this.#ended.abort();
+    this.#tell(undefined);
+  }
+
+  /** Takes `length` for the total, if the server says that it does not compress the file. */
+  async #ask(length: number): Promise<void> {
+    try {
+      // That of Angular makes a GET of every request, so it would get the whole file again.
+      if (navigator.serviceWorker?.controller) return;
+      const response = await fetch(this.#url, {
+        method: 'HEAD',
+        // Chrome's cache would hold the answer back until the worker has the whole file.
+        cache: 'no-store',
+        signal: this.#ended.signal,
+      });
+      if (isWhole(response, length)) this.#total = length;
+    } catch {
+      // Then there is no total. A frame in a sandbox may not even ask for the service worker.
+    }
+  }
+}
+
+/** Whether an answer says that a file comes without compression, and has this length. */
+function isWhole({ headers, type }: Response, length: number): boolean {
+  // Of another origin, the page sees only the headers that it allows, and not that there are more.
+  const allowed = headers.get('access-control-expose-headers') ?? '';
+  return (
+    (type === 'basic' || allowed.includes('*')) &&
+    !headers.has('content-encoding') &&
+    // Some servers do not say that they compress the file when asked for its headers alone.
+    Number(headers.get('content-length')) === length
+  );
 }

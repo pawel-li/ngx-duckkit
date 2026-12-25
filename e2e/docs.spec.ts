@@ -302,6 +302,11 @@ const CHECKS: Record<string, (live: Locator) => Promise<void>> = {
     await expect(items(live)).toHaveCount(5);
   },
 
+  'guide/show-download': async (live) => {
+    // What it shows on the way is in show-download.spec.ts, as the file may be in the cache here.
+    await press(live, 'Start DuckDB');
+    await expect(live.getByText('DuckDB is ready')).toBeVisible();
+  },
   'guide/transaction': async (live) => {
     await expect(items(live)).toHaveText(['North 12 ducks', 'South 3 ducks']);
     await press(live, 'Move one, but fail in the middle');

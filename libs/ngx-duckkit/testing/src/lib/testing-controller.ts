@@ -1,3 +1,4 @@
+import type { DownloadProgress } from 'ngx-duckkit';
 import type {
   DuckDBRequestMatch,
   DuckDBTestRefresh,
@@ -39,6 +40,12 @@ export abstract class DuckDBTestingController {
    * `whenStable()` before it has answered them all runs out of time, and this says which are left.
    */
   abstract verify(options?: { ignoreCancelled?: boolean }): void;
+
+  /**
+   * Sets `DuckDB.download()`, for a test of what a component shows while DuckDB downloads. The first
+   * answer ends the download, as `undefined` does. Only while the status is `loading`.
+   */
+  abstract setDownload(progress: DownloadProgress | undefined): void;
 
   /**
    * DuckDB does not start. All that waits rejects with one `DuckDBStartError`, `DuckDB.status()` is

@@ -5,6 +5,7 @@ import type {
   DuckDBConfig,
   Logger,
 } from '@duckdb/duckdb-wasm';
+import { DownloadProgress } from '../../core/progress/types';
 import type { DatabaseTabs } from '../tabs/tabs';
 
 /** Options for {@link instantiateDuckDB}. */
@@ -43,3 +44,11 @@ export interface DuckDBInitContext {
   /** The connection every query runs on, so temporary tables and `SET` settings made here stay. */
   readonly connection: AsyncDuckDBConnection;
 }
+
+/**
+ * Hears how far the download of DuckDB's `.wasm` file is, and `undefined` once it is over. Answers
+ * whether anyone looks at it: only for them is it worth a request to find out the total.
+ */
+export type DownloadListener = (
+  progress: DownloadProgress | undefined,
+) => boolean;

@@ -6,8 +6,8 @@ import { abortable } from '../../core/tasks/tasks';
 import { DuckDBStartError, toStartError } from '../errors/errors';
 import { runStatements } from '../statements/statements';
 import { WORKER_FAILURES } from './constants';
-import { DownloadWatch } from './download';
-import { InstantiateDuckDBOptions } from './types';
+import { DownloadReport, DownloadWatch } from './download';
+import { DownloadListener, InstantiateDuckDBOptions } from './types';
 
 /**
  * Starts DuckDB-WASM in a Web Worker and returns the database.
@@ -22,14 +22,28 @@ import { InstantiateDuckDBOptions } from './types';
 export async function instantiateDuckDB(
   options: InstantiateDuckDBOptions = {},
 ): Promise<AsyncDuckDB> {
+  return startDuckDB(options);
+}
+
+/**
+ * Does what {@link instantiateDuckDB} does, and also tells how far the download is. That is for the
+ * service alone: apps have `DuckDB.download()`.
+ */
+export async function startDuckDB(
+  options: InstantiateDuckDBOptions,
+  tell?: DownloadListener,
+): Promise<AsyncDuckDB> {
   try {
-    return await start(options);
+    return await start(options, tell);
   } catch (error) {
     throw toStartError(error);
   }
 }
 
-async function start(options: InstantiateDuckDBOptions): Promise<AsyncDuckDB> {
+async function start(
+  options: InstantiateDuckDBOptions,
+  tell: DownloadListener | undefined,
+): Promise<AsyncDuckDB> {
   if (typeof Worker === 'undefined' || typeof document === 'undefined') {
     throw new DuckDBStartError(
       DUCKKIT_ERROR_CODE.NOT_IN_BROWSER,
@@ -80,15 +94,22 @@ async function start(options: InstantiateDuckDBOptions): Promise<AsyncDuckDB> {
     const failure = failureOf(worker, tab?.left);
     db = new duckdb.AsyncDuckDB(logger, worker);
     const watch = new DownloadWatch(wasm);
+    const report = tell && new DownloadReport(wasm, tell);
     await abortable(
       db.instantiate(
         wasm,
         bundle.pthreadWorker ? absolute(bundle.pthreadWorker) : null,
         // All that is known of how far the download is comes through here.
-        (progress) => watch.moved(progress),
+        (progress) => {
+          watch.moved(progress);
+          report?.moved(progress);
+        },
       ),
       [failure, watch.failed],
-    ).finally(() => watch.end());
+    ).finally(() => {
+      watch.end();
+      report?.end();
+    });
     if (options.storage) {
       const opened = options.storage.open(db, options.config ?? {});
       await abortable(opened, [failure]);

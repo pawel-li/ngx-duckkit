@@ -278,6 +278,37 @@ describe('DuckDB and NgZone', () => {
       expect(Object.values(ran).flat()).not.toContain(true);
       injector.destroy();
     });
+
+    it('hears outside how far the download is, and asks for its total there', async () => {
+      vi.stubGlobal(
+        'Worker',
+        class extends kept.Worker {
+          override postMessage(
+            request: { messageId: number; type: string; data: unknown },
+            transfer: ArrayBuffer[],
+          ): void {
+            if (request.type === 'INSTANTIATE') {
+              const data = {
+                requestId: request.messageId,
+                type: 'INSTANTIATE_PROGRESS',
+                data: { bytesLoaded: 1, bytesTotal: 2 },
+              };
+              // In here, as the listeners are added in the same zone.
+              this.dispatchEvent(new MessageEvent('message', { data }));
+            }
+            super.postMessage(request, transfer);
+          }
+        },
+      );
+      vi.stubGlobal('fetch', async () => (note('fetch'), new Response()));
+      const { duckdb, injector } = setup({ bundles: selfHostedBundles() });
+      expect(duckdb.download()).toBeUndefined();
+
+      await duckdb.query(sql`SELECT 1`);
+
+      expect(ran).toEqual({ fetch: [false] });
+      injector.destroy();
+    });
   });
 
   it('works in a zoneless app, with the NgZone of Angular', async () => {

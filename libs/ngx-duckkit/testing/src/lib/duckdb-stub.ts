@@ -15,6 +15,7 @@ import {
   toSqlQuery,
 } from 'ngx-duckkit';
 import type {
+  DownloadProgress,
   DuckDBStatus,
   QueryOptions,
   RefreshOptions,
@@ -48,6 +49,7 @@ export class DuckDBStub
 {
   readonly #status = signal<DuckDBStatus>('idle');
   readonly #error = signal<DuckkitError | undefined>(undefined);
+  readonly #download = signal<DownloadProgress | undefined>(undefined);
   readonly #versions = new Map<string, WritableSignal<number>>();
   /** All calls, in order, also those that have an answer. */
   readonly #calls: TestCall[] = [];
@@ -55,6 +57,7 @@ export class DuckDBStub
 
   readonly status = this.#status.asReadonly();
   readonly error = this.#error.asReadonly();
+  readonly download = this.#download.asReadonly();
 
   constructor() {
     super();
@@ -167,6 +170,11 @@ export class DuckDBStub
     );
   }
 
+  setDownload(progress: DownloadProgress | undefined): void {
+    this.#assertStatus('setDownload()', 'loading');
+    this.#download.set(progress);
+  }
+
   failStart(reason: string | Error = 'failStart() was called.'): void {
     this.#assertStatus('failStart()', 'loading');
     const cause = toError(reason);
@@ -199,6 +207,7 @@ export class DuckDBStub
 
   answered(changed: readonly string[]): void {
     this.#status.set('ready');
+    this.#download.set(undefined);
     this.#changed(changed);
   }
 
@@ -226,6 +235,7 @@ export class DuckDBStub
   #fail(error: DuckkitError): void {
     this.#status.set('error');
     this.#error.set(error);
+    this.#download.set(undefined);
     for (const call of this.#calls) call.reject(error);
   }
 

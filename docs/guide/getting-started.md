@@ -24,7 +24,7 @@ This also installs DuckDB, and adds `provideDuckDB()` to your app. Without the A
 npm install ngx-duckkit @duckdb/duckdb-wasm
 ```
 
-Your app does not start slower. DuckDB downloads only when the first query runs, about 8 MB, and the browser keeps it for the next visit.
+Your app does not start slower. DuckDB downloads only when the first query runs, about 8 MB, and the browser keeps it for the next visit. You can [show how far it is](/guide/good-to-know#download).
 
 ## 2. Add the database
 

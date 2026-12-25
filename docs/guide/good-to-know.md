@@ -10,6 +10,23 @@ On a server (SSR), `sqlResource()` stays `idle` with its default value, and `Duc
 
 Zone.js is not needed. With it, DuckDB starts and runs queries outside Angular's zone, so the worker's messages do not run change detection. `init`, table loaders and `changes` run inside.
 
+## Show the download {#download}
+
+DuckDB downloads when the first query runs, and not before. On a slow network that can take a minute. `DuckDB.download()` says how far it is:
+
+<Example name="guide/show-download" />
+
+`loaded` counts the bytes after unpacking: up to about 36 MB, although only about 8 MB travel. `total` is there only when the server says that it sends the file as it is. When it compresses the file, as jsDelivr does, show the megabytes. Do not turn that off to get a bar, as the download takes four times as long without it. In an app with a service worker there is no `total` either.
+
+Keep a text for as long as `status()` is `'loading'`, as `download()` is `undefined`:
+
+- after the download, while DuckDB starts, your `tables` load and `init` runs
+- when the file comes from the browser's cache too fast to tell
+- when [another tab](/guide/persistence#tabs) runs DuckDB for this one
+- when your own `instantiate` starts DuckDB
+
+The button calls `DuckDB.database()`, which starts DuckDB without a query. Call it early yourself, such as when a menu opens, and the first query waits less.
+
 ## Queries run one at a time {#one-connection}
 
 All queries of your app share one connection. A slow query makes the others wait.

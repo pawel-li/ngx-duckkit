@@ -102,13 +102,14 @@ const csv = async () => ({
 describe('the stub and a real DuckDB', () => {
   it('give rows, and the same status before and after', () =>
     both(orders, async ({ duckdb, answer, see }) => {
-      see(duckdb.status(), duckdb.error());
+      const state = () => [duckdb.status(), duckdb.error(), duckdb.download()];
+      see(state());
       const rows = duckdb.query(toSqlQuery('FROM orders'));
-      see(duckdb.status(), duckdb.error());
+      see(state());
       answer((stub) =>
         stub.expectOne('orders').flush([{ id: 1, region: 'EMEA' }]),
       );
-      see(await rows, duckdb.status(), duckdb.error());
+      see(await rows, state());
     }));
 
   it.each<[string, (duckdb: DuckDB, query: SqlQuery) => Promise<unknown>]>([
