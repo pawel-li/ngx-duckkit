@@ -14,7 +14,7 @@ ng add ngx-duckkit
 
 This also installs DuckDB-WASM, and adds `provideDuckDB()` to your app. Without the Angular CLI, run `npm install ngx-duckkit @duckdb/duckdb-wasm`.
 
-Requires Angular 22. `@duckdb/duckdb-wasm` is a peer dependency, imported only when the first query runs, so it adds nothing to your initial bundle. Its WebAssembly file (about 36 MB, 8 MB gzipped) downloads on first use and is cached by the browser after that.
+Requires Angular 22 (`^22.0.0`). `@duckdb/duckdb-wasm` is a peer dependency, imported only when the first query runs, so it adds nothing to your initial bundle. Its WebAssembly file (about 36 MB, 8 MB gzipped) downloads on first use and is cached by the browser after that.
 
 ## Quick start
 

@@ -15,7 +15,7 @@ Run SQL in the browser from Angular: [DuckDB-WASM](https://duckdb.org/docs/stabl
 npm install ngx-duckkit @duckdb/duckdb-wasm
 ```
 
-Requires Angular 22.
+Requires Angular 22 (`^22.0.0`).
 
 ## Usage
 

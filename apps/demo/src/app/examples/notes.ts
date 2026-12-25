@@ -24,13 +24,17 @@ interface Note {
       </button>
     </form>
 
-    <ul>
-      @for (note of notes.value(); track note.id) {
-        <li>{{ note.body }}</li>
-      } @empty {
-        <li>No notes yet</li>
-      }
-    </ul>
+    @if (notes.hasValue()) {
+      <ul>
+        @for (note of notes.value(); track note.id) {
+          <li>{{ note.body }}</li>
+        } @empty {
+          <li>No notes yet</li>
+        }
+      </ul>
+    } @else if (notes.error(); as error) {
+      <p role="alert">{{ error.message }}</p>
+    }
   `,
 })
 export class Notes {

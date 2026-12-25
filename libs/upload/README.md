@@ -8,7 +8,7 @@ Drop CSV, Parquet and JSON files on an Angular app, and query them as tables in 
 npm install ngx-duckkit-upload ngx-duckkit @duckdb/duckdb-wasm
 ```
 
-Requires Angular 22, and [`provideDuckDB()`](https://pawel-li.github.io/ngx-duckkit/guide/getting-started) from ngx-duckkit.
+Requires Angular 22 (`^22.0.0`), and [`provideDuckDB()`](https://pawel-li.github.io/ngx-duckkit/guide/getting-started) from ngx-duckkit.
 
 ## Usage
 

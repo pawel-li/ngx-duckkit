@@ -15,6 +15,20 @@ You get Angular's own `ResourceRef`, with the members that you know from `httpRe
 - It runs only when the SQL or one of its values is different from last time.
 - When a newer query starts, the result of the older one is thrown away.
 
+### When a query fails {#has-value}
+
+After an error, `value()` throws, as in every Angular resource. A `defaultValue` does not change that. So ask `hasValue()` first, and show `error()` otherwise:
+
+```html
+@if (orders.hasValue()) { @for (order of orders.value(); track order.id) {
+<li>{{ order.product }}</li>
+} } @else if (orders.error(); as error) {
+<p role="alert">{{ error.message }}</p>
+}
+```
+
+Many examples in this guide leave this out, to stay short. [Errors](/guide/errors) lists what can go wrong.
+
 ## Values are safe {#the-sql-tag}
 
 Put a value in with `${…}`. For DuckDB it is always a value and never SQL. So nobody can change your query with what they type:

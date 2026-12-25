@@ -8,7 +8,7 @@ A tree of the databases, tables and columns in [DuckDB-WASM](https://duckdb.org/
 npm install ngx-duckkit-schema-tree ngx-duckkit @duckdb/duckdb-wasm
 ```
 
-Requires Angular 22, and [`provideDuckDB()`](https://pawel-li.github.io/ngx-duckkit/guide/getting-started) from ngx-duckkit.
+Requires Angular 22 (`^22.0.0`), and [`provideDuckDB()`](https://pawel-li.github.io/ngx-duckkit/guide/getting-started) from ngx-duckkit.
 
 ## Usage
 

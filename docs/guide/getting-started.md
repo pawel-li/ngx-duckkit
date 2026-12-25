@@ -6,7 +6,7 @@ description: Install ngx-duckkit and run your first query.
 
 ngx-duckkit runs [DuckDB](https://duckdb.org), a fast SQL database, inside the browser. Your components get the rows as a normal Angular resource.
 
-You need Angular 22.
+You need Angular 22 (`^22.0.0`): any 22.x version, and not yet 23.
 
 ::: warning Version 0.x
 The API can still change before 1.0.
@@ -45,6 +45,14 @@ Move the slider. The query reads `minAmount()`, so it runs again, in your browse
 ::: tip About the examples
 Every example in these docs has a **Live** tab. The code you read is the code that runs. Most of them query one table, `orders`, with 100,000 made-up rows: `id`, `ordered_on`, `region`, `product`, `quantity` and `amount`.
 :::
+
+`value()` throws after an error, so the template asks `hasValue()` first. See [When a query fails](/guide/queries#has-value).
+
+::: tip Colours for the SQL in your editor
+
+- **VS Code:** the extension [SQL tagged template literals (syntax only)](https://marketplace.visualstudio.com/items?itemName=frigus02.vscode-sql-tagged-template-literals-syntax-only) colours what is in `` sql`…` ``. Its larger version also checks queries, but for PostgreSQL, so it can complain about DuckDB's SQL.
+- **WebStorm:** in **Settings | Editor | Language Injections**, add a [JS Tagged Literal Injection](https://www.jetbrains.com/help/webstorm/language-injection-settings-dialog-js-tagged-literal-injection.html) for the tag `sql`.
+  :::
 
 ## Next steps
 
