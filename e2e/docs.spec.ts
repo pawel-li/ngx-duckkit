@@ -253,6 +253,11 @@ const CHECKS: Record<string, (live: Locator) => Promise<void>> = {
     await open('ponds.csv', 'pond\n1\n2');
     await expect(rows(live)).toHaveText([/Column/, /pond\s*BIGINT\s*1\s*2/]);
   },
+  'guide/app-rows': async (live) => {
+    await expect(items(live)).toHaveText([/Smew: 3 a day/, /Teal: 9.5 a day/]);
+    await live.getByRole('button', { name: 'I saw a smew' }).click();
+    await expect(items(live)).toHaveText([/Smew: 2 a day/, /Teal: 9.5 a day/]);
+  },
   'guide/remove': async (live) => {
     await expect(items(live)).toHaveCount(3);
     await live.getByRole('button', { name: 'Done' }).first().click();
