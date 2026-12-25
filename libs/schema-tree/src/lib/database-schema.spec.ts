@@ -198,6 +198,55 @@ describe('databaseSchema', () => {
     expect(query).toHaveBeenCalledTimes(1);
   });
 
+  it('reloads when sessions advances while status stays ready', async () => {
+    const status = signal('ready');
+    const sessions = signal(1);
+    const query = vi.fn(async () => []);
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [{ provide: DuckDB, useValue: { status, sessions, query } }],
+    });
+    create();
+    await settled();
+    expect(query).toHaveBeenCalledTimes(1);
+
+    sessions.set(2);
+    await settled();
+    expect(query).toHaveBeenCalledTimes(2);
+  });
+
+  it('reloads when sessions advances before the first effect flush', async () => {
+    const status = signal('ready');
+    const sessions = signal(1);
+    const query = vi.fn(async () => []);
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [{ provide: DuckDB, useValue: { status, sessions, query } }],
+    });
+    create();
+    sessions.set(2);
+    await settled();
+    expect(query).toHaveBeenCalledTimes(2);
+  });
+
+  it('reloads when sessions advances before status first becomes ready', async () => {
+    const status = signal('loading');
+    const sessions = signal(0);
+    const query = vi.fn(async () => []);
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [{ provide: DuckDB, useValue: { status, sessions, query } }],
+    });
+    create();
+    await settled();
+    expect(query).toHaveBeenCalledTimes(1);
+
+    sessions.set(2);
+    status.set('ready');
+    await settled();
+    expect(query).toHaveBeenCalledTimes(2);
+  });
+
   it('needs an injection context, or an injector', () => {
     expect(() => databaseSchema()).toThrow(/injection context/);
   });

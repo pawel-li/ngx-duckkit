@@ -223,6 +223,18 @@ describe('SchemaTree', () => {
     expect(fixture.nativeElement.textContent).toContain('Drop a file first.');
   });
 
+  it('shows its content instead of Nothing matches when filter is whitespace only', async () => {
+    host.nodes.set([]);
+    const filter = fixture.nativeElement.querySelector(
+      'input',
+    ) as HTMLInputElement;
+    filter.value = '   ';
+    filter.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+    expect(fixture.nativeElement.textContent).toContain('Drop a file first.');
+    expect(fixture.nativeElement.textContent).not.toContain('Nothing matches');
+  });
+
   it('leaves out a single database and schema on request', async () => {
     host.skipSingle.set(true);
     await fixture.whenStable();
