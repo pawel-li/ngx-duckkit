@@ -22,7 +22,7 @@ export function fromHttp(
   return async ({ signal, refresh }) => {
     const http = inject(HttpClient);
     const format = options.format ?? formatOf(url);
-    const buffer = await new Promise<ArrayBuffer>((resolve, reject) => {
+    const buffer = await new Promise<ArrayBuffer | null>((resolve, reject) => {
       const request = http
         .get(url, {
           responseType: 'arraybuffer',
@@ -37,7 +37,8 @@ export function fromHttp(
         });
       signal.addEventListener('abort', () => request.unsubscribe());
     });
-    // A copy, as the bytes move to the worker, and an interceptor may keep the response.
-    return { data: new Uint8Array(buffer.slice(0)), format };
+    // A copy, as the bytes move to the worker, and an interceptor may keep the response. A
+    // response without a body, such as a 204, has none.
+    return { data: new Uint8Array(buffer ? buffer.slice(0) : []), format };
   };
 }

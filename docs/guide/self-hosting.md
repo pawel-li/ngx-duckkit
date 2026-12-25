@@ -8,6 +8,14 @@ By default the DuckDB files come from jsDelivr, a public server. That is the qui
 
 In production, serve them yourself. Then nobody can change them or take them away, and a service worker can keep them for offline use.
 
+In an Angular CLI app, one command does it all:
+
+```bash
+ng add ngx-duckkit --self-host
+```
+
+If your app already has `provideDuckDB()`, the command tells you which options to add to it. These are its steps, if you want to do them yourself:
+
 ## 1. Copy the files into your build
 
 Add this to the `assets` in `angular.json`, or in `project.json` with Nx:
@@ -30,6 +38,39 @@ import { provideDuckDB, selfHostedBundles } from 'ngx-duckkit';
 provideDuckDB({ bundles: selfHostedBundles('duckdb/') });
 ```
 
+## 3. Add the extensions {#extensions}
+
+Some parts of DuckDB are not in these files. DuckDB gets them from `https://extensions.duckdb.org` when a query first needs them:
+
+| Extension | What needs it                                                            | Download |
+| --------- | ------------------------------------------------------------------------ | -------- |
+| `parquet` | reading and writing Parquet files                                        | 0.7 MB   |
+| `json`    | reading and writing JSON files, and the JSON functions                   | 0.2 MB   |
+| `icu`     | time zones, as in `AT TIME ZONE`, and sorting by the rules of a language | 1.9 MB   |
+
+CSV needs none. This command puts them into `public/duckdb/extensions`:
+
+```bash
+ng generate ngx-duckkit:extensions parquet,json,icu
+```
+
+Then tell ngx-duckkit where they are:
+
+```ts
+provideDuckDB({
+  bundles: selfHostedBundles('duckdb/'),
+  extensions: 'duckdb/extensions/',
+});
+```
+
+- Take only the ones that you need. Without names, you get `parquet` and `json`.
+- To use another folder, add `--path`.
+- People download an extension only when one of your queries needs it.
+
+::: warning Do this again after an upgrade
+The files are for one version of DuckDB. After each upgrade of `@duckdb/duckdb-wasm`, run the command again. It replaces the old files.
+:::
+
 ## Content Security Policy
 
 If your site sends a CSP, allow these:
@@ -40,10 +81,12 @@ If your site sends a CSP, allow these:
 | `worker-src`  | `'self'`                    | `blob:`                                       |
 | `connect-src` | `'self'`                    | `https://cdn.jsdelivr.net`                    |
 
-For Parquet or JSON, also allow `https://extensions.duckdb.org` in `connect-src`.
+If you do not serve the [extensions](#extensions) yourself, also allow `https://extensions.duckdb.org` in `connect-src`.
 
-## Parquet and JSON
+## When an extension does not download
 
-DuckDB gets its Parquet and JSON readers from `https://extensions.duckdb.org` when a query first needs them, also when you serve the other files yourself. CSV needs no download.
+This happens when the browser is offline, for example. The query that needs the extension fails.
 
-When the browser is offline and the reader is not there yet, that query fails. In some browsers the message is unclear, such as `function signature mismatch`. Other queries still work.
+In some browsers, later queries that need it then fail with an unclear message, such as `function signature mismatch`, until the page is loaded again. The [`SqlQueryError`](/guide/errors#sqlqueryerror) says what is behind it. Queries that need no extension still work.
+
+To have an extension ready before people go offline, load it in `init`: `LOAD parquet`.

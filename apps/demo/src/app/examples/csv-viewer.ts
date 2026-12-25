@@ -36,12 +36,14 @@ import { DuckDB, sql, sqlResource } from 'ngx-duckkit';
 export class CsvViewer {
   // #region docs
   readonly #duckdb = inject(DuckDB);
-  readonly #opened = signal(0);
+  readonly #opened = signal(false);
   readonly problem = signal('');
 
-  readonly rows = sqlResource(({ sql }) =>
+  readonly rows = sqlResource(({ sql, table }) =>
     // Before the first file there is no table to read.
-    this.#opened() === 0 ? undefined : sql`FROM upload LIMIT 10`,
+    this.#opened()
+      ? sql`FROM ${table('upload')} LIMIT 10`
+      : undefined,
   );
   readonly columns = computed(() =>
     this.rows.hasValue()
@@ -56,12 +58,14 @@ export class CsvViewer {
       const db = await this.#duckdb.database();
       // DuckDB finds the text under this name.
       await db.registerFileText('upload.csv', await file.text());
-      await this.#duckdb.query(sql`
-        CREATE OR REPLACE TABLE upload AS
-        FROM read_csv('upload.csv')`);
-      // The query is the same for every file, so ask for it again.
-      if (this.#opened() > 0) this.rows.reload();
-      this.#opened.update((n) => n + 1);
+      await this.#duckdb.query(
+        sql`
+          CREATE OR REPLACE TABLE upload AS
+          FROM read_csv('upload.csv')`,
+        // The query above then shows the new file.
+        { changes: ['upload'] },
+      );
+      this.#opened.set(true);
     } catch (error) {
       this.problem.set((error as Error).message);
     }

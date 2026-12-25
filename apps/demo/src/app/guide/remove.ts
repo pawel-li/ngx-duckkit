@@ -28,14 +28,16 @@ export class Remove {
   readonly #duckdb = inject(DuckDB);
 
   readonly tasks = sqlResource<Task>(
-    sql`SELECT * FROM tasks ORDER BY id`,
+    ({ sql, table }) =>
+      sql`SELECT * FROM ${table('tasks')} ORDER BY id`,
   );
 
-  async remove(id: number) {
-    await this.#duckdb.query(
+  remove(id: number) {
+    return this.#duckdb.query(
       sql`DELETE FROM tasks WHERE id = ${id}`,
+      // The query above names this table, so it runs again.
+      { changes: ['tasks'] },
     );
-    this.tasks.reload();
   }
   // #endregion docs
 }

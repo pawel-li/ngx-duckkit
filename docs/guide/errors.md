@@ -28,13 +28,13 @@ A field is `undefined` when DuckDB does not say, and `candidates` is then an emp
 
 DuckDB did not start. The next query tries again.
 
-| `code`                | Why                                                                                               |
-| --------------------- | ------------------------------------------------------------------------------------------------- |
-| `start-failed`        | The download, the worker, one of your `tables` or `init` failed. The original error is in `cause` |
-| `storage-in-use`      | The file of [`opfs()`](/guide/persistence#one-tab-at-a-time) is open in another tab               |
-| `storage-unsupported` | [`opfs()`](/guide/persistence#where-it-does-not-work) cannot keep data here                       |
-| `not-in-browser`      | There is no browser, as on a server                                                               |
-| `bad-bundle`          | Your `bundles` have no worker script                                                              |
+| `code`                | Why                                                                                                                              |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `start-failed`        | The download, the worker, one of your `tables` or `init` failed. The original error is in `cause`                                |
+| `storage-in-use`      | The file of [`opfs()`](/guide/persistence#one-tab-at-a-time) is open in another tab. It can be [shared](/guide/persistence#tabs) |
+| `storage-unsupported` | [`opfs()`](/guide/persistence#where-it-does-not-work) cannot keep data here                                                      |
+| `not-in-browser`      | There is no browser, as on a server                                                                                              |
+| `bad-bundle`          | Your `bundles` have no worker script                                                                                             |
 
 ## SqlResultError
 
@@ -58,6 +58,7 @@ These are plain `DuckkitError`s:
 | `no-provider`    | There is no `provideDuckDB()` in your app                                                                              |
 | `destroyed`      | `DuckDB` was used after its app was destroyed, or the injector of its route                                            |
 | `worker-failed`  | DuckDB crashed: see [If the worker fails](/guide/good-to-know#if-the-worker-fails)                                     |
+| `tab-closed`     | The tab that ran a [shared database](/guide/persistence#tab-closed) closed during a write, which may be done or not    |
 | `refresh-failed` | `refresh()` could not [load the table again](/guide/loading-data#loading-newer-data). The original error is in `cause` |
 | `unknown-table`  | `refresh()` got a name that is not in your `tables`                                                                    |
 
@@ -65,5 +66,6 @@ A query that you cancel, or that a newer one replaces, fails with an `AbortError
 
 ## Good to know
 
+- When DuckDB [refreshes an old table](/guide/persistence#max-age) at the start, nobody waits for it. If it fails, the error goes to Angular's `ErrorHandler`.
 - `isDuckkitError(error)` also works when your app has two copies of the library. `instanceof` does not.
 - `DUCKKIT_ERROR_CODE` has every code. New ones can come in minor versions, so give your `switch` a `default`.

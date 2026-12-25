@@ -1,7 +1,7 @@
 import { DUCKKIT_ERROR_CODE } from '../../core/errors/constants';
 import { DuckkitError, messageOf } from '../../core/errors/errors';
 import { SqlQuery } from '../../core/sql/types';
-import { HARD_SPACES } from './constants';
+import { HARD_SPACES, HINTS } from './constants';
 import { DuckDBErrorReport } from './types';
 
 /**
@@ -32,8 +32,10 @@ export class SqlQueryError extends DuckkitError<
     /** The query that failed, with its parameters. */
     readonly query: SqlQuery,
     cause: unknown,
+    /** How much text of ours DuckDB had before that of the query, which `position` leaves out. */
+    prefix = '',
   ) {
-    const report = readReport(messageOf(cause), query.text);
+    const report = readReport(reasonOf(cause), query.text, prefix);
     super(DUCKKIT_ERROR_CODE.QUERY_FAILED, report.message, { cause });
     this.kind = report.kind;
     this.subtype = report.subtype;
@@ -43,13 +45,24 @@ export class SqlQueryError extends DuckkitError<
   }
 }
 
+/** The message of an error from DuckDB, with what it means where that is hard to tell. */
+export function reasonOf(thrown: unknown): string {
+  const message = messageOf(thrown);
+  const hint = HINTS.find(([pattern]) => pattern.test(message))?.[1];
+  return hint ? `${message.trim()}\n\n${hint}` : message;
+}
+
 /**
  * Reads DuckDB's error message. The connection `DuckDB` opens has DuckDB report errors as JSON
  * (`SET errors_as_json = true`), at times after a prefix such as `Parser Error: `. Otherwise,
  * as on a DuckDB without that setting, it is text such as `Binder Error: Referenced column …`,
  * which gives only the kind.
  */
-function readReport(message: string, text: string): DuckDBErrorReport {
+function readReport(
+  message: string,
+  text: string,
+  prefix: string,
+): DuckDBErrorReport {
   const brace = message.indexOf('{');
   const json = brace < 0 ? undefined : parseObject(message.slice(brace));
   const kind = json?.['exception_type'];
@@ -62,7 +75,9 @@ function readReport(message: string, text: string): DuckDBErrorReport {
     };
   }
 
-  const position = toIndex(text, json?.['position']);
+  const index = toIndex(prefix + text, json?.['position']);
+  const position =
+    index === undefined ? undefined : Math.max(index - prefix.length, 0);
   const candidates = json?.['candidates'];
   return {
     message: `${kind} Error: ${detail}${pointer(text, position)}`,

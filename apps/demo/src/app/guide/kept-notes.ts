@@ -64,14 +64,16 @@ export const appConfig: ApplicationConfig = {
 export class KeptNotes {
   readonly #duckdb = inject(DuckDB);
   readonly draft = signal('');
-  readonly notes = sqlResource<{ body: string }>(sql`FROM notes`);
+  readonly notes = sqlResource<{ body: string }>(
+    ({ sql, table }) => sql`FROM ${table('notes')}`,
+  );
 
   async add() {
     const body = this.draft().trim();
     this.draft.set('');
     await this.#duckdb.query(
       sql`INSERT INTO notes VALUES (${body})`,
+      { changes: ['notes'] },
     );
-    this.notes.reload();
   }
 }

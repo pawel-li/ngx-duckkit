@@ -1,5 +1,5 @@
 import { DUCKKIT_ERROR_CODE } from './constants';
-import { DuckkitError, isDuckkitError, messageOf } from './errors';
+import { DuckkitError, isDuckkitError, isTabClosed, messageOf } from './errors';
 import { DuckkitErrorCode } from './types';
 
 describe('DUCKKIT_ERROR_CODE', () => {
@@ -20,6 +20,7 @@ describe('DUCKKIT_ERROR_CODE', () => {
       | 'storage-unsupported'
       | 'storage-in-use'
       | 'worker-failed'
+      | 'tab-closed'
       | 'unknown-table'
       | 'refresh-failed'
       | 'query-failed'
@@ -86,6 +87,25 @@ describe('isDuckkitError', () => {
       {},
     ])
       expect(isDuckkitError(value)).toBe(false);
+  });
+});
+
+describe('isTabClosed', () => {
+  const closed = new DuckkitError('tab-closed', 'closed');
+
+  it('finds the reason in an error that came of it', () => {
+    const start = new DuckkitError('start-failed', '', { cause: closed });
+    const refresh = new DuckkitError('refresh-failed', '', { cause: start });
+    for (const error of [closed, start, refresh])
+      expect(isTabClosed(error)).toBe(true);
+  });
+
+  it('is false for all else', () => {
+    const failed = new DuckkitError('worker-failed', 'failed', {
+      cause: new Error('out of memory'),
+    });
+    for (const value of [failed, new Error('x'), 'x', undefined, null])
+      expect(isTabClosed(value)).toBe(false);
   });
 });
 

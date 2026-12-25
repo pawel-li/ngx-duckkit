@@ -1,6 +1,17 @@
 {
   "$schema": "../../../node_modules/@angular-devkit/schematics/collection-schema.json",
+  "encapsulation": true,
   "schematics": {
+    "ng-add": {
+      "description": "Sets up ngx-duckkit in an app.",
+      "factory": "./ng-add/index.cjs#ngAdd",
+      "schema": "./ng-add/schema.json"
+    },
+    "extensions": {
+      "description": "Puts DuckDB's extensions in your app, for it to serve them itself.",
+      "factory": "./extensions/index.cjs#extensions",
+      "schema": "./extensions/schema.json"
+    },
     "copy": {
       "description": "Copies a component's source into your app, for you to edit.",
       "factory": "./copy/index.cjs#copy",

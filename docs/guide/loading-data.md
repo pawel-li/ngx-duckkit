@@ -27,7 +27,7 @@ Write the URL, and DuckDB downloads the file.
 For large tables, use Parquet. The files are small, and the columns keep their types.
 
 ::: info Parquet and JSON need one more download
-DuckDB gets its Parquet and JSON readers from `extensions.duckdb.org` when it first needs them. CSV needs nothing more.
+DuckDB gets its Parquet and JSON readers from `extensions.duckdb.org` when it first needs them. You can also [serve them yourself](/guide/self-hosting#extensions). CSV needs nothing more.
 :::
 
 ## From your own API
@@ -71,14 +71,47 @@ What you load is a copy. `refresh()` gets one of your `tables` again, and replac
 - If it fails, the table keeps its rows, and you get a [`refresh-failed`](/guide/errors#other-errors) error.
 - The browser asks the server for the file, even when it still has a copy.
 - The whole table is new, so changes that people made in it are gone.
+- If the new file is an empty list, `[]`, the table loses its rows and keeps its columns.
 - A table that `init` made from this one stays as it is.
 
-For a table that is not in `tables`, run `CREATE OR REPLACE TABLE` with `DuckDB.query()`. Then call `reload()` on the resources that read it. Does your SQL read a URL? Then change the URL each time, for example with `?v=2` at its end. DuckDB keeps the file of a URL, and does not ask the server again.
+For a table that is not in `tables`, run `CREATE OR REPLACE TABLE` with `DuckDB.query()`, and name it in [`changes`](/guide/queries#changes). Does your SQL read a URL? Then change the URL each time, for example with `?v=2` at its end. DuckDB keeps the file of a URL, and does not ask the server again.
 
 TanStack Query needs [one more step](/guide/tanstack-query#loading-newer-data).
+
+## Getting only what changed {#incremental}
+
+Is the table large, and do only a few rows change? Then let your server send just those. Write the table as an object, with `incremental` next to its `source`:
+
+<Example name="guide/changed-rows" />
+
+The first time, `source` loads the whole table. After that, `refresh()` calls `changes`, and puts the rows that come back into the table. Resources run again only when a row is different.
+
+| Option    | What it is                                                                                                                                                                          |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `changes` | A function that gets the highest `version` from the server, as text, and returns a source like any other                                                                            |
+| `key`     | The column that tells the rows apart, or a list of columns. A row with a key that is there replaces the old one, and other rows are added                                           |
+| `version` | A column that grows each time a row changes: a number that your server counts up, or a time in UTC                                                                                  |
+| `deleted` | A column that marks the rows to take out, with `true`, `1` or a time. You can leave it out, but then a row that the server no longer has stays until you load the whole table again |
+
+To load the whole table again, call `refresh('stock', { full: true })`. Do this for a new column too: columns that the table does not have yet are left out.
+
+::: details What your server should send
+
+- **Whole rows**, not only the values that changed. What is missing in a JSON row becomes `NULL`.
+- **Rows with a `version` from `since` on**, so `>=` and not `>`. When the version is a time, start a few seconds earlier, or you can miss a slow write. Rows that you already have do no harm.
+- **`[]` or an empty answer** when nothing changed. A CSV file with only its header is fine too.
+
+A time arrives in `since` like this: `2026-12-23T10:00:00.000000Z`.
+
+:::
+
+- A row that people changed in the browser stays as it is until the server has a change for it.
+- If a value does not fit its column, such as `7.5` in a column of whole numbers, the whole table loads again.
+- It needs DuckDB 1.4 or later. The one that npm installs is newer.
 
 ## Good to know
 
 - **If a table does not load**, queries fail with a `DuckDBStartError` that names the table. The next query tries to load everything again.
+- **An empty file does not load**, because it does not say what the columns are.
 - **A table that is already there is replaced**, with all its rows. This matters only for a database that you give with [`instantiate`](/api#provide-duckdb). With [`storage`](/guide/persistence#tables-load-once), the table stays as it is.
 - **To save memory, load only the columns you need**: `CREATE TABLE orders AS SELECT id, amount FROM '…'` in `init`.

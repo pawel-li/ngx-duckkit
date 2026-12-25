@@ -1,6 +1,6 @@
 {
   "name": "ngx-duckkit",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "description": "Query DuckDB in the browser from Angular: an in-browser SQL database behind a signal-based resource.",
   "keywords": [
     "angular",
@@ -34,6 +34,9 @@
     "access": "public"
   },
   "schematics": "./schematics/collection.json",
+  "ng-add": {
+    "save": "dependencies"
+  },
   "exports": {
     "./theme.css": {
       "style": "./theme.css",

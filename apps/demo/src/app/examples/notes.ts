@@ -40,17 +40,20 @@ export class Notes {
 
   // From init: CREATE TABLE notes (id INTEGER, body VARCHAR)
   readonly notes = sqlResource<Note>(
-    sql`SELECT * FROM notes ORDER BY id`,
+    ({ sql, table }) =>
+      sql`SELECT * FROM ${table('notes')} ORDER BY id`,
   );
 
   async add() {
     const body = this.draft().trim();
     this.draft.set('');
-    await this.#duckdb.query(sql`
-      INSERT INTO notes
-      SELECT coalesce(max(id), 0) + 1, ${body} FROM notes`);
-    // A resource does not know that its table has changed.
-    this.notes.reload();
+    await this.#duckdb.query(
+      sql`
+        INSERT INTO notes
+        SELECT coalesce(max(id), 0) + 1, ${body} FROM notes`,
+      // The query above names this table, so it runs again.
+      { changes: ['notes'] },
+    );
   }
   // #endregion docs
 }

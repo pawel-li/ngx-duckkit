@@ -1,0 +1,19 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema",
+  "$id": "ngx-duckkit-ng-add",
+  "title": "Set up ngx-duckkit",
+  "type": "object",
+  "properties": {
+    "project": {
+      "type": "string",
+      "description": "The app to set up.",
+      "$default": { "$source": "projectName" }
+    },
+    "selfHost": {
+      "type": "boolean",
+      "description": "Serve DuckDB's files from your app, not from jsDelivr and extensions.duckdb.org.",
+      "default": false,
+      "x-prompt": "Serve DuckDB's files from your own app? Otherwise they come from jsDelivr."
+    }
+  }
+}

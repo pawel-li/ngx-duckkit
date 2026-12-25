@@ -1,0 +1,4 @@
+id,product,in_stock,version,deleted
+1,Rubber duck,38,4,false
+3,Bread crumbs,0,5,true
+4,Duck pond,3,6,false

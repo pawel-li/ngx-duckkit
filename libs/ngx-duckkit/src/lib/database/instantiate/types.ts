@@ -5,6 +5,7 @@ import type {
   Logger,
 } from '@duckdb/duckdb-wasm';
 import { DUCKKIT_ERROR_CODE } from '../../core/errors/constants';
+import type { DatabaseTabs } from '../tabs/tabs';
 
 /** Options for {@link instantiateDuckDB}. */
 export interface InstantiateDuckDBOptions {
@@ -14,6 +15,12 @@ export interface InstantiateDuckDBOptions {
    * serve them yourself.
    */
   readonly bundles?: DuckDBBundles;
+  /**
+   * The folder that DuckDB downloads its extensions from, such as its readers for Parquet and
+   * JSON. Defaults to `https://extensions.duckdb.org`. To serve them yourself, put them in your
+   * app with `ng generate ngx-duckkit:extensions`, and give `'duckdb/extensions/'`.
+   */
+  readonly extensions?: string;
   /** Passed to `AsyncDuckDB.open()`. */
   readonly config?: DuckDBConfig;
   /** Where to keep the database: `opfs('app.db')` keeps it after a reload. In memory by default. */
@@ -26,6 +33,8 @@ export interface InstantiateDuckDBOptions {
 export interface DuckDBStorage {
   /** @internal Opens the database there, on a worker that has just started. */
   open(db: AsyncDuckDB, config: DuckDBConfig): Promise<void>;
+  /** @internal There when the tabs of the app share the database, so that one opens it for all. */
+  readonly tabs?: DatabaseTabs;
 }
 
 /** The codes of a `DuckDBStartError`. */

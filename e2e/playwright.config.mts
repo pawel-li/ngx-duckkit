@@ -45,7 +45,7 @@ export default defineConfig({
     ...BROWSERS.map(({ name, use }) => ({
       name,
       use,
-      testIgnore: 'opfs.spec.ts',
+      testIgnore: ['opfs.spec.ts', 'tabs.spec.ts'],
     })),
     // What an app with opfs() runs: also the library and the components on DuckDB 2.
     ...BROWSERS.map(({ name, use }) => ({
@@ -53,12 +53,15 @@ export default defineConfig({
       use: { ...use, baseURL: 'http://127.0.0.1:4403' },
       testMatch: [
         'opfs.spec.ts',
+        'tabs.spec.ts',
         'core.spec.ts',
+        'fresh.spec.ts',
         'refresh.spec.ts',
         'components.spec.ts',
       ],
-      // Each test has a WebKit of its own, but they share one OPFS, which takes one start at a time.
-      fullyParallel: name !== 'webkit',
+      // Each test has a WebKit of its own, but they all share one OPFS. There, DuckDB takes the
+      // files of another one that runs for leftovers, and deletes them. So one at a time.
+      workers: name === 'webkit' ? 1 : undefined,
     })),
   ],
 });

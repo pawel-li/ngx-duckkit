@@ -3,7 +3,16 @@ import { DUCKKIT_ERROR_CODE } from '../../core/errors/constants';
 import { messageOf } from '../../core/errors/errors';
 import { DuckDBStartError } from '../instantiate/errors';
 import { DuckDBStorage } from '../instantiate/types';
-import { IN_USE, READ_WRITE, RETRY_DELAYS, TRANSIENT } from './constants';
+import { runStatements } from '../statements/statements';
+import { DatabaseTabs } from '../tabs/tabs';
+import {
+  IN_USE,
+  READ_WRITE,
+  RETRY_DELAYS,
+  SHARED_RETRY_DELAYS,
+  TRANSIENT,
+} from './constants';
+import { OpfsOptions } from './types';
 
 /**
  * Keeps the database in a file in the browser's private storage (OPFS), so that its tables are
@@ -12,8 +21,8 @@ import { IN_USE, READ_WRITE, RETRY_DELAYS, TRANSIENT } from './constants';
  *
  * It needs DuckDB 2, which is `@duckdb/duckdb-wasm@next`: the versions before it lose the data.
  * `init` still runs on every start, so create tables with `IF NOT EXISTS`. One tab at a time can
- * have the file open. Starting fails with `storage-unsupported` or `storage-in-use` rather than
- * going on in memory.
+ * have the file open, unless the database is `shared`. Starting fails with `storage-unsupported`
+ * or `storage-in-use` rather than going on in memory.
  *
  * @example
  * ```ts
@@ -26,7 +35,10 @@ import { IN_USE, READ_WRITE, RETRY_DELAYS, TRANSIENT } from './constants';
  *
  * @param name The file's name: letters, digits, `.`, `_` and `-`.
  */
-export function opfs(name: string): DuckDBStorage {
+export function opfs(
+  name: string,
+  { shared = false }: OpfsOptions = {},
+): DuckDBStorage {
   if (!/^\w[\w.-]*$/.test(name)) {
     throw new TypeError(
       `[ngx-duckkit] opfs() needs a file name of letters, digits, ".", "_" and "-", such as "app.db", not "${name}".`,
@@ -35,13 +47,16 @@ export function opfs(name: string): DuckDBStorage {
   return {
     open: async (db, config) => {
       await checkSupport(db);
-      await openFile(db, name, {
-        ...config,
-        path: `opfs://${name}`,
-        accessMode: READ_WRITE,
-      });
+      const file = { path: `opfs://${name}`, accessMode: READ_WRITE };
+      await openFile(
+        db,
+        name,
+        { ...config, ...file },
+        shared ? SHARED_RETRY_DELAYS : RETRY_DELAYS,
+      );
       await saveEveryWrite(db);
     },
+    tabs: shared ? new DatabaseTabs(name) : undefined,
   };
 }
 
@@ -69,6 +84,7 @@ async function openFile(
   db: AsyncDuckDB,
   name: string,
   config: DuckDBConfig,
+  retryDelays: readonly number[],
 ): Promise<void> {
   for (let attempt = 0; ; attempt++) {
     try {
@@ -78,8 +94,8 @@ async function openFile(
       const inUse = IN_USE.test(failure);
       if (!inUse && !TRANSIENT.test(failure)) throw cause;
       // A page that was just reloaded, or a worker that just ended, may let go a moment later.
-      if (attempt < RETRY_DELAYS.length) {
-        await new Promise((done) => setTimeout(done, RETRY_DELAYS[attempt]));
+      if (attempt < retryDelays.length) {
+        await new Promise((done) => setTimeout(done, retryDelays[attempt]));
         continue;
       }
       if (!inUse) throw cause;
@@ -96,15 +112,13 @@ async function openFile(
  * Makes DuckDB write each change to the file itself. By default it goes to a log (WAL) first,
  * which DuckDB-WASM reads the next time the file opens, and has lost the time after that.
  */
-async function saveEveryWrite(db: AsyncDuckDB): Promise<void> {
-  const connection = await db.connect();
-  try {
+function saveEveryWrite(db: AsyncDuckDB): Promise<void> {
+  return runStatements(
+    db,
     // What an earlier page left in the log.
-    await connection.query('CHECKPOINT');
-    await connection.query(`SET GLOBAL checkpoint_threshold = '0KB'`);
-  } finally {
-    await connection.close();
-  }
+    'CHECKPOINT',
+    `SET GLOBAL checkpoint_threshold = '0KB'`,
+  );
 }
 
 function unsupported(message: string, cause?: unknown): DuckDBStartError {

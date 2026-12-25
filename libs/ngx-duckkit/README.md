@@ -9,8 +9,10 @@ Run SQL in the browser from Angular. `ngx-duckkit` puts [DuckDB-WASM](https://du
 ## Installation
 
 ```bash
-npm install ngx-duckkit @duckdb/duckdb-wasm
+ng add ngx-duckkit
 ```
+
+This also installs DuckDB-WASM, and adds `provideDuckDB()` to your app. Without the Angular CLI, run `npm install ngx-duckkit @duckdb/duckdb-wasm`.
 
 Requires Angular 22. `@duckdb/duckdb-wasm` is a peer dependency, imported only when the first query runs, so it adds nothing to your initial bundle. Its WebAssembly file (about 36 MB, 8 MB gzipped) downloads on first use and is cached by the browser after that.
 
@@ -61,7 +63,16 @@ export class Orders {
 
 `sqlResource()` returns a regular Angular `ResourceRef`, as `httpResource()` does.
 
-For newer data, `inject(DuckDB).refresh('orders')` loads the table again. Queries that name it with `table('orders')` then run again by themselves: see [Loading newer data](https://pawel-li.github.io/ngx-duckkit/guide/loading-data#loading-newer-data).
+## Data that changes
+
+Name a table with `table('orders')` in a query, and the query runs again by itself when that table changes:
+
+- after `inject(DuckDB).refresh('orders')`, which [loads it again](https://pawel-li.github.io/ngx-duckkit/guide/loading-data#loading-newer-data), or gets [only the rows that changed](https://pawel-li.github.io/ngx-duckkit/guide/loading-data#incremental)
+- after a write that names it: ``query(sql`DELETE …`, { changes: ['orders'] })``. See [Writing](https://pawel-li.github.io/ngx-duckkit/guide/queries#changes)
+
+## Data that stays
+
+`opfs('app.db')` keeps the database in the browser [after a reload](https://pawel-li.github.io/ngx-duckkit/guide/persistence), for one tab at a time, or for [all tabs together](https://pawel-li.github.io/ngx-duckkit/guide/persistence#tabs). It needs DuckDB 2, a pre-release. To take rows out, `toFile()` [saves them](https://pawel-li.github.io/ngx-duckkit/guide/results#to-file) as CSV, Parquet or JSON.
 
 ## When to use it
 

@@ -44,6 +44,19 @@ const choose = (live: Locator, option: string) =>
 const press = (live: Locator, name: string) =>
   live.getByRole('button', { name, exact: true }).click();
 
+/** Opens the running version in the card of an example. */
+async function openLive(card: Locator): Promise<Locator> {
+  const tab = card.getByRole('tab', { name: 'Live' });
+  // A click does nothing before the scripts of a page that just loaded have run.
+  await expect(async () => {
+    await tab.click();
+    await expect(tab).toHaveAttribute('aria-selected', 'true', {
+      timeout: 500,
+    });
+  }).toPass();
+  return card.getByRole('tabpanel', { name: 'Live' });
+}
+
 /** What `act` does must change the text of an element. */
 async function changes(element: Locator, act: () => Promise<unknown>) {
   const before = (await element.textContent()) ?? '';
@@ -105,6 +118,19 @@ const CHECKS: Record<string, (live: Locator) => Promise<void>> = {
   'guide/load-sql': (live) =>
     expect(items(live).first()).toHaveText(/\w+ \w+ \$\d/),
   'guide/newer-data': (live) => loadsAgain(live),
+  'guide/changed-rows': async (live) => {
+    await expect(items(live)).toHaveText([
+      'Rubber duck 40',
+      'Duck call 12',
+      'Bread crumbs 7',
+    ]);
+    await press(live, 'Get the changes');
+    await expect(items(live)).toHaveText([
+      'Rubber duck 38',
+      'Duck call 12',
+      'Duck pond 3',
+    ]);
+  },
 
   'guide/kept-notes': async (live) => {
     const page = live.page();
@@ -113,7 +139,7 @@ const CHECKS: Record<string, (live: Locator) => Promise<void>> = {
     await press(live, 'Add');
     await expect(items(live)).toHaveText(["it's a duck"]);
     await page.reload();
-    await page.getByRole('tab', { name: 'Live' }).first().click();
+    await openLive(page.getByRole('group', { name: 'Example kept-notes.ts' }));
     await expect(items(live)).toHaveText(["it's a duck"]);
   },
   // It comes after the notes, which have the file open.
@@ -122,6 +148,27 @@ const CHECKS: Record<string, (live: Locator) => Promise<void>> = {
     if (await noStorage(live, inUse)) return;
     await press(live, 'Try again');
     await expect(inUse).toBeVisible();
+  },
+
+  'guide/shared-notes': async (live) => {
+    if (await noStorage(live, live.getByText('No notes yet'))) return;
+    const write = async (tab: Locator, note: string) => {
+      await tab.getByRole('textbox').fill(note);
+      await press(tab, 'Add');
+    };
+    await write(live, 'from the first tab');
+    const second = await live.page().context().newPage();
+    await second.goto(live.page().url());
+    const there = await openLive(
+      second.getByRole('group', { name: 'Example shared-notes.ts' }),
+    );
+    await expect(items(there)).toHaveText(['from the first tab']);
+    await write(there, 'from the second');
+    await expect(items(live)).toHaveText([
+      'from the first tab',
+      'from the second',
+    ]);
+    await second.close();
   },
 
   'guide/by-region': (live) =>
@@ -183,6 +230,16 @@ const CHECKS: Record<string, (live: Locator) => Promise<void>> = {
   },
   'guide/columns': (live) =>
     expect(rows(live)).toContainText(['name', 'id', 'ordered_on']),
+  'guide/save-file': async (live) => {
+    await choose(live, 'APAC');
+    const download = live.page().waitForEvent('download');
+    await press(live, 'Save as CSV');
+    const file = await download;
+    expect(file.suggestedFilename()).toBe('orders.csv');
+    expect(readFileSync(await file.path(), 'utf8')).toMatch(
+      /^id,ordered_on,region,product,quantity,amount\n(\d+,2026-\d\d-\d\d,APAC,[^\n]+\n)+$/,
+    );
+  },
 
   'guide/errors': async (live) => {
     await expect(live.getByText('Did you mean product?')).toBeVisible();
@@ -366,8 +423,12 @@ const CHECKS: Record<string, (live: Locator) => Promise<void>> = {
     ).toBeVisible(),
 };
 
-/** These two keep a file, which not every browser allows in the private windows of Playwright. */
-const NEED_STORAGE = ['guide/kept-notes', 'guide/second-tab'];
+/** These keep a file, which not every browser allows in the private windows of Playwright. */
+const NEED_STORAGE = [
+  'guide/kept-notes',
+  'guide/second-tab',
+  'guide/shared-notes',
+];
 
 async function noStorage(live: Locator, otherwise: Locator) {
   const refused = live
@@ -412,8 +473,7 @@ for (const { path, examples } of PAGES) {
     for (const [i, name] of examples.entries()) {
       await test.step(name, async () => {
         const card = cards.nth(i);
-        const live = card.getByRole('tabpanel', { name: 'Live' });
-        await card.getByRole('tab', { name: 'Live' }).click();
+        const live = await openLive(card);
         await expect(live.getByText('Starting DuckDB')).toHaveCount(0);
         if (name !== 'workbench' && !NEED_STORAGE.includes(name)) {
           await expect(card.locator('.note')).toHaveText(

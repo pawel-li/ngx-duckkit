@@ -56,8 +56,8 @@ const DucksStore = signalStore(
     _duckdb: inject(DuckDB),
     _queries: inject(QueryClient),
     ducks: sqlResource<Duck>(
-      ({ sql }) =>
-        sql`SELECT name, price FROM ducks WHERE price >= ${min()} ORDER BY price, name`,
+      ({ sql, table }) =>
+        sql`SELECT name, price FROM ${table('ducks')} WHERE price >= ${min()} ORDER BY price, name`,
     ),
   })),
   withMethods((store) => {
@@ -69,10 +69,12 @@ const DucksStore = signalStore(
       setMin: (min: number) => patchState(store, { min }),
       refresh,
       async add(name: string, price: number) {
+        // `ducks` follows by itself, in other tabs too.
         await store._duckdb.query(
           sql`INSERT INTO ducks VALUES (${name}, ${price})`,
+          { changes: ['ducks'] },
         );
-        await refresh();
+        await store._queries.invalidateQueries({ queryKey: ['ducks'] });
       },
     };
   }),
@@ -199,6 +201,8 @@ export class Persistent {
     Object.assign(globalThis, {
       duckdb: this.duckdb,
       run: (text: string) => this.duckdb.query(toSqlQuery(text)),
+      save: async (text: string, name: string) =>
+        (await this.duckdb.toFile(toSqlQuery(text), name)).text(),
     });
   }
 
@@ -219,14 +223,15 @@ export class Persistent {
   }
 }
 
-const file = new URLSearchParams(location.search).get('file') ?? 'app.db';
+const params = new URLSearchParams(location.search);
+const file = params.get('file') ?? 'app.db';
 
 export const persistentConfig: ApplicationConfig = {
   providers: [
     provideTanStackQuery(() => new QueryClient()),
     provideDuckDB({
       bundles: selfHostedBundles(),
-      storage: opfs(file),
+      storage: opfs(file, { shared: params.has('shared') }),
       tables: {
         colors: 'data/colors.csv',
         origins: fromHttp('data/origins.csv'),

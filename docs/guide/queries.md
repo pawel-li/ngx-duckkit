@@ -77,19 +77,21 @@ Return `undefined`, and nothing runs. The resource is `idle` until there is a qu
 
 ## Following a table {#table}
 
-`table()` gives the name of a table in quotes. It also runs the query again when [`refresh()`](/guide/loading-data#loading-newer-data) has replaced that table:
+`table()` gives the name of a table in quotes. It also runs the query again when that table changes: after [`refresh()`](/guide/loading-data#loading-newer-data), and after a [write that names it](#changes).
 
 <Example name="guide/newer-data" />
 
-It follows `refresh()` only. After you write to a table yourself, call `reload()`.
+## Writing {#changes}
 
-## Writing and one-off queries
-
-A resource is for reading. To write, or to run a query once, inject `DuckDB`. Call `reload()` after it, as a resource does not know that the table changed:
+A resource is for reading. To write, inject `DuckDB`, and say in `changes` which tables you change. Every resource that [follows one of them](#table) then runs again by itself, anywhere in your app:
 
 <Example name="guide/remove" />
 
-`query()` gives a promise of the rows, or fails with one of the [errors](/guide/errors). Here you import `sql` from `ngx-duckkit`.
+- This works for any table, also for one from `init` or from a file that the user picked.
+- If the write fails, nothing runs again.
+- Without `changes`, resources keep their old rows, because DuckDB does not say which tables a query changed. Then call `reload()` on each of them.
+
+`query()` gives a promise of the rows, so you can also run a query once with it. It fails with one of the [errors](/guide/errors). Here you import `sql` from `ngx-duckkit`.
 
 ## One filter for several queries
 

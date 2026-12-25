@@ -1,4 +1,5 @@
 import type { AsyncDuckDB, DuckDBConfig } from '@duckdb/duckdb-wasm';
+import { DatabaseTabs } from '../tabs/tabs';
 import { opfs } from './opfs';
 
 // OPFS itself is only in a browser: e2e/opfs.spec.ts checks that data is still there.
@@ -145,6 +146,21 @@ describe('opfs', () => {
     const always = fakeDb({ failures: Array(20).fill(failure) });
     await expect(opfs('app.db').open(always.db, {})).rejects.toBe(failure);
     expect(always.calls).toEqual(Array(5).fill('open'));
+  });
+
+  it('waits longer when tabs share it, as the worker of one that is gone may end later', async () => {
+    const { db, calls } = fakeDb({ failures: Array(7).fill(IN_USE[0]) });
+    const opening = opfs('app.db', { shared: true }).open(db, {});
+    await vi.advanceTimersByTimeAsync(7000);
+    await opening;
+    expect(calls.slice(0, 9)).toEqual([...Array(8).fill('open'), 'CHECKPOINT']);
+  });
+
+  it('has tabs only when they share it', () => {
+    expect(opfs('app.db').tabs).toBeUndefined();
+    expect(opfs('app.db', {}).tabs).toBeUndefined();
+    expect(opfs('app.db', { shared: false }).tabs).toBeUndefined();
+    expect(opfs('app.db', { shared: true }).tabs).toBeInstanceOf(DatabaseTabs);
   });
 
   it('passes any other failure on at once', async () => {

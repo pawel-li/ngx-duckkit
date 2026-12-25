@@ -31,29 +31,41 @@ Adds a database to your app, or to one route and its children. It starts with th
 
 On a route, it also goes on when people leave the route, because Angular keeps the providers of a route. To stop it then, add [`withAutoCleanupInjectors()`](https://angular.dev/api/router/withAutoCleanupInjectors) to your `provideRouter()`.
 
-| Option        | What it does                                                                                                                                                               |
-| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tables`      | The tables to load, as `{ name: source }`. A source is a URL, `fromHttp()`, or a function that returns `{ data, format }`. See [Loading data](/guide/loading-data)         |
-| `init`        | `({ db, connection }) => …` runs once, after the `tables` and before the first query. See [With your own SQL](/guide/loading-data#with-your-own-sql)                       |
-| `storage`     | `opfs('app.db')` keeps the database after a reload. See [Keeping data](/guide/persistence)                                                                                 |
-| `bigint`      | How large integers arrive: `'number'`, or `'bigint'` for exact ones. `'number'` if you leave it out. See [Results](/guide/results)                                         |
-| `bundles`     | Where the files of DuckDB are. jsDelivr if you leave it out. See [Serving DuckDB yourself](/guide/self-hosting)                                                            |
-| `config`      | Goes to `open()` of DuckDB-WASM                                                                                                                                            |
-| `logger`      | A logger of DuckDB-WASM. If you leave it out, nothing is logged                                                                                                            |
-| `instantiate` | A function that returns a DuckDB-WASM database, for example one that you already have. It stays yours to stop. `bundles`, `config`, `storage` and `logger` then do nothing |
+| Option        | What it does                                                                                                                                                                                            |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tables`      | The tables to load, as `{ name: source }`. A source is a URL, `fromHttp()`, or a function that returns `{ data, format }`. See [Loading data](/guide/loading-data). For more, give [an object](#tables) |
+| `init`        | `({ db, connection }) => …` runs once, after the `tables` and before the first query. See [With your own SQL](/guide/loading-data#with-your-own-sql)                                                    |
+| `storage`     | `opfs('app.db')` keeps the database after a reload. With `{ shared: true }`, all tabs use it together. See [Keeping data](/guide/persistence)                                                           |
+| `bigint`      | How large integers arrive: `'number'`, or `'bigint'` for exact ones. `'number'` if you leave it out. See [Results](/guide/results)                                                                      |
+| `bundles`     | Where the files of DuckDB are. jsDelivr if you leave it out. See [Serving DuckDB yourself](/guide/self-hosting)                                                                                         |
+| `extensions`  | The folder with the extensions of DuckDB, such as its Parquet reader. `extensions.duckdb.org` if you leave it out. See [Extensions](/guide/self-hosting#extensions)                                     |
+| `config`      | Goes to `open()` of DuckDB-WASM                                                                                                                                                                         |
+| `logger`      | A logger of DuckDB-WASM. If you leave it out, nothing is logged                                                                                                                                         |
+| `instantiate` | A function that returns a DuckDB-WASM database, for example one that you already have. It stays yours to stop. `bundles`, `extensions`, `config`, `storage` and `logger` then do nothing                |
+
+### Options of a table {#tables}
+
+In `tables`, an object in place of a source can have these:
+
+| Option        | What it does                                                                                                                                            |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `source`      | Where the whole table comes from                                                                                                                        |
+| `maxAge`      | How old the table may be when DuckDB starts, in milliseconds. It needs `storage`. See [Refreshing old tables](/guide/persistence#max-age)               |
+| `incremental` | `{ changes, key, version, deleted }`: how `refresh()` gets only the rows that changed. See [Getting only what changed](/guide/loading-data#incremental) |
 
 ## DuckDB {#duckdb}
 
 Inject it to write, to run a query once, or to use the DuckDB-WASM API.
 
-| Member                     | What it gives                                                                                                                                                                    |
-| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `query<Row>(sql, options)` | A promise of the rows. It fails with one of the [errors](/guide/errors). With `{ signal }` you can stop waiting for it, but DuckDB [goes on](/guide/good-to-know#one-connection) |
-| `refresh(table)`           | Loads one of your `tables` again, and replaces it. See [Loading newer data](/guide/loading-data#loading-newer-data)                                                              |
-| `status()`                 | `'idle'`, `'loading'`, `'ready'` or `'error'`                                                                                                                                    |
-| `error()`                  | Why the status is `'error'`. The next query tries again                                                                                                                          |
-| `database()`               | A promise of DuckDB-WASM's `AsyncDuckDB`, to register files or insert Arrow tables                                                                                               |
-| `connection()`             | A promise of the connection that all queries share. See [Good to know](/guide/good-to-know#connection-is-shared)                                                                 |
+| Member                       | What it gives                                                                                                                                                                                                                                                                |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `query<Row>(sql, options)`   | A promise of the rows. It fails with one of the [errors](/guide/errors). With `{ signal }` you can stop waiting for it, but DuckDB [goes on](/guide/good-to-know#one-connection). With `{ changes: ['orders'] }` you say which tables it [writes to](/guide/queries#changes) |
+| `toFile(sql, name, options)` | A promise of the rows as a `File`: CSV, Parquet or JSON, by the end of the name. Takes a `signal` too. See [Saving rows as a file](/guide/results#to-file)                                                                                                                   |
+| `refresh(table, options)`    | Loads one of your `tables` again, and replaces it. See [Loading newer data](/guide/loading-data#loading-newer-data). An `incremental` table gets [only what changed](/guide/loading-data#incremental), unless you add `{ full: true }`                                       |
+| `status()`                   | `'idle'`, `'loading'`, `'ready'` or `'error'`                                                                                                                                                                                                                                |
+| `error()`                    | Why the status is `'error'`. The next query tries again                                                                                                                                                                                                                      |
+| `database()`                 | A promise of DuckDB-WASM's `AsyncDuckDB`, to register files or insert Arrow tables                                                                                                                                                                                           |
+| `connection()`               | A promise of the connection that all queries share. See [Good to know](/guide/good-to-know#connection-is-shared)                                                                                                                                                             |
 
 `database()` also starts DuckDB, so call it early to have it ready for the first query.
 
@@ -68,12 +80,12 @@ Inject it to write, to run a query once, or to use the DuckDB-WASM API.
 
 ## Loading and starting
 
-| Export                       | What it does                                                                                              |
-| ---------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `fromHttp(url, { format })`  | Loads a table with Angular's `HttpClient`. See [From your own API](/guide/loading-data#from-your-own-api) |
-| `opfs(name)`                 | Keeps the database in the browser. See [Keeping data](/guide/persistence)                                 |
-| `selfHostedBundles(folder)`  | Takes the files of DuckDB from your own site. See [Serving DuckDB yourself](/guide/self-hosting)          |
-| `instantiateDuckDB(options)` | Starts DuckDB-WASM without Angular. Takes `bundles`, `config`, `storage` and `logger`                     |
+| Export                       | What it does                                                                                                                         |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `fromHttp(url, { format })`  | Loads a table with Angular's `HttpClient`. See [From your own API](/guide/loading-data#from-your-own-api)                            |
+| `opfs(name, options)`        | Keeps the database in the browser, for one tab at a time, or for all with `{ shared: true }`. See [Keeping data](/guide/persistence) |
+| `selfHostedBundles(folder)`  | Takes the files of DuckDB from your own site. See [Serving DuckDB yourself](/guide/self-hosting)                                     |
+| `instantiateDuckDB(options)` | Starts DuckDB-WASM without Angular. Takes `bundles`, `extensions`, `config`, `storage` and `logger`                                  |
 
 ## Rows {#other-exports}
 
@@ -87,6 +99,16 @@ Inject it to write, to run a query once, or to use the DuckDB-WASM API.
 
 `DuckkitError`, `DuckDBStartError`, `SqlQueryError`, `SqlResultError`, `SqlRowValidationError`, `isDuckkitError()` and `DUCKKIT_ERROR_CODE`. See [Errors](/guide/errors).
 
+## Commands {#commands}
+
+These are for the Angular CLI.
+
+| Command                               | What it does                                                                                                                                                 |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `ng add ngx-duckkit`                  | Installs ngx-duckkit and DuckDB, and adds `provideDuckDB()` to your app. With `--self-host`, your app also [serves the files of DuckDB](/guide/self-hosting) |
+| `ng generate ngx-duckkit:extensions`  | Puts [extensions](/guide/self-hosting#extensions) of DuckDB into your app                                                                                    |
+| `ng generate ngx-duckkit:copy <name>` | Copies the source of a [component](/components/) into your app, so that you can change it                                                                    |
+
 ## ngx-duckkit/testing {#testing}
 
 `provideDuckDBTesting(options?)` runs a real DuckDB in Node, with a new database for each test. It takes `tables`, `init` and `bigint`. See [Testing](/guide/testing).
@@ -95,15 +117,15 @@ Inject it to write, to run a query once, or to use the DuckDB-WASM API.
 
 ::: details Every type, for code that needs to name one
 
-| For             | Types                                                                                                                                     |
-| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `sqlResource()` | `SqlResourceQuery`, `SqlResourceContext`, `SqlResourceOptions`                                                                            |
-| SQL             | `SqlTag`, `SqlQuery`, `SqlQueryInit`, `SqlInput`, `SqlParam`, `SqlValue`                                                                  |
-| Rows            | `SqlRow`, `SqlColumn`, `SqlColumnType`, `BigIntMode`, `ArrowTable`                                                                        |
-| Schemas         | `SqlRowParser`, `SqlRowSchema`, `StandardSchemaV1`, `StandardSchemaV1Issue`                                                               |
-| Database        | `DuckDBOptions`, `DuckDBInitContext`, `DuckDBStatus`, `QueryOptions`, `InstantiateDuckDBOptions`, `DuckDBStorage`                         |
-| Tables          | `DuckDBTables`, `DuckDBTableSource`, `DuckDBTableLoader`, `DuckDBTableContext`, `DuckDBTableFile`, `DuckDBTableFormat`, `FromHttpOptions` |
-| Errors          | `DuckkitErrorCode`, `DuckDBStartErrorCode`, `SqlResultErrorCode`                                                                          |
-| Testing         | `DuckDBTestingOptions`                                                                                                                    |
+| For             | Types                                                                                                                                                                                       |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sqlResource()` | `SqlResourceQuery`, `SqlResourceContext`, `SqlResourceOptions`                                                                                                                              |
+| SQL             | `SqlTag`, `SqlQuery`, `SqlQueryInit`, `SqlInput`, `SqlParam`, `SqlValue`                                                                                                                    |
+| Rows            | `SqlRow`, `SqlColumn`, `SqlColumnType`, `BigIntMode`, `ArrowTable`                                                                                                                          |
+| Schemas         | `SqlRowParser`, `SqlRowSchema`, `StandardSchemaV1`, `StandardSchemaV1Issue`                                                                                                                 |
+| Database        | `DuckDBOptions`, `DuckDBInitContext`, `DuckDBStatus`, `QueryOptions`, `RefreshOptions`, `InstantiateDuckDBOptions`, `DuckDBStorage`, `OpfsOptions`                                          |
+| Tables          | `DuckDBTables`, `DuckDBTableOptions`, `DuckDBIncrementalRefresh`, `DuckDBTableSource`, `DuckDBTableLoader`, `DuckDBTableContext`, `DuckDBTableFile`, `DuckDBTableFormat`, `FromHttpOptions` |
+| Errors          | `DuckkitErrorCode`, `DuckDBStartErrorCode`, `SqlResultErrorCode`                                                                                                                            |
+| Testing         | `DuckDBTestingOptions`                                                                                                                                                                      |
 
 :::

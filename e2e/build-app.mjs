@@ -1,7 +1,8 @@
 // Builds e2e/app the way a user's app is built: outside this workspace, with the packed libraries
-// from dist/libs, and with a component copied into it. A file missing from the package, a wrong `exports` entry or a peer
-// dependency range that does not fit fails here. The built app goes to dist/e2e, and once
-// more, with the DuckDB-WASM that opfs() needs, to dist/e2e-duckdb2.
+// from dist/libs, and with a component copied into it. A file missing from the package, a wrong
+// `exports` entry or a peer dependency range that does not fit fails here. Next to it goes a new
+// app that `ng add` sets up. The built apps go to dist/e2e, and once more, with the DuckDB-WASM
+// that opfs() needs, to dist/e2e-duckdb2.
 import { execSync } from 'node:child_process';
 import {
   cpSync,
@@ -34,10 +35,14 @@ const run = (command, cwd = app) =>
   execSync(command, { cwd, stdio: ['ignore', 'pipe', 'inherit'] }).toString();
 
 function build(to) {
-  run('npx ng build');
   const output = join(root, to);
   rmSync(output, { recursive: true, force: true });
+  run('npx ng build app');
   cpSync(join(app, 'dist/browser'), output, { recursive: true });
+  run('npx ng build fresh --base-href=/fresh/');
+  cpSync(join(app, 'dist/fresh/browser'), join(output, 'fresh'), {
+    recursive: true,
+  });
 }
 
 try {
@@ -96,8 +101,20 @@ try {
   );
   run('npm install --no-audit --no-fund');
   run('npx ng generate ngx-duckkit:copy sql-editor');
+  run(
+    'npx ng generate application fresh --defaults --no-routing --skip-tests --skip-package-json --skip-install',
+  );
+  // What `ng add ngx-duckkit --self-host` runs once it has installed the package.
+  run('npx ng generate ngx-duckkit:ng-add --project=fresh --self-host');
+  cpSync(join(root, 'e2e/fresh'), join(app, 'projects/fresh/src/app'), {
+    recursive: true,
+  });
   build('dist/e2e');
   run(`npm install --no-audit --no-fund @duckdb/duckdb-wasm@${DUCKDB_2}`);
+  // They are for one version of DuckDB.
+  run(
+    'npx ng generate ngx-duckkit:extensions --path=projects/fresh/public/duckdb/extensions',
+  );
   build('dist/e2e-duckdb2');
 } finally {
   rmSync(app, { recursive: true, force: true });

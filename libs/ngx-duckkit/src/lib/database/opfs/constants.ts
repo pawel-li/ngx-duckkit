@@ -10,3 +10,6 @@ export const TRANSIENT = /UnknownError|unknown transient reason/;
 
 /** How long to wait before each new try to open a file, in milliseconds. */
 export const RETRY_DELAYS = [50, 150, 300, 500];
+
+/** The same when tabs share it: the one that had it open is gone, but its worker may end later. */
+export const SHARED_RETRY_DELAYS = [...RETRY_DELAYS, 1000, 2000, 3000];

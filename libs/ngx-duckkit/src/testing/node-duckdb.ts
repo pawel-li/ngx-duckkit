@@ -107,16 +107,11 @@ const WEB_WORKER = `
   parentPort.on('message', (data) => globalThis.onmessage({ data }));
   require(workerData);`;
 
-/**
- * Starts DuckDB in a worker, with DuckDB-WASM's own async API, for what {@link nodeDuckDB} cannot
- * show: what happens while a query runs. End it with `terminate()`.
- */
-export async function startWorkerDuckDB(): Promise<AsyncDuckDB> {
-  const { require, dist } = locateDuckDB();
+/** Runs DuckDB's worker script in a thread, with the file that it instantiates. */
+function startThread() {
+  const { dist } = locateDuckDB();
   const { join } = globalThis.process.getBuiltinModule('path');
   const { Worker } = globalThis.process.getBuiltinModule('worker_threads');
-  const { AsyncDuckDB, VoidLogger } =
-    require('@duckdb/duckdb-wasm/dist/duckdb-node.cjs') as typeof import('@duckdb/duckdb-wasm');
   // Its name from DuckDB 2 on, and before.
   const build = duckdbDistFiles().includes('duckdb-base.wasm') ? 'base' : 'eh';
   const thread = new Worker(WEB_WORKER, {
@@ -126,6 +121,18 @@ export async function startWorkerDuckDB(): Promise<AsyncDuckDB> {
     stdout: true,
     stderr: true,
   });
+  return { thread, wasm: join(dist, `duckdb-${build}.wasm`) };
+}
+
+/**
+ * Starts DuckDB in a worker, with DuckDB-WASM's own async API, for what {@link nodeDuckDB} cannot
+ * show: what happens while a query runs. End it with `terminate()`.
+ */
+export async function startWorkerDuckDB(): Promise<AsyncDuckDB> {
+  const { AsyncDuckDB, VoidLogger } = locateDuckDB().require(
+    '@duckdb/duckdb-wasm/dist/duckdb-node.cjs',
+  ) as typeof import('@duckdb/duckdb-wasm');
+  const { thread, wasm } = startThread();
   const worker = {
     postMessage: (data: unknown, transfer: ArrayBuffer[]) =>
       thread.postMessage(data, transfer),
@@ -137,6 +144,104 @@ export async function startWorkerDuckDB(): Promise<AsyncDuckDB> {
     removeEventListener: () => undefined,
   };
   const db = new AsyncDuckDB(new VoidLogger(), worker as unknown as Worker);
-  await db.instantiate(join(dist, `duckdb-${build}.wasm`));
+  await db.instantiate(wasm);
   return db;
+}
+
+interface WorkerRequest {
+  readonly messageId: number;
+  readonly type: string;
+  readonly data: unknown;
+}
+
+interface Answer {
+  readonly type: string;
+  readonly data: unknown;
+}
+
+/** What `AsyncDuckDB` uses of a `Worker`. */
+interface StandInWorker extends EventTarget {
+  postMessage(request: WorkerRequest, transfer: ArrayBuffer[]): void;
+  terminate(): void;
+}
+
+/** A database that is there from one visit to the next, as in a file. */
+export interface KeptDuckDB {
+  /**
+   * What the browser has as `Worker`, for `instantiateDuckDB()` to start. A page that ends one
+   * leaves the database as it is, but for what it has not committed, and the next one goes on
+   * with it.
+   */
+  readonly Worker: new (url: string) => StandInWorker;
+  /** Empties the database. */
+  reset(): Promise<void>;
+  end(): Promise<unknown>;
+}
+
+export function keepDuckDB(): KeptDuckDB {
+  const { thread, wasm } = startThread();
+  /** Who gets the answer to each request that the thread has. */
+  const waiting = new Map<number, (answer: Answer) => void>();
+  let requests = 0;
+  const send = (
+    { type, data }: Omit<WorkerRequest, 'messageId'>,
+    answer: (answer: Answer) => void,
+    transfer: ArrayBuffer[] = [],
+  ) => {
+    const messageId = ++requests;
+    waiting.set(messageId, answer);
+    thread.postMessage({ messageId, type, data }, transfer);
+  };
+  thread.on('message', (answer: Answer & { requestId: number }) => {
+    waiting.get(answer.requestId)?.(answer);
+    waiting.delete(answer.requestId);
+  });
+  const ready = new Promise<void>((resolve) =>
+    send({ type: 'INSTANTIATE', data: [wasm, null] }, () => resolve()),
+  );
+
+  const disconnect = (connection: unknown) =>
+    send({ type: 'DISCONNECT', data: connection }, () => undefined);
+
+  class KeptWorker extends EventTarget implements StandInWorker {
+    readonly #connections = new Set<unknown>();
+    #ended = false;
+
+    postMessage(request: WorkerRequest, transfer: ArrayBuffer[]): void {
+      // Twice would free the memory of another one.
+      if (request.type === 'DISCONNECT') this.#connections.delete(request.data);
+      const answer = (data: Answer) => {
+        if (data.type === 'CONNECTION_INFO') {
+          if (this.#ended) disconnect(data.data);
+          else this.#connections.add(data.data);
+        }
+        // A page that is gone gets no answer, though what it asked for goes on.
+        if (this.#ended) return;
+        const event = new MessageEvent('message', {
+          data: { ...data, requestId: request.messageId },
+        });
+        this.dispatchEvent(event);
+      };
+      if (request.type === 'INSTANTIATE')
+        void ready.then(() => answer({ type: 'OK', data: null }));
+      else send(request, answer, transfer);
+    }
+
+    terminate(): void {
+      if (this.#ended) return;
+      this.#ended = true;
+      for (const connection of this.#connections) disconnect(connection);
+    }
+  }
+
+  return {
+    Worker: KeptWorker,
+    reset: async () => {
+      await ready;
+      await new Promise<void>((resolve) =>
+        send({ type: 'RESET', data: null }, () => resolve()),
+      );
+    },
+    end: () => thread.terminate(),
+  };
 }

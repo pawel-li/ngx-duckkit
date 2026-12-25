@@ -80,6 +80,20 @@ describe('databaseSchema', () => {
     });
   });
 
+  it('leaves out what ngx-duckkit keeps for itself', async () => {
+    await run(`
+      CREATE TABLE loads (i INTEGER);
+      CREATE SCHEMA ngx_duckkit; CREATE TABLE ngx_duckkit.loads (name VARCHAR)`);
+    const schema = create();
+    await settled();
+    expect(outline(schema.nodes())).toEqual([
+      'database memory',
+      '  schema main',
+      '    table loads',
+      '      column i INTEGER',
+    ]);
+  });
+
   it('sees changes after reload(), and keeps what it had until then', async () => {
     await run('CREATE TABLE a (i INTEGER)');
     const schema = create();

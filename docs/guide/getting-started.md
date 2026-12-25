@@ -15,6 +15,12 @@ The API can still change before 1.0.
 ## 1. Install
 
 ```bash
+ng add ngx-duckkit
+```
+
+This also installs DuckDB, and adds `provideDuckDB()` to your app. Without the Angular CLI, install both yourself:
+
+```bash
 npm install ngx-duckkit @duckdb/duckdb-wasm
 ```
 
@@ -22,7 +28,7 @@ Your app does not start slower. DuckDB downloads only when the first query runs,
 
 ## 2. Add the database
 
-`init` runs once, before the first query. Create your tables there:
+`provideDuckDB()` goes into the providers of your app. Its `init` runs once, before the first query. Create your tables there:
 
 <<< ../../apps/demo/src/app/getting-started/app.config.ts
 

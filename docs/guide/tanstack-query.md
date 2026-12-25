@@ -19,7 +19,7 @@ TanStack Query is made for requests to a server. DuckDB is in the page, so chang
 
 ## Loading newer data
 
-TanStack Query does not know when [`refresh()`](/guide/loading-data#loading-newer-data) has replaced a table. So say which queries to run again:
+TanStack Query does not know when [`refresh()`](/guide/loading-data#loading-newer-data) or a [write](/guide/queries#changes) has changed a table. So say which queries to run again:
 
 <Example name="guide/tanstack-refresh" />
 

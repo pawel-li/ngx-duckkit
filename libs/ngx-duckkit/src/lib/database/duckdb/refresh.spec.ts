@@ -297,6 +297,32 @@ describe('DuckDB.refresh()', () => {
       await expect(rows()).resolves.toEqual([]);
     });
 
+    it.each(['[]', ' [\n]\n'])(
+      'with no rows and the columns it had, when the JSON is %j',
+      async (none) => {
+        const teal = () => file('[{"name": "Teal", "price": 7.5}]', 'json');
+        const answers = [teal(), file(none, 'json'), teal()];
+        const { duckdb } = setup({
+          tables: { stocked: async () => answers.shift() ?? teal() },
+        });
+        // DuckDB would make a table of it with one column, "json".
+        const stocked = () =>
+          duckdb.query(sql`SELECT name, price FROM stocked WHERE price > 7`);
+        await expect(stocked()).resolves.toEqual([
+          { name: 'Teal', price: 7.5 },
+        ]);
+
+        await duckdb.refresh('stocked');
+        await expect(stocked()).resolves.toEqual([]);
+        expect(duckdb.tableVersion('stocked')).toBe(1);
+
+        await duckdb.refresh('stocked');
+        await expect(stocked()).resolves.toEqual([
+          { name: 'Teal', price: 7.5 },
+        ]);
+      },
+    );
+
     it.each([
       ['csv', (a: number) => `a,b\n${a},x\n`],
       ['tsv', (a: number) => `a\tb\n${a}\tx\n`],
@@ -406,6 +432,22 @@ describe('DuckDB.refresh()', () => {
       await expect(housed()).resolves.toEqual([{ a: 1 }]);
       await duckdb.refresh('housed');
       await expect(housed()).resolves.toEqual([{ a: 2 }]);
+    });
+
+    it('that tables loaded, also after a query chose another schema with USE', async () => {
+      const { duckdb } = setup(
+        { tables: { stabled: startsWith(one(1), async () => one(2)) } },
+        [newEngine()],
+      );
+      const stabled = () => duckdb.query(sql`SELECT a FROM main.stabled`);
+      await expect(stabled()).resolves.toEqual([{ a: 1 }]);
+      await duckdb.query(sql`CREATE SCHEMA barn`);
+      await duckdb.query(sql`USE barn`);
+      await duckdb.refresh('stabled');
+      await expect(stabled()).resolves.toEqual([{ a: 2 }]);
+      await expect(
+        duckdb.query(sql`FROM duckdb_tables() WHERE schema_name = 'barn'`),
+      ).resolves.toEqual([]);
     });
   });
 
@@ -1079,10 +1121,11 @@ describe('DuckDB.refresh()', () => {
       fail();
 
       expect(await refreshed).toBe(failed);
-      expect(duckdb.tableVersion('ducks')).toBe(0);
+      // DuckDB may have done it before it failed, so what shows the table looks again.
+      expect(duckdb.tableVersion('ducks')).toBe(1);
       await duckdb.refresh('ducks');
       await expect(rows()).resolves.toEqual([{ a: 2 }]);
-      expect(duckdb.tableVersion('ducks')).toBe(1);
+      expect(duckdb.tableVersion('ducks')).toBe(2);
       expect(engines[1].calls.files.size).toBe(0);
     });
   });

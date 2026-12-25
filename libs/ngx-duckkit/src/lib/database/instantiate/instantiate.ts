@@ -1,7 +1,9 @@
 import type { AsyncDuckDB, DuckDBBundles } from '@duckdb/duckdb-wasm';
 import { DUCKKIT_ERROR_CODE } from '../../core/errors/constants';
 import { DuckkitError } from '../../core/errors/errors';
+import { sqlString } from '../../core/sql/sql';
 import { abortable } from '../../core/tasks/tasks';
+import { runStatements } from '../statements/statements';
 import { WORKER_FAILURES } from './constants';
 import { DuckDBStartError, toStartError } from './errors';
 import { InstantiateDuckDBOptions } from './types';
@@ -43,6 +45,15 @@ async function start(options: InstantiateDuckDBOptions): Promise<AsyncDuckDB> {
       DUCKKIT_ERROR_CODE.BAD_BUNDLE,
       '[ngx-duckkit] The selected DuckDB bundle has no worker script.',
     );
+  const logger = options.logger ?? new duckdb.VoidLogger();
+
+  const tab = await options.storage?.tabs?.join(duckdb.PACKAGE_VERSION);
+  if (tab?.worker) {
+    // Another tab runs DuckDB, and has the database open.
+    const db = new duckdb.AsyncDuckDB(logger, tab.worker);
+    WORKER_FAILURES.set(db, tab.left);
+    return db;
+  }
 
   // Every URL is made absolute, as the worker resolves relative ones against its own URL.
   const absolute = (url: string) => new URL(url, document.baseURI).href;
@@ -63,11 +74,9 @@ async function start(options: InstantiateDuckDBOptions): Promise<AsyncDuckDB> {
   let db: AsyncDuckDB | undefined;
   try {
     const worker = new Worker(blobUrl ?? script);
-    const failure = failureOf(worker);
-    db = new duckdb.AsyncDuckDB(
-      options.logger ?? new duckdb.VoidLogger(),
-      worker,
-    );
+    tab?.attach(worker);
+    const failure = failureOf(worker, tab?.left);
+    db = new duckdb.AsyncDuckDB(logger, worker);
     await abortable(
       db.instantiate(
         absolute(bundle.mainModule),
@@ -81,19 +90,36 @@ async function start(options: InstantiateDuckDBOptions): Promise<AsyncDuckDB> {
     } else if (options.config) {
       await abortable(db.open(options.config), [failure]);
     }
+    if (options.extensions !== undefined) {
+      const folder = absolute(options.extensions);
+      await abortable(useExtensions(db, folder), [failure]);
+    }
     WORKER_FAILURES.set(db, failure);
+    tab?.open();
     return db;
   } catch (error) {
     await db?.terminate();
+    tab?.leave();
     throw error;
   } finally {
     if (blobUrl) URL.revokeObjectURL(blobUrl);
   }
 }
 
-/** A signal that aborts when `worker` cannot load its script, or fails later. */
-function failureOf(worker: Worker): AbortSignal {
+/** Has DuckDB download its extensions from a folder. Before anything runs that needs one. */
+function useExtensions(db: AsyncDuckDB, folder: string): Promise<void> {
+  // DuckDB adds a slash, and `<version>/<platform>/<name>.duckdb_extension.wasm`.
+  const url = sqlString(folder.replace(/\/+$/, ''));
+  return runStatements(db, `SET GLOBAL custom_extension_repository = ${url}`);
+}
+
+/**
+ * A signal that aborts when `worker` cannot load its script, or fails later. Also when `left`
+ * does, as a tab that shares the database then ends its worker.
+ */
+function failureOf(worker: Worker, left?: AbortSignal): AbortSignal {
   const failure = new AbortController();
+  left?.addEventListener('abort', () => failure.abort(left.reason));
   worker.addEventListener('error', (event) => {
     // A script that does not load, as for a 404 or a Content Security Policy, gives no message.
     const reason = event.message || 'its script did not load';

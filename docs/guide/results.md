@@ -70,3 +70,15 @@ The type is one of `'number'`, `'bigint'`, `'string'`, `'boolean'`, `'date'`, `'
 It says what you get in JavaScript, not DuckDB's own type. A `UUID` is a `'string'`, for example. For DuckDB's type, run `DESCRIBE orders`.
 
 The [SQL editor](/components/sql-editor#columns) gives you the same list as `runner.columns()`.
+
+## Saving rows as a file {#to-file}
+
+`toFile()` runs a query and gives you its rows as a `File`. The end of the name says what it becomes: `.csv`, `.tsv`, `.parquet`, `.json`, `.jsonl` or `.ndjson`.
+
+<Example name="guide/save-file" />
+
+- To send the file to a server, give it to `HttpClient.post()`.
+- DuckDB writes it in the background, so the page does not freeze. The whole file is in memory. Parquet makes the smallest files.
+- Types that [do not fit](#values-that-do-not-fit) in a row, such as `INTERVAL`, are fine here.
+- Excel reads a CSV file as UTF-8 only with a mark at the start: `new Blob(['\ufeff', file])`.
+- Parquet and JSON need [one more download](/guide/self-hosting#extensions) the first time.

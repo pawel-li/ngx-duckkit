@@ -6,6 +6,7 @@ import {
   opfs,
   provideDuckDB,
   selfHostedBundles,
+  sql,
   sqlResource,
 } from 'ngx-duckkit';
 
@@ -16,7 +17,10 @@ interface Duck {
 
 const starts = signal(0);
 
-/** Two tables to refresh: `prices`, which DuckDB downloads, and `stock`, which HttpClient does. */
+/**
+ * Tables to refresh: `prices`, which DuckDB downloads, `stock`, which HttpClient does, and `orders`,
+ * which gets only the rows that changed.
+ */
 @Component({
   selector: 'app-root',
   template: `
@@ -29,6 +33,11 @@ const starts = signal(0);
     />
     <button type="button" (click)="refresh('prices')">Refresh prices</button>
     <button type="button" (click)="refresh('stock')">Refresh stock</button>
+    <button type="button" (click)="refresh('orders')">Refresh orders</button>
+    <button type="button" (click)="refresh('orders', { full: true })">
+      Load all orders
+    </button>
+    <button type="button" (click)="halve()">Halve the prices of orders</button>
 
     <p data-testid="status">{{ duckdb.status() }}</p>
     <p data-testid="starts">{{ starts() }}</p>
@@ -45,6 +54,11 @@ const starts = signal(0);
         <li>{{ duck.name }} {{ duck.price }}</li>
       }
     </ul>
+    <ul aria-label="orders">
+      @for (duck of orders.hasValue() ? orders.value() : []; track $index) {
+        <li>{{ duck.name }} {{ duck.price }}</li>
+      }
+    </ul>
   `,
 })
 export class Refresh {
@@ -55,12 +69,20 @@ export class Refresh {
   readonly failure = signal<unknown>(undefined);
   readonly prices = this.rowsOf('prices');
   readonly stock = this.rowsOf('stock');
+  readonly orders = this.rowsOf('orders');
 
-  async refresh(name: string): Promise<void> {
+  /** A write of the app, which names the table for what shows it to follow. */
+  halve(): Promise<unknown> {
+    return this.duckdb.query(sql`UPDATE orders SET price = price / 2`, {
+      changes: ['orders'],
+    });
+  }
+
+  async refresh(name: string, options?: { full: boolean }): Promise<void> {
     this.refreshing.set(true);
     this.failure.set(undefined);
     try {
-      await this.duckdb.refresh(name);
+      await this.duckdb.refresh(name, options);
     } catch (error) {
       this.failure.set(error);
     } finally {
@@ -89,16 +111,30 @@ export class Refresh {
 }
 
 // In OPFS only when the address names a file, as that needs DuckDB 2.
-const file = new URLSearchParams(location.search).get('file');
+const params = new URLSearchParams(location.search);
+const file = params.get('file');
+const maxAge = params.get('maxAge');
 
 export const refreshConfig: ApplicationConfig = {
   providers: [
     provideDuckDB({
       bundles: selfHostedBundles(),
-      ...(file ? { storage: opfs(file) } : {}),
+      ...(file
+        ? { storage: opfs(file, { shared: params.has('shared') }) }
+        : {}),
       tables: {
         prices: 'data/prices.csv',
         stock: fromHttp('data/stock.csv'),
+        orders: {
+          source: 'data/orders.csv',
+          ...(maxAge === null ? {} : { maxAge: Number(maxAge) }),
+          incremental: {
+            key: 'id',
+            version: 'version',
+            deleted: 'gone',
+            changes: (since) => fromHttp(`data/orders.csv?since=${since}`),
+          },
+        },
       },
       init: () => starts.update((n) => n + 1),
     }),

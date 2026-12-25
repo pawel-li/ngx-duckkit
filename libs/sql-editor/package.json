@@ -1,6 +1,6 @@
 {
   "name": "ngx-duckkit-sql-editor",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "description": "An SQL editor for Angular and DuckDB: a headless CodeMirror directive, a query runner, and a Tailwind component to use or copy.",
   "keywords": [
     "angular",
@@ -31,7 +31,7 @@
     "@codemirror/state": "^6.6.0",
     "@codemirror/view": "^6.40.0",
     "@lezer/highlight": "^1.2.0",
-    "ngx-duckkit": "^0.3.2",
+    "ngx-duckkit": "^0.4.0",
     "tailwind-merge": "^3.0.0"
   },
   "sideEffects": false,

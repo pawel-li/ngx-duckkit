@@ -114,7 +114,7 @@ export function fileImports(options: FileImportsOptions = {}): FileImports {
   async function load({ id, file }: FileImport): Promise<FileImport> {
     update({ id, file, status: 'loading' });
     try {
-      const loaded = await toTable(id, file);
+      const loaded = await toTable(file);
       return update({ id, file, status: 'done', ...loaded });
     } catch (thrown) {
       const error =
@@ -123,7 +123,7 @@ export function fileImports(options: FileImportsOptions = {}): FileImports {
     }
   }
 
-  async function toTable(id: number, file: File) {
+  async function toTable(file: File) {
     const extension = extensionOf(file.name);
     const reader = Object.hasOwn(readers, extension)
       ? readers[extension]
@@ -134,8 +134,9 @@ export function fileImports(options: FileImportsOptions = {}): FileImports {
       );
     }
 
-    // Our own name, never the file's: it goes into the SQL text.
-    const path = `ngx-duckkit-upload-${id}${extension}`;
+    // Our own name, never the file's: it goes into the SQL text. Nor one that another tab may
+    // give, when the tabs share a database.
+    const path = `ngx-duckkit-upload-${Math.random().toString(36).slice(2)}${extension}`;
     const bytes = new Uint8Array(await file.arrayBuffer());
     // Before the bytes go to the worker.
     const start = new TextDecoder().decode(bytes.subarray(0, 65_536));
@@ -150,6 +151,8 @@ export function fileImports(options: FileImportsOptions = {}): FileImports {
         reader === 'read_csv' && (await isUneven(path, start)) ? PAD_ROWS : '';
       await duckdb.query(
         sql`${toSqlQuery(onConflict === 'replace' ? 'CREATE OR REPLACE TABLE' : 'CREATE TABLE')} ${target} AS FROM ${sqlIdentifier(reader)}(${toSqlQuery(`'${path}'${options}`)})`,
+        // For the resources that show the table it replaces.
+        { changes: [table] },
       );
       const [{ rowCount }] = await duckdb.query<{ rowCount: number }>(
         sql`SELECT count(*)::DOUBLE AS "rowCount" FROM ${target}`,
