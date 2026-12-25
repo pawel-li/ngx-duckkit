@@ -12,8 +12,9 @@ import { DuckDB, run } from '../../database/duckdb/duckdb';
 import { SqlQueryError, reasonOf } from '../../database/errors/errors';
 import { TABLE_READERS } from '../../database/files/constants';
 import { formatIn, tableReader } from '../../database/files/files';
+import { rowsToCsv } from '../../database/row-csv/row-csv';
 import { DuckDBSession } from '../../database/session/types';
-import { BROWSER_FILEREADER } from './constants';
+import { BROWSER_FILEREADER, MAX_REASON, WRONG_VALUE } from './constants';
 import { TableResourceData, TableResourceOptions } from './types';
 
 /**
@@ -53,7 +54,8 @@ export class TemporaryTable {
 
   /** Makes it, and gives its name in quotes. */
   async create(): Promise<SqlQuery> {
-    const file = isSqlQuery(this.#data) ? undefined : this.#data;
+    const data = this.#data;
+    const file = isSqlQuery(data) || isRows(data) ? undefined : data;
     const query = this.#query(this.#options.csv);
     const name = sqlIdentifier(this.#name);
     const prefix = `CREATE TEMP ${this.#kind} ${name.text} AS `;
@@ -72,16 +74,21 @@ export class TemporaryTable {
             BROWSER_FILEREADER,
             true,
           );
+        // Written only now, so that rows which others replaced meanwhile cost nothing.
+        const rowsQuery = isRows(data)
+          ? await this.#register(data, session)
+          : undefined;
         try {
           const read = async (csv?: CsvOptions) => {
             // Only of a file does it differ from the one above.
-            const rows = this.#query(csv);
+            const rows = rowsQuery ?? this.#query(csv);
             // By the tag, which keeps where the values are.
             const create = sql`${toSqlQuery(prefix)}${rows}`;
             const ends = [failure, destroyed];
             const running = run(connection, create, ends, watch).catch(
               (cause: unknown) => {
-                throw new SqlQueryError(rows, cause, prefix);
+                const error = new SqlQueryError(rows, cause, prefix);
+                throw rowsQuery ? rowsError(error) : error;
               },
             );
             watch?.follow(running, this.#options.debugName);
@@ -92,7 +99,7 @@ export class TemporaryTable {
           ({ rejected } = await readTelling(this.#options, plain, read));
         } finally {
           // A view reads it for each query.
-          if (file && !(this.#made && this.#kind === 'VIEW'))
+          if ((file || rowsQuery) && !(this.#made && this.#kind === 'VIEW'))
             await db.dropFile(this.#name).catch(() => undefined);
         }
       }, [signal, failure, destroyed]);
@@ -134,6 +141,21 @@ export class TemporaryTable {
       await db.dropFile(this.#name).catch(() => undefined);
   }
 
+  /** Gives DuckDB the rows of the app as a file, and the query that reads them. */
+  async #register(
+    rows: readonly object[],
+    { db }: DuckDBSession,
+  ): Promise<SqlQuery> {
+    let csv;
+    try {
+      csv = rowsToCsv(rows, this.#options.types);
+    } catch (cause) {
+      throw rowsError(cause);
+    }
+    await db.registerFileBuffer(this.#name, csv.data);
+    return toSqlQuery(`FROM ${csv.reader(this.#name)}`);
+  }
+
   /** The query whose rows it has, with the options for a file that is CSV. */
   #query(csv: CsvOptions | undefined): SqlQuery {
     const { format, view, onRejectedRows } = this.#options;
@@ -143,6 +165,14 @@ export class TemporaryTable {
           '[ngx-duckkit] tableResource() cannot make a view of a query with values: DuckDB does not keep them. Leave out `view`, and it makes a table.',
         );
       return this.#data;
+    }
+    if (isRows(this.#data)) {
+      if (view)
+        throw new TypeError(
+          '[ngx-duckkit] tableResource() cannot make a view of rows: DuckDB has to copy them. Leave out `view`, and it makes a table.',
+        );
+      // For the log. What reads them is known once they are written.
+      return toSqlQuery(`FROM ${sqlIdentifier(this.#name).text}`);
     }
     const { name, size } = this.#data;
     const problem = (text: string) =>
@@ -167,4 +197,29 @@ export class TemporaryTable {
       throw problem(reasonOf(cause));
     }
   }
+}
+
+function isRows(data: TableResourceData): data is readonly object[] {
+  return Array.isArray(data);
+}
+
+/**
+ * Why there is no table of the rows. DuckDB says more, about a CSV file that the app knows nothing
+ * of: that is in the `cause`.
+ */
+function rowsError(cause: unknown): Error {
+  const message = reasonOf(cause);
+  const [, column, problem] = WRONG_VALUE.exec(message) ?? [];
+  const reason = column
+    ? `the column "${column}" has a value that does not fit. ${shorten(problem)}`
+    : shorten(message);
+  return new Error(
+    `[ngx-duckkit] tableResource() cannot make a table of the rows: ${reason}`,
+    { cause },
+  );
+}
+
+/** A value in it can be of any length. */
+function shorten(text: string): string {
+  return text.length > MAX_REASON ? `${text.slice(0, MAX_REASON)}…` : text;
 }

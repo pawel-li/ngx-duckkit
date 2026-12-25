@@ -1,10 +1,10 @@
 ---
-description: How DuckDB's types arrive in JavaScript.
+description: How DuckDB's types arrive in JavaScript, and how to export rows as CSV, Parquet or JSON.
 ---
 
 # Results and types
 
-Each row is a plain object. This is what the values in it are:
+Each row is a plain object. To download or export rows as a file, see [Export](#to-file). This is what the values in it are:
 
 <Example name="guide/types" live />
 
@@ -102,7 +102,7 @@ DuckDB runs in the background, but its rows become objects in the page. While th
 | show a list or a table                        | [pages](#pages)                                                                 |
 | have all rows as objects, checked by a schema | [`validate: 'first'`](/guide/validation#first), which checks only the first row |
 | draw a chart, or fill a grid that takes Arrow | [`queryArrow()`](#arrow), which makes no objects                                |
-| save the rows, or send them to a server       | [`toFile()`](#to-file), which writes the file in the background                 |
+| export the rows, or send them to a server     | [`toFile()`](#to-file), which writes the file in the background                 |
 
 ### Pages {#pages}
 
@@ -129,9 +129,9 @@ It takes the same options as `query()` and fails in the same way. But nothing co
 - `tableToRows(table)` makes the rows that `query()` gives, and [`tableToColumns(table)`](#columns) says what is in the table.
 - You need not install `apache-arrow`. It comes with DuckDB-WASM, and the table has its types.
 
-## Saving rows as a file {#to-file}
+## Export: rows as a CSV, Parquet or JSON file {#to-file}
 
-`toFile()` runs a query and gives you its rows as a `File`. The end of the name says what it becomes: `.csv`, `.tsv`, `.parquet`, `.json`, `.jsonl` or `.ndjson`.
+`DuckDB.toFile()` runs a query and gives you its rows as a `File`, for people to download. The end of the name says what it becomes: `.csv`, `.tsv`, `.parquet`, `.json`, `.jsonl` or `.ndjson`.
 
 <Example name="guide/save-file" />
 

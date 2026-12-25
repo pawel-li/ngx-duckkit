@@ -45,6 +45,7 @@ const EXAMPLES: Record<string, () => Promise<object>> = {
     ...(await import('./app/getting-started/app.config')),
     ...(await import('./app/getting-started/orders')),
   }),
+  'guide/app-rows': () => import('./app/guide/app-rows'),
   'guide/arrow': () => import('./app/guide/arrow'),
   'guide/by-region': () => import('./app/guide/by-region'),
   'guide/chain': () => import('./app/guide/chain'),

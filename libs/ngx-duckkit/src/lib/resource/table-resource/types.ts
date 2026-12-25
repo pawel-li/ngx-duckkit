@@ -4,12 +4,15 @@ import { CsvLoadOptions } from '../../database/csv/types';
 import { DuckDBTableFormat } from '../../database/files/types';
 import { SqlResourceContext } from '../sql-resource/types';
 
-/** What {@link tableResource} can make a table of: a file, or the rows of a query. */
-export type TableResourceData = File | SqlQuery;
+/**
+ * What {@link tableResource} can make a table of: a file, the rows of a query, or rows that the app
+ * has, as objects.
+ */
+export type TableResourceData = File | SqlQuery | readonly object[];
 
 /**
- * The source of a {@link tableResource}: a function that gives a file or a query. It runs again
- * when a signal it reads changes. For `undefined` or `null` there is no table, and the resource is
+ * The source of a {@link tableResource}: a function that gives a file, a query or rows. It runs
+ * again when a signal it reads changes. For `undefined` or `null` there is no table, and the resource is
  * `idle`.
  */
 export type TableResourceSource = (
@@ -29,6 +32,12 @@ export interface TableResourceOptions extends CsvLoadOptions {
   readonly view?: boolean;
   /** The format of the file. Needed only when the extension of its name does not give it. */
   readonly format?: DuckDBTableFormat;
+  /**
+   * For rows that the app has: the types in DuckDB of some columns, or of all, such as
+   * `{ day: 'DATE' }`. The other types come from the values of all rows. Without any rows, these are
+   * the columns. As `VARCHAR`, an object or a list becomes JSON text.
+   */
+  readonly types?: Readonly<Record<string, string>>;
   /** Injector to create the resource in. The table goes with it. Defaults to the current injection context. */
   readonly injector?: Injector;
   /** Name of the resource in Angular DevTools, where it defaults to `tableResource`, and in the `log` of `provideDuckDB()`. */

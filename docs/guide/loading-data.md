@@ -16,6 +16,7 @@ Give `provideDuckDB()` the names of your tables, and where each one comes from. 
 | a table made from others              | [`init`](#with-your-own-sql)        |
 | a CSV file with commas in its numbers | [`csv`](#csv)                       |
 | a file that the user picks            | [`tableResource()`](#picked-files)  |
+| rows that your app already has        | [`tableResource()`](#app-rows)      |
 
 ## From a file on a server
 
@@ -143,8 +144,68 @@ If the file changes on the disk, the queries fail until people pick it again.
 ### What it is not for {#temporary}
 
 - **To keep the data.** The table is a temporary one: it is gone after a reload, also with [`opfs()`](/guide/persistence). The [file upload](/components/upload) makes tables that stay.
-- **To show it elsewhere.** Only the queries of this page find the table. The [SQL editor](/components/sql-editor#its-own-connection), the schema tree and other tabs do not.
+- **To show it elsewhere.** Only the queries of this page find the table. The [SQL editor](/components/sql-editor#its-own-connection), the schema tree and other tabs do not. For those, [copy it](#named-copy).
 - **To give memory back to the browser.** When a table is gone, DuckDB uses its memory for the next one. The browser gets it back when DuckDB stops.
+
+## Rows that your app already has {#app-rows}
+
+`tableResource()` also takes an array of objects, from a signal, a store or a resource. So you can use SQL on them, and join them with your tables:
+
+<Example name="guide/app-rows" live />
+
+- **For a new array there is a new table**, and the queries that `chain()` it run again. They never see half of the rows. An array that you change in place is still the same one to a signal.
+- When the rows change many times while DuckDB is busy, it gets only the last ones.
+- For the rows of an `httpResource()`, write `tableResource(({ chain }) => chain(this.orders))`. The table then waits for them, and has their error.
+- No extension is needed, as it is for a JSON file.
+
+### The types of the columns {#app-row-types}
+
+They come from the values of all rows. A key that a row does not have is `NULL` there.
+
+| In your rows               | In DuckDB                                                  |
+| -------------------------- | ---------------------------------------------------------- |
+| whole numbers              | `BIGINT`                                                   |
+| other numbers              | `DOUBLE`, and `NULL` for `NaN`                             |
+| `bigint`                   | `BIGINT`, or `HUGEINT` if one is too large for that        |
+| text                       | `VARCHAR`                                                  |
+| `true` and `false`         | `BOOLEAN`                                                  |
+| a `Date`                   | `TIMESTAMP`, in [UTC](/guide/results#dates-and-time-zones) |
+| an array                   | a list, such as `VARCHAR[]`                                |
+| an object                  | a `STRUCT`, with the fields of all rows                    |
+| only `null` or `undefined` | `VARCHAR`                                                  |
+
+With `types` you say it yourself, for some columns or for all:
+
+```ts
+readonly table = tableResource(() => this.orders(), {
+  types: { id: 'INTEGER', day: 'DATE', price: 'DECIMAL(10, 2)' },
+});
+```
+
+- **An empty array is an error without `types`**, because nobody knows the columns. With them, you get a table without rows. If you want no table, return `undefined`.
+- **A column with two kinds of values**, such as `1` and `'XL'`, is an error that names the column. So is a value that does not fit the type that you gave.
+- **As `VARCHAR`**, an object or an array becomes JSON text, and a number becomes text too. Use this when the objects have nothing in common.
+
+### Many rows {#many-app-rows}
+
+The page writes the rows as text for DuckDB, and does not react while it does. 100,000 rows with six columns took about half a second on a busy laptop, and objects inside the rows take longer. For more than that, let DuckDB [load a file](#from-a-file-on-a-server), which does not stop the page.
+
+### A table with a name {#named-copy}
+
+The table has a name that nobody else can use, and other tabs and the SQL editor do not see it. For them, copy it to a table of your own:
+
+```ts
+if (this.table.hasValue()) {
+  const rows = this.table.value(); // the name of the table
+  await this.duckdb.exec(sql`CREATE OR REPLACE TABLE orders AS FROM ${rows}`, {
+    changes: ['orders'],
+  });
+}
+```
+
+This replaces all rows in one step, and what names the table in [`changes`](/guide/queries#changes) follows. The copy does not go with the component: drop it when you need it no more.
+
+To list the tables that are there, use [`databaseSchema()`](/components/schema-tree#databaseschema). It is a signal that follows such changes, and you can use it without the tree.
 
 ## Loading newer data
 

@@ -74,7 +74,7 @@ Name a table with `table('orders')` in a query, and the query runs again by itse
 
 With `{ timeout: 5000 }`, a query [fails after five seconds](https://pawel-li.github.io/ngx-duckkit/guide/queries#timeout). DuckDB cannot stop it, so it goes on, unless you call [`inject(DuckDB).restart()`](https://pawel-li.github.io/ngx-duckkit/guide/good-to-know#restart).
 
-## Files that people pick
+## Files that people pick, and rows that you have
 
 `tableResource()` makes a table of a file for as long as the component lives, and `chain()` takes it into a query:
 
@@ -84,7 +84,7 @@ readonly table = tableResource(() => this.file());
 readonly rows = sqlResource(({ sql, chain }) => sql`FROM ${chain(this.table)} LIMIT 100`);
 ```
 
-It reads CSV, Parquet and JSON, and can also hold the rows of a slow query. [More on files](https://pawel-li.github.io/ngx-duckkit/guide/loading-data#picked-files)
+It reads CSV, Parquet and JSON, and can also hold the rows of a slow query, or [an array of objects](https://pawel-li.github.io/ngx-duckkit/guide/loading-data#app-rows) from a signal, a store or `httpResource()`. [More on files](https://pawel-li.github.io/ngx-duckkit/guide/loading-data#picked-files)
 
 For semicolons, decimal commas, `31.12.2025` or Windows-1250, there are [typed CSV options](https://pawel-li.github.io/ngx-duckkit/guide/loading-data#csv), which also tell you which rows were wrong.
 

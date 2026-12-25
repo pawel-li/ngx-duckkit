@@ -17,6 +17,7 @@ import {
   SqlQueryError,
   sqlResource,
   SqlRowValidationError,
+  tableResource,
   toSqlQuery,
 } from 'ngx-duckkit';
 import { textOf } from '../../../src/testing/files';
@@ -491,6 +492,18 @@ describe('provideDuckDBStub() with DuckDB itself', () => {
     ])
       await expect(call).rejects.toThrow('Use provideDuckDBTesting()');
     expect(duckdb.status()).toBe('idle');
+  });
+
+  it('has no table of the rows of the app either, and says so in each query of it', async () => {
+    setup();
+    const { table, rows } = TestBed.runInInjectionContext(() => {
+      const table = tableResource(() => emea);
+      const rows = sqlResource(({ sql, chain }) => sql`FROM ${chain(table)}`);
+      return { table, rows };
+    });
+    await TestBed.inject(ApplicationRef).whenStable();
+    expect(table.error()?.message).toContain('Use provideDuckDBTesting()');
+    expect(rows.status()).toBe('error');
   });
 });
 

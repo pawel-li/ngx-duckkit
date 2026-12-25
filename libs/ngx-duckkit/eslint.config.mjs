@@ -22,6 +22,7 @@ const DATABASE_FOLDERS = [
   'files',
   'catalog',
   'csv',
+  'row-csv',
   // Starting DuckDB, and where it keeps the database.
   'tabs',
   'instantiate',

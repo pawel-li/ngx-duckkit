@@ -25,7 +25,7 @@ import {
 
 /**
  * Creates a resource that holds a table for as long as the component lives: of a file that people
- * picked, or of the rows of a query. Its value is the name of the table, for the `sql` tag.
+ * picked, of the rows of a query, or of rows that the app has. Its value is the name of the table, for the `sql` tag.
  *
  * Take it into a query with `chain()`. The query then waits for the table, has its error, and runs
  * again when there is a new one. The table has a new name each time, so two components never share
@@ -37,6 +37,12 @@ import {
  *
  * DuckDB reads a file part by part, from where it is. With `view: true` it does not load the file
  * into a table: each query reads what it needs.
+ *
+ * Of rows, as from a signal, a store or `httpResource()`, each column gets the type that all its
+ * values have: `BIGINT`, `DOUBLE`, `VARCHAR`, `BOOLEAN`, `TIMESTAMP` in UTC for a `Date`, a list or
+ * a `STRUCT`. A column with nothing but `null` is `VARCHAR`. Values that have no type in common are
+ * an error, and so is an empty list: give `types` for those. A new array is a new table. The rows
+ * are written as text on the main thread, so load many of them from a file.
  *
  * When DuckDB starts again, after its worker failed or as the tab that ran a shared database closed,
  * the table is made again. On the server, the resource stays `idle`.
@@ -55,6 +61,9 @@ import {
  * readonly totals = tableResource(
  *   ({ sql, table }) => sql`SELECT day, sum(amount) AS total FROM ${table('orders')} GROUP BY day`,
  * );
+ *
+ * // Of rows that the app has.
+ * readonly cart = tableResource(() => this.store.items(), { types: { sku: 'VARCHAR' } });
  * ```
  */
 export function tableResource(
