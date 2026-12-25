@@ -77,7 +77,7 @@ Then leave `theme.css` out. Add the `@source` line for each package, and the col
 
 The styled components speak English. For another language, or for other words, provide labels. Each component has its own:
 
-| Component        | Function                    | Type               |                                                 |
+| Component        | Function                    | Type               | In Polish                                       |
 | ---------------- | --------------------------- | ------------------ | ----------------------------------------------- |
 | `dk-sql-editor`  | `provideSqlEditorLabels()`  | `SqlEditorLabels`  | [Example](/components/sql-editor#editor-labels) |
 | `dk-schema-tree` | `provideSchemaTreeLabels()` | `SchemaTreeLabels` | [Example](/components/schema-tree#tree-labels)  |
