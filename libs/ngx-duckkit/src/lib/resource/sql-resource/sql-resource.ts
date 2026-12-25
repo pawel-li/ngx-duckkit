@@ -19,7 +19,7 @@ import { SqlResourceOptions, SqlResourceQuery } from './types';
 /**
  * Creates a resource that runs a SQL query in the in-browser DuckDB database and holds its rows.
  *
- * The query function receives the `sql` tag, so values are bound as parameters without an
+ * The query function receives the `sql` tag, so values are safe in it without an
  * import. When it reads signals, the query runs again whenever they change, and a result
  * that arrives after a newer query started is dropped. It is a regular Angular
  * `ResourceRef`: `value()`, `status()`, `error()`, `isLoading()`, `hasValue()`, `reload()`,

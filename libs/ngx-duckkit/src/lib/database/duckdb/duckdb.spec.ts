@@ -134,18 +134,21 @@ describe('DuckDB', () => {
     expect(init).toHaveBeenCalledTimes(1);
   });
 
-  it('binds sql tag values as prepared-statement parameters and closes the statement', async () => {
+  it('writes numbers into the text, binds other values, and closes the statement', async () => {
     const { duckdb, calls } = setup();
 
     const rows = await duckdb.query(
-      sql`SELECT x FROM range(10) t(x) WHERE x IN ${[2, 4, 6]} AND x > ${3} ORDER BY x`,
+      sql`SELECT x, ${'a'} AS a FROM range(10) t(x) WHERE x IN ${[2, 4, 6]} AND x > ${3} ORDER BY x`,
     );
 
-    expect(rows).toEqual([{ x: 4 }, { x: 6 }]);
+    expect(rows).toEqual([
+      { x: 4, a: 'a' },
+      { x: 6, a: 'a' },
+    ]);
     expect(calls.prepared).toEqual([
       {
-        text: 'SELECT x FROM range(10) t(x) WHERE x IN (?, ?, ?) AND x > ? ORDER BY x',
-        params: [2, 4, 6, 3],
+        text: 'SELECT x, $1 AS a FROM range(10) t(x) WHERE x IN (2, 4, 6) AND x > 3 ORDER BY x',
+        params: ['a'],
       },
     ]);
     expect(calls.closedStatements).toBe(1);
@@ -185,11 +188,11 @@ describe('DuckDB', () => {
       sql`SELECT ${new Date(Date.UTC(2026, 11, 14))}::DATE AS d, ${5n} + 1 AS small, ${huge}::HUGEINT::VARCHAR AS huge, ${undefined} AS nothing`,
     );
 
-    expect(calls.prepared[0].params).toEqual([
-      '2026-12-14T00:00:00.000Z',
-      5,
-      huge.toString(),
-      null,
+    expect(calls.prepared).toEqual([
+      {
+        text: `SELECT $1 ::DATE AS d, 5 + 1 AS small, ${huge} ::HUGEINT::VARCHAR AS huge, NULL AS nothing`,
+        params: ['2026-12-14T00:00:00.000Z'],
+      },
     ]);
     expect(row).toEqual({
       d: Date.UTC(2026, 11, 14),

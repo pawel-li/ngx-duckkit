@@ -73,12 +73,14 @@ Inject it to write, to run a query once, or to use the DuckDB-WASM API. After th
 
 ## SQL {#sql}
 
-| Export                 | What it does                                                                                                 |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `` sql`…` ``           | Makes a query whose values are safe. See [Writing queries](/guide/queries#the-sql-tag)                       |
-| `sqlIdentifier(…name)` | Puts a table or column name in quotes. See [Names](/guide/queries#names-of-tables-and-columns)               |
-| `toSqlQuery(text)`     | Makes a query from text that you trust as a whole, or from `{ text, params }`. `undefined` stays `undefined` |
-| `isSqlQuery(value)`    | Whether a value is a query from `sql` or `toSqlQuery()`                                                      |
+| Export                       | What it does                                                                                                                  |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `` sql`…` ``                 | Makes a query whose values are safe. See [Writing queries](/guide/queries#the-sql-tag)                                        |
+| `sqlIdentifier(…name)`       | Puts a table or column name in quotes. See [Names](/guide/queries#names-of-tables-and-columns)                                |
+| `sqlJoin(parts, separator?)` | Joins parts of a query, values or rows, with a comma or with a part of your own. See [Joining parts](/guide/queries#sql-join) |
+| `sqlLiteral(value)`          | Writes a value into the text, for where [DuckDB takes no value](/guide/queries#no-values)                                     |
+| `toSqlQuery(text)`           | Makes a query from text that you trust as a whole, or from `{ text, params }`. `undefined` stays `undefined`                  |
+| `isSqlQuery(value)`          | Whether a value is a query from `sql` or `toSqlQuery()`                                                                       |
 
 ## Loading and starting
 

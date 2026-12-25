@@ -24,6 +24,8 @@ DuckDB did not take the query: `query-failed`. It tells you a lot, for example t
 
 A field is `undefined` when DuckDB does not say, and `candidates` is then an empty list.
 
+A query that cannot be sent as it is, such as one with a [value in quotes](/guide/queries#the-sql-tag), is a `SqlQueryError` too. Its message says what to change. But what [cannot be a value](/guide/queries#the-sql-tag) at all, such as an object, is a `TypeError` from the `sql` tag.
+
 ## DuckDBStartError
 
 DuckDB did not start. The next query tries again.

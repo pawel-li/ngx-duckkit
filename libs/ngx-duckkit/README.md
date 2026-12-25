@@ -56,7 +56,7 @@ import { sqlResource } from 'ngx-duckkit';
 export class Orders {
   readonly minAmount = signal(100);
 
-  // Runs again, in the browser, whenever minAmount changes. The value is a bound parameter.
+  // Runs again, in the browser, whenever minAmount changes. The value can never change the query.
   readonly orders = sqlResource<{ id: number; product: string; amount: number }>(({ sql }) => sql`SELECT * FROM orders WHERE amount >= ${this.minAmount()} ORDER BY amount DESC LIMIT 20`);
 }
 ```

@@ -50,7 +50,14 @@ export type { OpfsOptions } from './lib/database/opfs/types';
 export { DUCKKIT_ERROR_CODE } from './lib/core/errors/constants';
 export { DuckkitError, isDuckkitError } from './lib/core/errors/errors';
 export type { DuckkitErrorCode } from './lib/core/errors/types';
-export { isSqlQuery, sql, sqlIdentifier, toSqlQuery } from './lib/core/sql/sql';
+export { sqlLiteral } from './lib/core/sql/literals';
+export {
+  isSqlQuery,
+  sql,
+  sqlIdentifier,
+  sqlJoin,
+  toSqlQuery,
+} from './lib/core/sql/sql';
 export type {
   SqlInput,
   SqlParam,

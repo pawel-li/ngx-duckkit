@@ -62,6 +62,7 @@ const EXAMPLES: Record<string, () => Promise<object>> = {
   'guide/remove': () => import('./app/guide/remove'),
   'guide/resolver': () => import('./app/guide/resolver'),
   'guide/save-file': () => import('./app/guide/save-file'),
+  'guide/search-words': () => import('./app/guide/search-words'),
   'guide/second-tab': () => import('./app/guide/second-tab'),
   'guide/shared-notes': () => import('./app/guide/shared-notes'),
   'guide/sort-by': () => import('./app/guide/sort-by'),

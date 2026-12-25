@@ -189,7 +189,7 @@ describe('sqlResource', () => {
 
     expect(ducks.value()).toEqual([{ name: 'Mandarin' }]);
     expect(calls.prepared).toEqual([
-      { text: 'SELECT name FROM ducks WHERE region = ?', params: ['APAC'] },
+      { text: 'SELECT name FROM ducks WHERE region = $1', params: ['APAC'] },
     ]);
   });
 
@@ -242,6 +242,26 @@ describe('sqlResource', () => {
       message: expect.stringMatching(/Table with name geese does not exist/),
     });
     expect(ducks.hasValue()).toBe(false);
+  });
+
+  it('goes into the error state for what cannot be a value, until it can', async () => {
+    setup();
+    const day = signal(new Date('soon'));
+    const found = create(() =>
+      sqlResource<{ day: number }>(
+        ({ sql }) => sql`SELECT ${day()}::DATE AS day`,
+        { defaultValue: [] },
+      ),
+    );
+    await settle();
+
+    expect(found.status()).toBe('error');
+    expect(found.error()?.message).toContain('A Date in the query is invalid');
+
+    day.set(new Date(0));
+    await settle();
+    expect(found.error()).toBeUndefined();
+    expect(found.value()).toEqual([{ day: 0 }]);
   });
 
   it('goes into the error state when a parser function throws', async () => {

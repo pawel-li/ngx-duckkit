@@ -16,27 +16,46 @@ You get Angular's own `ResourceRef`, with the members that you know from `httpRe
 
 ## Values are safe {#the-sql-tag}
 
-Put a value in with `${…}`. The `sql` tag sends it to DuckDB apart from the text, as a parameter. So nobody can change your query with what they type:
+Put a value in with `${…}`. For DuckDB it is always a value and never SQL. So nobody can change your query with what they type:
 
 <Example name="guide/sql-tag" />
 
-| You write                       | DuckDB gets                                                                        |
-| ------------------------------- | ---------------------------------------------------------------------------------- |
-| a string, number or boolean     | the same value                                                                     |
-| a `bigint`                      | a number, or text when it is too large for one                                     |
-| `null`, `undefined` or `NaN`    | `NULL`                                                                             |
-| a list, as in `id IN ${[1, 2]}` | one parameter for each item; for an empty list, `IN` finds nothing                 |
-| a `Date`                        | its moment in UTC: see [Dates and time zones](/guide/results#dates-and-time-zones) |
-| another `` sql`…` ``            | its text and its values, as a part of the query                                    |
-| `sqlIdentifier('orders')`       | a name in quotes: see [below](#names-of-tables-and-columns)                        |
+| You write                       | DuckDB gets                                                                          |
+| ------------------------------- | ------------------------------------------------------------------------------------ |
+| a string or boolean             | the same value                                                                       |
+| a whole number, or a `bigint`   | an `INTEGER`, or a larger type if it needs one                                       |
+| another number, such as `0.5`   | a `DOUBLE`                                                                           |
+| `null`, `undefined` or `NaN`    | `NULL`                                                                               |
+| a `Date`                        | its moment in UTC: see [Dates and time zones](/guide/results#dates-and-time-zones)   |
+| a `Uint8Array`                  | a `BLOB`                                                                             |
+| a list, as in `id IN ${[1, 2]}` | its items in brackets. With an empty list, `IN` finds nothing, and `NOT IN` all rows |
+| another `` sql`…` ``            | its text and its values, as a part of the query                                      |
+| `sqlIdentifier('orders')`       | a name in quotes: see [below](#names-of-tables-and-columns)                          |
 
-`Infinity` works for `FLOAT` and `DOUBLE` columns only. Backslashes stay as you write them, so `'\d+'` works in a regular expression.
+- Write no quotes around a value. To search in a text, put the `%` into the value: ``LIKE ${`%${word}%`}``.
+- A whole number counts as an `INTEGER`: `${7} // ${2}` is `3`, and a result above 2,147,483,647 is an error. If you need another type, write it after the number: `${count}::DOUBLE`.
+- `Infinity` works for `FLOAT` and `DOUBLE` columns only.
+- A list can have 100,000 items, and a text can have many MB.
+- An object, a signal without its `()` or an invalid `Date` is not a value. You get a `TypeError` that says what to do.
+
+Backslashes stay as you write them, so `'\d+'` works in a regular expression. A value in a comment is left out, so you can comment out a line.
 
 ## Optional filters
 
 Use `` sql`…` `` for the part that can be missing, and an empty one when it is:
 
 <Example name="guide/optional-filters" />
+
+## Joining parts {#sql-join}
+
+`sqlJoin()` makes one part of a list of them. It puts a comma between them, or what you give it. Here every word is a filter:
+
+<Example name="guide/search-words" />
+
+- If a part has an `OR` in it, put brackets around it before you join it with `AND`.
+- Without any parts it is empty, and DuckDB does not take an empty `WHERE`. Start the list with a filter that is always there, such as `` sql`true` ``.
+- To insert many rows, give it a list for each: ``sql`INSERT INTO regions VALUES ${sqlJoin([[1, 'EMEA'], [2, 'APAC']])}` ``.
+- For a list in DuckDB, write the square brackets yourself: `[${sqlJoin(ids)}]`.
 
 ## Names of tables and columns {#names-of-tables-and-columns}
 
@@ -45,6 +64,24 @@ Use `` sql`…` `` for the part that can be missing, and an empty one when it is
 <Example name="guide/sort-by" />
 
 For a table in another schema, give each part: `sqlIdentifier('main', 'orders')`.
+
+## Where DuckDB takes no value {#no-values}
+
+In a few places DuckDB takes only what is in the text of the query:
+
+| For                                             | Write                                                                                                                      |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `ORDER BY` and `GROUP BY`                       | [`sqlIdentifier(column)`](#names-of-tables-and-columns), or its number: `ORDER BY ${2}` sorts by the second column you get |
+| a word, such as `DESC`                          | ``${newest ? sql`DESC` : sql`ASC`}``                                                                                       |
+| `CREATE VIEW`, `CREATE MACRO` and `CREATE TYPE` | `sqlLiteral(value)`                                                                                                        |
+| a `DEFAULT`, `COMMENT ON` and `ATTACH`          | `sqlLiteral(value)`                                                                                                        |
+| the source of a `PIVOT` without an `IN` list    | `sqlLiteral(value)`                                                                                                        |
+| a text with several statements                  | `sqlLiteral(value)`                                                                                                        |
+
+`sqlLiteral()` writes a value into the text, with quotes where it needs them. That is as safe as `${value}`. It takes a list too: `WHERE region IN ${sqlLiteral(regions)}`.
+
+- A number needs no `sqlLiteral()`, so `DEFAULT ${5}` works. Only in a `PIVOT` and with several statements it does.
+- The name of a file is a value like any other: `read_parquet(${name})`, or `COPY orders TO ${name}`. Only in a view it needs `sqlLiteral()`.
 
 ## Keeping the last rows while loading {#keep-previous}
 

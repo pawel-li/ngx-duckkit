@@ -183,6 +183,13 @@ const CHECKS: Record<string, (live: Locator) => Promise<void>> = {
     await choose(live, 'EMEA');
     await expect(items(live)).toHaveText(Array(5).fill(/EMEA: /));
   },
+  'guide/search-words': async (live) => {
+    await expect(items(live)).toHaveText(
+      Array(5).fill(/Rubber duck|Duck boots/),
+    );
+    await live.getByRole('searchbox').fill('boots du');
+    await expect(items(live)).toHaveText(Array(5).fill(/Duck boots/));
+  },
   'guide/sort-by': (live) =>
     changes(live.getByRole('table'), () => choose(live, 'quantity')),
   'guide/keep-previous': async (live) => {

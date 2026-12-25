@@ -1,5 +1,6 @@
 import { DUCKKIT_ERROR_CODE } from '../../core/errors/constants';
 import { DuckkitError, messageOf } from '../../core/errors/errors';
+import { toSentQuery } from '../../core/sql/sent-query';
 import { SqlQuery } from '../../core/sql/types';
 import { HARD_SPACES, HINTS } from './constants';
 import { DuckDBErrorReport, DuckDBStartErrorCode } from './types';
@@ -56,7 +57,7 @@ export class SqlQueryError extends DuckkitError<
     /** How much text of ours DuckDB had before that of the query, which `position` leaves out. */
     prefix = '',
   ) {
-    const report = readReport(reasonOf(cause), query.text, prefix);
+    const report = readReport(reasonOf(cause), query, prefix);
     super(DUCKKIT_ERROR_CODE.QUERY_FAILED, report.message, { cause });
     this.kind = report.kind;
     this.subtype = report.subtype;
@@ -81,7 +82,7 @@ export function reasonOf(thrown: unknown): string {
  */
 function readReport(
   message: string,
-  text: string,
+  query: SqlQuery,
   prefix: string,
 ): DuckDBErrorReport {
   const brace = message.indexOf('{');
@@ -96,12 +97,10 @@ function readReport(
     };
   }
 
-  const index = toIndex(prefix + text, json?.['position']);
-  const position =
-    index === undefined ? undefined : Math.max(index - prefix.length, 0);
+  const position = positionIn(query, prefix, json?.['position']);
   const candidates = json?.['candidates'];
   return {
-    message: `${kind} Error: ${detail}${pointer(text, position)}`,
+    message: `${kind} Error: ${detail}${pointer(query.text, position)}`,
     kind,
     subtype: stringOrUndefined(json?.['error_subtype']),
     position,
@@ -125,16 +124,27 @@ function stringOrUndefined(value: unknown): string | undefined {
   return typeof value === 'string' ? value : undefined;
 }
 
+/** Where in the text of the query it is: DuckDB counts in the text that it got, with values in it. */
+function positionIn(
+  query: SqlQuery,
+  prefix: string,
+  position: unknown,
+): number | undefined {
+  if (!/^\d+$/.test(String(position))) return undefined;
+  const sent = toSentQuery(query);
+  const index = toIndex(prefix + sent.text, Number(position));
+  return sent.indexInQuery(Math.max(index - prefix.length, 0));
+}
+
 /**
  * DuckDB counts the position in UTF-8 bytes, after it has put a plain space in place of others,
  * such as the hard ones in text from a web page. JavaScript strings count UTF-16 code units.
  */
-function toIndex(text: string, position: unknown): number | undefined {
-  if (!/^\d+$/.test(String(position))) return undefined;
+function toIndex(text: string, position: number): number {
   const utf8 = new TextEncoder().encode(
     text.replace(HARD_SPACES, (part) => (part.length === 1 ? ' ' : part)),
   );
-  return new TextDecoder().decode(utf8.subarray(0, Number(position))).length;
+  return new TextDecoder().decode(utf8.subarray(0, position)).length;
 }
 
 /**

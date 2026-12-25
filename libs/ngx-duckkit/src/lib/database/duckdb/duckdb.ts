@@ -25,7 +25,8 @@ import { ArrowTable, BigIntMode, SqlRow } from '../../core/rows/types';
 import { isParser, parseRows } from '../../core/schema/schema';
 import { SqlRowParser, StandardSchemaV1 } from '../../core/schema/types';
 import { toSqlQuery } from '../../core/sql/sql';
-import { SqlParam, SqlQuery, SqlQueryInit } from '../../core/sql/types';
+import { toSentQuery } from '../../core/sql/sent-query';
+import { SqlQuery, SqlQueryInit } from '../../core/sql/types';
 import { TaskQueue, abortable, throwIfAborted } from '../../core/tasks/tasks';
 import { AbortSignals } from '../../core/tasks/types';
 import { foldCase } from '../catalog/catalog';
@@ -590,10 +591,12 @@ async function run(
 ): Promise<ArrowTable> {
   if (query.params.length === 0) return connection.query(query.text);
 
-  const statement = await connection.prepare(query.text);
+  // Prepared also when all values are in the text, so that a query with values is one statement.
+  const { text, params } = toSentQuery(query);
+  const statement = await connection.prepare(text);
   try {
     throwIfAborted(signals);
-    return await statement.query(...query.params.map(toParam));
+    return await statement.query(...params);
   } finally {
     // A statement that does not close must not hide the result, or the query's own error.
     await statement.close().catch(() => undefined);
@@ -603,19 +606,4 @@ async function run(
 /** Whether it does no harm to run a query twice. */
 function onlyReads(text: string): boolean {
   return READ.test(text) && !SEVERAL.test(text) && !CHANGE.test(text);
-}
-
-/** DuckDB-WASM sends parameters as JSON, which has no `bigint`, `Date`, `undefined` or infinity. */
-function toParam(value: SqlParam): string | number | boolean | null {
-  if (value === undefined) return null;
-  if (value instanceof Date) return value.toISOString();
-  // As text, which DuckDB casts. JSON would make them NULL, which no row matches.
-  if (value === Infinity || value === -Infinity) return String(value);
-  if (typeof value === 'bigint') {
-    const safe =
-      value <= BigInt(Number.MAX_SAFE_INTEGER) &&
-      value >= BigInt(Number.MIN_SAFE_INTEGER);
-    return safe ? Number(value) : value.toString();
-  }
-  return value;
 }

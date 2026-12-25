@@ -32,7 +32,7 @@ readonly orders = sqlResource<Order>(
 );
 ```
 
-`sqlResource()` returns a regular Angular `ResourceRef` and runs the query again, in the browser, whenever a signal it reads changes. The query function receives the `sql` tag, which binds every value as a parameter, so one import is enough. The [documentation](https://pawel-li.github.io/ngx-duckkit/) covers the whole API, with examples.
+`sqlResource()` returns a regular Angular `ResourceRef` and runs the query again, in the browser, whenever a signal it reads changes. The query function receives the `sql` tag, which puts every value in safely, so one import is enough. The [documentation](https://pawel-li.github.io/ngx-duckkit/) covers the whole API, with examples.
 
 ## Development
 
@@ -114,7 +114,7 @@ src/
       statements/        runs settings for the whole database
       errors/            the errors for a start or a query that fails
     core/                plain TypeScript: no Angular, no DuckDB-WASM
-      sql/               the sql`` tag, which turns values into query parameters
+      sql/               the sql`` tag, and what DuckDB gets for the values in a query
       rows/              turns DuckDB's Arrow results into plain objects
       tasks/             aborts and queues promises
       errors/            the base error class and every error code
