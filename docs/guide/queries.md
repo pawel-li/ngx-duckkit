@@ -15,7 +15,7 @@ You get Angular's own `ResourceRef`, with the members that you know from `httpRe
 - It runs only when the SQL or one of its values is different from last time.
 - When a newer query starts, the result of the older one is thrown away.
 
-### When a query fails {#has-value}
+## When a query fails {#has-value}
 
 After an error, `value()` throws, as in every Angular resource. A `defaultValue` does not change that. So ask `hasValue()` first, and show `error()` otherwise:
 
