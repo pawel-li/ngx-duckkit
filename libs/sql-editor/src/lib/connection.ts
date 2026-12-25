@@ -63,13 +63,20 @@ export class SeparateConnection {
    *
    * The signal also stops the query in the worker, except one that cannot run in steps, such as
    * with `RETURNING`, with an ENUM inside a list, or in a transaction.
+   *
+   * Calls `onStart` when DuckDB has started and is about to get the statement.
    */
   run(
     statement: SqlStatement,
     query: SqlQuery,
     signal?: AbortSignal,
+    onStart?: () => void,
   ): Promise<StatementResult> {
-    return this.#duckdb.withSession(query, signal, (session, begun) => {
+    return this.#duckdb.withSession(query, signal, (session, begin) => {
+      const begun = () => {
+        begin();
+        onStart?.();
+      };
       const result = this.#run(session, begun, statement, query, signal);
       this.#last = result.catch(() => undefined);
       return result;

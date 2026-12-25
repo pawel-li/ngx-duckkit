@@ -381,6 +381,36 @@ describe('DuckDB in several tabs', () => {
         await until(() => expect(tab.changes()).toBe(1));
     });
 
+    it('of which nobody knows the tables', async () => {
+      const [a, b] = await openTabs(2);
+      const schemas = () => [a, b].map((tab) => tab.duckdb.schemaVersion());
+      // Both know the table, as something has read its version.
+      expect([a.changes(), b.changes()]).toEqual([0, 0]);
+
+      a.duckdb.beginChange()(false);
+      a.duckdb.beginChange()(true);
+      await until(() => expect(b.changes()).toBe(1));
+      expect(a.changes()).toBe(1);
+      expect(schemas()).toEqual([1, 1]);
+
+      // One that names its tables changes what lists them too.
+      await b.query(`CREATE TABLE ponds (i INTEGER)`, 'ponds');
+      await until(() => expect(schemas()).toEqual([2, 2]));
+      expect([a.changes(), b.changes()]).toEqual([1, 1]);
+    });
+
+    it('of which nobody knows the tables, when the tab closes before it says how it went', async () => {
+      const [a, b] = await openTabs(2);
+      expect(a.changes()).toBe(0);
+      b.duckdb.beginChange();
+      // It has to hear of it first.
+      await b.query('SELECT 1', 'last');
+      await until(() => expect(a.duckdb.schemaVersion()).toBe(1));
+      b.close();
+      await until(() => expect(a.changes()).toBe(1));
+      expect(a.duckdb.schemaVersion()).toBe(2);
+    });
+
     it('after refresh(), which gets a file once', async () => {
       const files = [csv('id,item', '1,duck'), csv('id,item', '1,swan')];
       const source = vi.fn(async () => files.shift() ?? csv('id,item'));

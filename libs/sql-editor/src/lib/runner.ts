@@ -18,6 +18,7 @@ import {
   SqlRow,
   toSqlQuery,
 } from 'ngx-duckkit';
+import { ChangeTracker } from './change-tracker';
 import { SeparateConnection, StatementResult } from './connection';
 import {
   SqlStatement,
@@ -99,6 +100,9 @@ interface Plan {
  * It has a connection of its own: a `USE`, a `SET` or a temporary table stays for the next run, and
  * the queries of the app do not notice. They also run while a long one does.
  *
+ * After a text that may have changed something, each `sqlResource()` that names a table with
+ * `table()` runs again, as nobody knows which tables it changed. So does `databaseSchema()`.
+ *
  * The text runs as it is, with everything the page's database allows, so only
  * run text from the person using the page.
  *
@@ -114,7 +118,8 @@ export function sqlRunner(options: SqlRunnerOptions = {}): SqlRunner {
   if (!options.injector) assertInInjectionContext(sqlRunner);
   const injector = options.injector ?? inject(Injector);
   // Its own, so that what people write does not change or hold up the queries of the app.
-  const connection = new SeparateConnection(injector.get(DuckDB));
+  const duckdb = injector.get(DuckDB);
+  const connection = new SeparateConnection(duckdb);
   const limit = () => options.limit?.();
 
   /** A new object for each `run()`, so the same text runs again. */
@@ -164,7 +169,12 @@ export function sqlRunner(options: SqlRunnerOptions = {}): SqlRunner {
   ): Promise<SqlRow[]> => {
     const result = last.then(async () => {
       signal?.throwIfAborted();
-      const { rows: all, columns } = await execute(connection, steps, signal);
+      const { rows: all, columns } = await execute(
+        duckdb,
+        connection,
+        steps,
+        signal,
+      );
       const limited =
         !!steps.at(-1)?.limited && max !== undefined && all.length > max;
       const rows = limited ? all.slice(0, max) : all;
@@ -255,6 +265,7 @@ const NO_COLUMNS: readonly SqlColumn[] = [];
 
 /** Runs the statements up to the first that fails, and gives the result of the last one. */
 async function execute(
+  duckdb: DuckDB,
   connection: SeparateConnection,
   steps: readonly Step[],
   signal: AbortSignal | undefined,
@@ -262,10 +273,13 @@ async function execute(
   let result: StatementResult = { rows: [], columns: NO_COLUMNS };
   let began = false;
   let open = false;
+  const changes = new ChangeTracker(duckdb);
   try {
     // One by one: DuckDB-WASM returns the rows of the first of several statements.
     for (const { query, statement } of steps) {
-      result = await connection.run(statement, query, signal);
+      result = await changes.follow(statement, (onStart) =>
+        connection.run(statement, query, signal, onStart),
+      );
       began ||= statement.begins;
     }
   } finally {
@@ -277,6 +291,8 @@ async function execute(
         () => false,
       );
     }
+    // Once for the whole text, also when it failed: DuckDB keeps what came before.
+    changes.end(open);
   }
   if (open) {
     throw new Error(

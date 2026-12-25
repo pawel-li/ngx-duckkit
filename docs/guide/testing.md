@@ -73,6 +73,7 @@ A query that needs the rows of another one starts later. Wait for it with `await
 ### Writes, files and `refresh()` {#stub-writes}
 
 - **A write**: `flush()` answers it. Then the queries that name one of its [`changes`](/guide/queries#changes) with `table()` run again.
+- **A change from elsewhere**, such as another tab or the SQL editor: `changeTables(['orders'])` has the queries that name the table run again. Without a list, it may be any table, and all that name one do.
 - **`toFile()`**: `flush()` takes what is in the file. `request.file` is its name.
 - **`refresh('orders')`**: `expectRefresh('orders')` finds it, to answer it with `flush()` or `error()`.
 

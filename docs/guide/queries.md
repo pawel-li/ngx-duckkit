@@ -130,7 +130,7 @@ Return `undefined` or `null`, and nothing runs. The resource is `idle` until the
 
 ## Following a table {#table}
 
-`table()` gives the name of a table in quotes. It also runs the query again when that table changes: after [`refresh()`](/guide/loading-data#loading-newer-data), and after a [write that names it](#changes).
+`table()` gives the name of a table in quotes. It also runs the query again when that table changes: after [`refresh()`](/guide/loading-data#loading-newer-data), after a [write that names it](#changes), and after anything that people write in the [SQL editor](/components/sql-editor#changes).
 
 <Example name="guide/newer-data" />
 
@@ -143,6 +143,7 @@ A resource is for reading. To write, inject `DuckDB`, and say in `changes` which
 - This works for any table, also for one from `init` or from a file that the user picked.
 - If the write fails, nothing runs again.
 - Without `changes`, resources keep their old rows, because DuckDB does not say which tables a query changed. Then call `reload()` on each of them.
+- The [schema tree](/components/schema-tree#databaseschema) follows every write with `changes` too, also one that creates or drops a table.
 
 `exec()` gives a promise, which resolves when DuckDB is done. It fails with one of the [errors](/guide/errors). Here you import `sql` from `ngx-duckkit`.
 

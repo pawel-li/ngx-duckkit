@@ -125,6 +125,8 @@ export class DuckDB {
   #started: Promise<DuckDBSession> | undefined;
   /** How often each table changed, by its name in lower case, as DuckDB compares names. */
   readonly #versions = new Map<string, WritableSignal<number>>();
+  /** How often anything changed. */
+  readonly #schemaVersion = signal(0);
   /** Tells the other tabs of changes, and hears of theirs, from the first start on. */
   #changes: SharedChanges | undefined;
   readonly #refresher = new TableRefresher({
@@ -132,7 +134,7 @@ export class DuckDB {
     injector: this.#injector,
     destroyed: this.#destroyed.signal,
     start: () => this.#start(),
-    begin: (tables) => this.#begin(tables),
+    begin: (tables) => this.beginChange(tables),
     tabs: this.#tabs,
   });
 
@@ -312,7 +314,7 @@ export class DuckDB {
       const table = await queue.run(async () => {
         begun();
         // In the queue, as a write goes on, and changes the tables, also when `signal` aborts.
-        const end = this.#begin(changes);
+        const end = this.beginChange(changes);
         const running = run(connection, query, signals, watch).catch(
           (cause: unknown) => {
             throw new SqlQueryError(query, cause);
@@ -483,11 +485,24 @@ export class DuckDB {
   }
 
   /**
-   * Says that a query is about to change tables. What it gives says whether it has, and then has
-   * the resources that show them follow, in all tabs. Only its first call counts.
+   * How often anything in the database has changed, as far as `DuckDB` was told: which tables there
+   * are, or what is in one. A signal read, for what lists the tables.
+   *
+   * @internal For the ngx-duckkit packages; it may change in any release.
    */
-  #begin(tables: readonly string[]): (changed: boolean) => void {
-    let told = tables.length === 0;
+  schemaVersion(): number {
+    return this.#schemaVersion();
+  }
+
+  /**
+   * Says that a query is about to change tables, or without `tables` that nobody knows which. What
+   * it gives says whether it has, and then has the resources that show them follow, in all tabs.
+   * Only its first call counts. Call it once DuckDB has started: before that, other tabs do not hear.
+   *
+   * @internal For the ngx-duckkit packages; it may change in any release.
+   */
+  beginChange(tables?: readonly string[]): (changed: boolean) => void {
+    let told = tables?.length === 0;
     const tell = told ? undefined : this.#changes?.begin(tables);
     return (changed) => {
       if (told) return;
@@ -497,9 +512,11 @@ export class DuckDB {
     };
   }
 
-  #changed(tables: Iterable<string>): void {
+  /** Without `tables`, it may be any. */
+  #changed(tables: Iterable<string> = this.#versions.keys()): void {
     for (const table of tables)
       this.#version(table).update((version) => version + 1);
+    this.#schemaVersion.update((version) => version + 1);
   }
 
   #version(table: string): WritableSignal<number> {
@@ -582,9 +599,7 @@ export class DuckDB {
       const signals = [failure, destroyed];
       throwIfAborted(signals);
       // Before anything is read that another tab may change.
-      this.#changes ??= this.#tabs?.changes((tables) =>
-        this.#changed(tables ?? this.#versions.keys()),
-      );
+      this.#changes ??= this.#tabs?.changes((tables) => this.#changed(tables));
 
       connecting = db.connect();
       const connection = await abortable(connecting, signals);

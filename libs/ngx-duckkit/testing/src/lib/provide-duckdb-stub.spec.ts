@@ -356,6 +356,26 @@ describe('provideDuckDBStub() with DuckDB itself', () => {
     expect(duckdb.tableVersion('orders')).toBe(1);
   });
 
+  it('has queries run again when tables change elsewhere', async () => {
+    const { stub } = setup();
+    TestBed.createComponent(Orders);
+    const flush = () => {
+      TestBed.tick();
+      stub.expectOne('orders').flush(emea);
+    };
+    flush();
+    for (const tables of [['ORDERS'], undefined]) {
+      await TestBed.inject(ApplicationRef).whenStable();
+      stub.changeTables(tables);
+      flush();
+    }
+    await TestBed.inject(ApplicationRef).whenStable();
+    stub.changeTables(['others']);
+    stub.changeTables([]);
+    TestBed.tick();
+    stub.expectNone('orders');
+  });
+
   it('has the schema of query() check the rows of the test', async () => {
     const { stub, duckdb } = setup();
     const query = sql`FROM orders WHERE region = ${'EMEA'}`;

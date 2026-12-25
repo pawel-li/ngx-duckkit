@@ -7,7 +7,7 @@ import { FileUpload } from 'ngx-duckkit-upload/ui';
   selector: 'app-upload',
   imports: [FileUpload, SchemaTree],
   template: `
-    <dk-file-upload (imported)="schema.reload()" />
+    <dk-file-upload />
     <dk-schema-tree skipSingle [nodes]="schema.nodes()" />
   `,
 })

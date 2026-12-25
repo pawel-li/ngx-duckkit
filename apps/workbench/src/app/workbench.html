@@ -5,10 +5,7 @@
   <aside
     class="flex max-h-[45dvh] shrink-0 flex-col gap-4 overflow-auto border-border bg-muted/40 p-3 max-[600px]:border-b min-[600px]:max-h-none min-[600px]:w-60 lg:w-72 min-[600px]:border-e"
   >
-    <dk-file-upload
-      [classes]="look().upload ?? {}"
-      (imported)="schema.reload()"
-    />
+    <dk-file-upload [classes]="look().upload ?? {}" />
 
     <dk-schema-tree
       class="flex-1"

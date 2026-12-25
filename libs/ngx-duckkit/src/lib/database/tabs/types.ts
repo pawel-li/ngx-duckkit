@@ -64,7 +64,8 @@ export interface Guest {
 export interface ChangeMessage {
   readonly from: string;
   readonly write: number;
-  readonly tables: readonly string[];
+  /** Not there when nobody knows which. */
+  readonly tables?: readonly string[];
   /** Whether they have changed. Not there before the write. */
   readonly changed?: boolean;
 }

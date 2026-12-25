@@ -42,6 +42,13 @@ export abstract class DuckDBTestingController {
   abstract verify(options?: { ignoreCancelled?: boolean }): void;
 
   /**
+   * Has tables change without a query of the app, as another tab or the SQL editor does. Then the
+   * queries that name one of them with `table()` run again. Without `tables`, it may be any, and
+   * all that name one do.
+   */
+  abstract changeTables(tables?: readonly string[]): void;
+
+  /**
    * Sets `DuckDB.download()`, for a test of what a component shows while DuckDB downloads. The first
    * answer ends the download, as `undefined` does. Only while the status is `loading`.
    */

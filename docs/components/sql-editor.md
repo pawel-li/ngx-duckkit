@@ -42,6 +42,13 @@ It has two options:
 
 A text can have several statements. They run one after the other and stop at the first mistake. You get the rows of the last one.
 
+### Your app follows {#changes}
+
+Nobody knows which tables a text changes. So after one that writes, every resource that names a table with [`table()`](/guide/queries#table) runs again, and the [schema tree](/components/schema-tree) reads the tables again. With a [shared database](/guide/persistence#tabs), this happens in the other tabs too.
+
+- It happens once, at the end of the text. If a statement fails, DuckDB keeps what those before it did, so it happens then too.
+- A text that only reads changes nothing, and neither does a transaction that ends in `ROLLBACK`.
+
 ### Cancel {#cancel}
 
 The Run button is off while a query runs. So give people a button to stop it:

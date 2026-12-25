@@ -2,7 +2,6 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
-  effect,
   inject,
   linkedSignal,
   signal,
@@ -79,14 +78,6 @@ export class Workbench {
       result ?? (loading ? previous?.value : undefined),
   });
 
-  constructor() {
-    // What ran may have changed the tables, also when a later statement failed.
-    effect(() => {
-      const status = this.runner.rows.status();
-      if (status === 'resolved' || status === 'error') this.schema.reload();
-    });
-  }
-
   protected query(node: SchemaNode): void {
     const table = node.kind === 'column' ? node.path.slice(0, -1) : node.path;
     const text = `SELECT * FROM ${name(table, this.#moved)};\n`;
@@ -109,15 +100,15 @@ export class Workbench {
     if (!confirm(`Drop the ${node.kind} ${node.name}?`)) return;
     const target = sqlIdentifier(...node.path);
     try {
-      await this.duckdb.query(
+      await this.duckdb.exec(
         node.kind === 'view'
           ? sql`DROP VIEW ${target}`
           : sql`DROP TABLE ${target}`,
+        { changes: [node.name] },
       );
     } catch (error) {
       alert(error instanceof Error ? error.message : error);
     }
-    this.schema.reload();
   }
 }
 

@@ -25,7 +25,7 @@ export interface DatabaseSchema {
   readonly completion: Signal<SchemaCompletion>;
   readonly isLoading: Signal<boolean>;
   readonly error: Signal<Error | undefined>;
-  /** Reads the schema again. Call it after creating, changing or dropping a table. */
+  /** Reads the schema again, for a change that `DuckDB` was not told of. */
   reload(): void;
 }
 
@@ -63,8 +63,10 @@ const SCHEMA_QUERY = sql`
 /**
  * Reads which tables, views and columns the database has. Call it where you can call `inject()`.
  *
- * DuckDB does not tell when that changes, so call `reload()` after a query that may change it. It
- * reloads by itself when DuckDB has started again after its worker failed.
+ * It follows by itself what runs in the SQL editor, uploads, `refresh()`, and queries with `changes`,
+ * also those of other tabs that share the database. DuckDB does not tell of any other change, so
+ * call `reload()` after that. It also reads again when DuckDB has started again after its worker
+ * failed.
  *
  * @example
  * ```ts
@@ -86,7 +88,8 @@ export function databaseSchema(
   const known = computed(() => (rows.hasValue() ? rows.value() : []));
   const nodes = computed(() => toSchemaTree(known()));
 
-  const { status } = injector.get(DuckDB);
+  const duckdb = injector.get(DuckDB);
+  const { status } = duckdb;
   let started = false;
   effect(
     () => {
@@ -97,6 +100,20 @@ export function databaseSchema(
       started = true;
       // The new database has what `init` makes, not what came after it.
       if (again) rows.reload();
+    },
+    { injector },
+  );
+
+  let read = untracked(() => duckdb.schemaVersion());
+  effect(
+    () => {
+      const version = duckdb.schemaVersion();
+      // What changes during a read may be missing in it, and reload() does nothing then: so this
+      // waits, and reads once for all that changed meanwhile. After an error, the effect above reads
+      // again, once DuckDB has started.
+      if (rows.isLoading() || status() === 'error' || version === read) return;
+      read = version;
+      rows.reload();
     },
     { injector },
   );

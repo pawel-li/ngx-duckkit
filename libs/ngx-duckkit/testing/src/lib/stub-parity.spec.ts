@@ -247,6 +247,33 @@ describe('the stub and a real DuckDB', () => {
       see(...['ŻURAW', 'żURAW', 'x'].map((name) => duckdb.tableVersion(name)));
     }));
 
+  it('count the changes of tables, named or not', () =>
+    both(orders, async ({ duckdb, answer, see }) => {
+      const count = () =>
+        see(
+          duckdb.tableVersion('orders'),
+          duckdb.tableVersion('others'),
+          duckdb.schemaVersion(),
+        );
+      count();
+      const write = duckdb.exec(
+        toSqlQuery(`INSERT INTO orders VALUES (2, 'APAC')`),
+        { changes: ['orders'] },
+      );
+      answer((stub) => stub.expectOne('INSERT').flush());
+      await write;
+      count();
+      const end = duckdb.beginChange();
+      count();
+      end(true);
+      end(true);
+      count();
+      duckdb.beginChange()(false);
+      duckdb.beginChange([])(true);
+      duckdb.beginChange(['others'])(true);
+      count();
+    }));
+
   it('refresh a table, or say why not', () => {
     // At the start, for the first refresh and for the second.
     const load = vi

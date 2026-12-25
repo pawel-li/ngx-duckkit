@@ -75,7 +75,7 @@ flowchart TB
   database --> worker[DuckDB-WASM in a Web Worker]
 ```
 
-A component package imports only `ngx-duckkit`, never another component package, and lint checks it. An app connects them: `databaseSchema().completion()` goes into the editor, and the upload's `imported` event reloads the tree.
+A component package imports only `ngx-duckkit`, never another component package, and lint checks it. An app connects them: `databaseSchema().completion()` goes into the editor, and the tree follows the editor and the upload by itself, as both tell `DuckDB` what they change.
 
 Each component package has the same shape:
 

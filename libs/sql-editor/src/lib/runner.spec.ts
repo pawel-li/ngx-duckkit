@@ -349,6 +349,66 @@ describe('sqlRunner', () => {
     ]);
   });
 
+  describe('tells the app what may have changed', () => {
+    /** Counts how often it says so for a text. */
+    async function told(text: string) {
+      const duckdb = TestBed.inject(DuckDB);
+      const before = duckdb.schemaVersion();
+      const runner = create();
+      runner.run(text);
+      await settled();
+      return {
+        times: duckdb.schemaVersion() - before,
+        failed: runner.error() !== undefined,
+      };
+    }
+    const INSERT = "INSERT INTO ducks VALUES ('Teal')";
+
+    it.each([
+      ['a write', INSERT],
+      ['several writes', `${INSERT}; ${INSERT}; ${INSERT}; FROM ducks`],
+      ['a new table', 'CREATE OR REPLACE TABLE ponds (i INTEGER)'],
+      ['a write with RETURNING', `${INSERT} RETURNING name`],
+      ['EXPLAIN ANALYZE, which writes', `EXPLAIN ANALYZE ${INSERT}`],
+      ['a transaction', `BEGIN; ${INSERT}; ${INSERT}; COMMIT`],
+      ['a transaction that ends with END', `BEGIN; ${INSERT}; END`],
+      ['a write before one undone', `${INSERT}; BEGIN; ${INSERT}; ROLLBACK`],
+      ['a write after one undone', `BEGIN; ${INSERT}; ROLLBACK; ${INSERT}`],
+      [
+        'one transaction kept, and one undone',
+        `BEGIN; ${INSERT}; COMMIT; BEGIN; ${INSERT}; ROLLBACK`,
+      ],
+    ])('once, after %s', async (_, text) => {
+      expect(await told(text)).toEqual({ times: 1, failed: false });
+    });
+
+    it.each([
+      ['fails later', `${INSERT}; SELECT nope`],
+      ['fails to write later', `${INSERT}; INSERT INTO nowhere VALUES (1)`],
+      ['fails after a COMMIT', `BEGIN; ${INSERT}; COMMIT; SELECT nope`],
+      ['leaves a transaction open later', `${INSERT}; BEGIN; ${INSERT}`],
+      [
+        'writes, but with columns that cannot be rows',
+        `${INSERT} RETURNING name AS a, name AS a`,
+      ],
+    ])('once, after a text that %s', async (_, text) => {
+      expect(await told(text)).toEqual({ times: 1, failed: true });
+    });
+
+    it.each([
+      ['only reads', 'SELECT 1; FROM ducks', false],
+      ['undoes it', `BEGIN; ${INSERT}; ROLLBACK`, false],
+      ['undoes it with ABORT', `BEGIN; ${INSERT}; ABORT`, false],
+      ['only reads in a transaction', 'BEGIN; FROM ducks; COMMIT', false],
+      ['cannot write', 'INSERT INTO nowhere VALUES (1)', true],
+      ['has a mistake', 'INSRT INTO ducks', true],
+      ['has no COMMIT', `BEGIN; ${INSERT}`, true],
+      ['fails in a transaction', `BEGIN; ${INSERT}; SELECT nope`, true],
+    ])('not after a text that %s', async (_, text, failed) => {
+      expect(await told(text)).toEqual({ times: 0, failed });
+    });
+  });
+
   it('does not blame a bracket that is not in the text', async () => {
     const runner = create(() => 10);
     runner.run('SELECT 1 +');

@@ -80,6 +80,18 @@ describe('splitStatements', () => {
     expect(texts(text)).toEqual(expected);
   });
 
+  it.each([
+    ['ROLLBACK', false, true],
+    ['/* no */ rollback transaction', false, true],
+    ['ABORT', false, true],
+    ['COMMIT', true, false],
+    ['end transaction', true, false],
+    ['BEGIN', false, false],
+    ["SELECT 'rollback'", false, false],
+  ])('knows how %s ends a transaction', (text, commits, rollsBack) => {
+    expect(splitStatements(text)).toMatchObject([{ commits, rollsBack }]);
+  });
+
   it('says where each one starts', () => {
     const text = '-- first\nSELECT 1;\n  SELECT 2';
     for (const statement of splitStatements(text)) {

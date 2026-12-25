@@ -52,6 +52,7 @@ export class DuckDBStub
   readonly #error = signal<DuckkitError | undefined>(undefined);
   readonly #download = signal<DownloadProgress | undefined>(undefined);
   readonly #versions = new Map<string, WritableSignal<number>>();
+  readonly #schemaVersion = signal(0);
   /** All calls, in order, also those that have an answer. */
   readonly #calls: TestCall[] = [];
   #destroyed = false;
@@ -116,6 +117,19 @@ export class DuckDBStub
     return this.#version(table)();
   }
 
+  schemaVersion(): number {
+    return this.#schemaVersion();
+  }
+
+  beginChange(tables?: readonly string[]): (changed: boolean) => void {
+    let told = tables?.length === 0;
+    return (changed) => {
+      if (told) return;
+      told = true;
+      if (changed) this.#changed(tables);
+    };
+  }
+
   async database(): Promise<never> {
     throw noDuckDB();
   }
@@ -178,6 +192,10 @@ export class DuckDBStub
     );
   }
 
+  changeTables(tables?: readonly string[]): void {
+    this.beginChange(tables)(true);
+  }
+
   setDownload(progress: DownloadProgress | undefined): void {
     this.#assertStatus('setDownload()', 'loading');
     this.#download.set(progress);
@@ -198,7 +216,7 @@ export class DuckDBStub
   failWorker(reason: string | Error = 'failWorker() was called.'): void {
     this.#assertStatus('failWorker()', 'loading', 'ready');
     // DuckDB may have done a write, and ended before it said so.
-    this.#changed(
+    this.changeTables(
       this.#calls.flatMap((call) => (call.waiting ? call.changes : [])),
     );
     const cause = toError(reason);
@@ -216,7 +234,7 @@ export class DuckDBStub
   answered(changed: readonly string[]): void {
     this.#status.set('ready');
     this.#download.set(undefined);
-    this.#changed(changed);
+    this.changeTables(changed);
   }
 
   /** Has a call wait for its answer. The first one starts DuckDB, and so does the next after it failed. */
@@ -247,9 +265,10 @@ export class DuckDBStub
     for (const call of this.#calls) call.reject(error);
   }
 
-  #changed(tables: readonly string[]): void {
+  #changed(tables: Iterable<string> = this.#versions.keys()): void {
     for (const table of tables)
       this.#version(table).update((version) => version + 1);
+    this.#schemaVersion.update((version) => version + 1);
   }
 
   #version(table: string): WritableSignal<number> {

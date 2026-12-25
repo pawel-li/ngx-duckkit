@@ -18,6 +18,8 @@ export {
   duckdbDistFiles,
   startBlockingDuckDB,
 } from '../../testing/src/lib/engine';
+export { DatabaseTabs } from '../lib/database/tabs/tabs';
+export { fakeBrowser } from './tabs';
 export type { BlockingConnection } from '../../testing/src/lib/types';
 
 /** Spies on what the library does with a {@link nodeDuckDB}. */

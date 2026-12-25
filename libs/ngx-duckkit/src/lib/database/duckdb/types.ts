@@ -88,7 +88,7 @@ export interface QueryOptions {
   /**
    * The tables that the query writes to, such as `['orders']`. Each `sqlResource()` that names one
    * of them with `table()` runs its query again once DuckDB has run this one, and in the other
-   * tabs too when they share the database. A query that fails changes nothing, so they stay as
+   * tabs too when they share the database. So does the schema tree. A query that fails changes nothing, so they stay as
    * they are, unless it had several statements: DuckDB keeps what those before the one that failed
    * wrote.
    */

@@ -1289,6 +1289,27 @@ describe('DuckDB.refresh()', () => {
       expect(duckdb.tableVersion('__proto__')).toBe(0);
     });
 
+    it('goes up for all tables, and schemaVersion() for any change', async () => {
+      const { duckdb } = setup({ tables: { ducks: async () => one(1) } });
+      const versions = () => [
+        duckdb.tableVersion('ducks'),
+        duckdb.tableVersion('ponds'),
+        duckdb.schemaVersion(),
+      ];
+      expect(versions()).toEqual([0, 0, 0]);
+      await duckdb.refresh('ducks');
+      expect(versions()).toEqual([1, 0, 1]);
+
+      const end = duckdb.beginChange();
+      expect(versions()).toEqual([1, 0, 1]);
+      end(true);
+      end(true);
+      expect(versions()).toEqual([2, 1, 2]);
+      duckdb.beginChange()(false);
+      duckdb.beginChange([])(true);
+      expect(versions()).toEqual([2, 1, 2]);
+    });
+
     it('is a signal read, whose new value comes with the new rows', async () => {
       const { duckdb, rows } = setup({
         tables: { ducks: startsWith(one(1), async () => one(2)) },

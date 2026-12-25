@@ -29,7 +29,16 @@ It reads the tables from DuckDB.
 | `completion()`           | The names that the [SQL editor](/components/sql-editor#dk-sql-editor) can suggest, for its `completion` input |
 | `isLoading()`, `error()` | As for a resource                                                                                             |
 
-DuckDB does not tell when a table is new or gone. Call `reload()` after a query that may change that. After a [crash of the worker](/guide/good-to-know#if-the-worker-fails) it reloads by itself.
+The tree follows by itself:
+
+- what people run in the [SQL editor](/components/sql-editor)
+- files from the [upload](/components/upload)
+- [`refresh()`](/guide/loading-data#loading-newer-data)
+- a query with [`changes`](/guide/queries#changes), also one that creates or drops a table
+- all of these in other tabs, when they [share the database](/guide/persistence#tabs)
+- a new start of DuckDB, after a [crash of the worker](/guide/good-to-know#if-the-worker-fails)
+
+DuckDB does not tell of any other change. So call `reload()` after a write without `changes`, or on [a connection of your own](/guide/good-to-know#connection-is-shared).
 
 Call it in a class field or a constructor, or give it an `injector`.
 

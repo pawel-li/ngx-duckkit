@@ -22,9 +22,11 @@ import { SchemaTree } from 'ngx-duckkit-schema-tree/ui';
   template: `<dk-schema-tree filterable [nodes]="schema.nodes()" />`,
 })
 export class Tables {
-  readonly schema = databaseSchema(); // schema.reload() after the tables change
+  readonly schema = databaseSchema();
 }
 ```
+
+The tree follows by itself what the SQL editor, an upload, `refresh()` and a query with `changes` do. Call `schema.reload()` after any other change.
 
 ## Make it yours
 

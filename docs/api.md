@@ -177,6 +177,7 @@ A query is open until your test has found it. `match` is a part of the SQL, a re
 | `expectNone(match)`           | Throws when an open query matches                                                                                |
 | `expectRefresh(table)`        | Gives the open `refresh()` of a table, to answer it with `flush()` or `error(reason)`. Throws when there is none |
 | `verify({ ignoreCancelled })` | Throws when a query or a `refresh()` is still open. Call it after each test                                      |
+| `changeTables(tables?)`       | Has tables change, as another tab or the SQL editor does. Without `tables`, it may be any                        |
 | `setDownload(progress)`       | Sets `DuckDB.download()`, while the status is `'loading'`. The first answer ends it                              |
 | `failStart(reason?)`          | DuckDB does not start. All that waits fails with one `DuckDBStartError`                                          |
 | `failWorker(reason?)`         | The worker of DuckDB fails. All that waits fails with one `worker-failed` error                                  |

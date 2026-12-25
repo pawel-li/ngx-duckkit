@@ -7,6 +7,10 @@ const WRITES = /\b(insert|update|delete|merge)\b/i;
 /** Statements that open a transaction. */
 const BEGINS = /^(begin|start\s+transaction)\b/i;
 
+/** Statements that end one, and keep or undo what is in it. */
+const COMMITS = /^(commit|end)\b/i;
+const ROLLS_BACK = /^(rollback|abort)\b/i;
+
 /** Line comments, strings and quoted names, closed or not, and where a block comment starts. */
 const OPAQUE =
   /--[^\n]*|\/\*|\be'(?:[^'\\]|''|\\[\s\S])*(?:'|$)|'(?:[^']|'')*(?:'|$)|"(?:[^"]|"")*(?:"|$)|\$(\w*)\$[\s\S]*?(?:\$\1\$|$)/gi;
@@ -25,6 +29,10 @@ export interface SqlStatement {
   readonly reads: boolean;
   /** Whether it opens a transaction. */
   readonly begins: boolean;
+  /** Whether it ends a transaction, and keeps what is in it. */
+  readonly commits: boolean;
+  /** Whether it ends a transaction, and undoes what is in it. */
+  readonly rollsBack: boolean;
 }
 
 function mask(text: string): string {
@@ -68,6 +76,8 @@ export function splitStatements(text: string): SqlStatement[] {
       from,
       reads: READS.test(code) && !WRITES.test(code),
       begins: BEGINS.test(code),
+      commits: COMMITS.test(code),
+      rollsBack: ROLLS_BACK.test(code),
     };
   });
 }
