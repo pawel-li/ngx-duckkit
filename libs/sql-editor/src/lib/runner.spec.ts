@@ -267,6 +267,17 @@ describe('sqlRunner', () => {
     expect(runner.limited()).toBe(true);
   });
 
+  it('rejects a negative limit instead of running LIMIT 0', async () => {
+    const runner = create(() => -1);
+    const before = calls.queries.length;
+    runner.run('FROM range(4)');
+    await settled();
+    expect(runner.rows.error()).toBeInstanceOf(RangeError);
+    expect(runner.error()?.message).toContain('whole number from 0');
+    expect(runner.limited()).toBe(false);
+    expect(calls.queries.slice(before)).toEqual([]);
+  });
+
   it('keeps USE, SET and temporary tables to itself, for its next runs too', async () => {
     const runner = create();
     const duckdb = TestBed.inject(DuckDB);

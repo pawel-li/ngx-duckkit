@@ -13,6 +13,7 @@ export class SharedChanges {
   #channel: BroadcastChannel | undefined;
   /** Aborts when the page goes away, for good or into the back/forward cache. */
   #shown = new AbortController();
+  #ready: Promise<void> = Promise.resolve();
   readonly #closed = new AbortController();
 
   constructor(name: string, browser: TabBrowser, listener: ChangeListener) {
@@ -37,8 +38,17 @@ export class SharedChanges {
   /** Says that a write is about to change tables, or any when it does not name them. What it gives says whether it has. */
   begin(tables?: readonly string[]): (changed: boolean) => void {
     const message = { from: this.#id, write: ++this.#count, tables };
-    this.#tell(message);
-    return (changed) => this.#tell({ ...message, changed });
+    const shown = this.#shown.signal;
+    const channel = this.#channel;
+    let settled = false;
+    void this.#ready.then(() => {
+      if (!settled && !shown.aborted) channel?.postMessage(message);
+    });
+    return (changed) => {
+      if (settled) return;
+      settled = true;
+      if (!shown.aborted) channel?.postMessage({ ...message, changed });
+    };
   }
 
   close(): void {
@@ -46,22 +56,20 @@ export class SharedChanges {
     this.#hide();
   }
 
-  #tell(message: ChangeMessage): void {
-    // After it has closed, the others learn it from the lock.
-    if (!this.#shown.signal.aborted) this.#channel?.postMessage(message);
-  }
-
   #open(): void {
     this.#shown = new AbortController();
     const { signal } = this.#shown;
     this.#channel = this.#browser.channel(this.#name);
     this.#channel.onmessage = ({ data }) => this.#hear(data);
-    // Others see by it that this tab is there.
-    this.#browser.locks
-      .request(`${this.#name}:${this.#id}`, { signal }, () =>
-        untilAborted(signal),
-      )
-      .catch(() => undefined);
+    // Others see by it that this tab is there. Wait for it before sending begin().
+    this.#ready = new Promise<void>((resolve) => {
+      this.#browser.locks
+        .request(`${this.#name}:${this.#id}`, { signal }, () => {
+          resolve();
+          return untilAborted(signal);
+        })
+        .catch(() => resolve());
+    });
   }
 
   #hide(): void {

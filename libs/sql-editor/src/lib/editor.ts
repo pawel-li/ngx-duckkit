@@ -253,7 +253,7 @@ function quoted(name: string, type: string): Completion | undefined {
 function mark(view: EditorView, error: SqlEditorError | undefined) {
   if (error?.position === undefined) return [];
   const { doc } = view.state;
-  const at = Math.min(error.position, doc.length);
+  const at = Math.max(0, Math.min(error.position, doc.length));
   const word = view.state.wordAt(at);
   const from = word?.from ?? Math.max(0, Math.min(at, doc.length - 1));
   const to = word?.to ?? Math.min(from + 1, doc.length);

@@ -219,6 +219,32 @@ describe('tables that storage keeps', () => {
     expect(load).toHaveBeenCalledTimes(3);
   });
 
+  it('keeps the saved version when a full refresh fails before replacing the table', async () => {
+    const load = source(
+      csv('id,version', '1,10'),
+      // Missing required version column: incremental.create() fails before CREATE OR REPLACE.
+      csv('id,other', '1,99'),
+    );
+    const { asked, options } = changing(csv('id,version', '2,11'));
+    const tables = {
+      orders: { source: load, incremental: incremental(options) },
+    };
+    const page = visit(tables);
+    await page.rows();
+
+    await expect(
+      page.duckdb.refresh('orders', { full: true }),
+    ).rejects.toMatchObject({ code: 'refresh-failed' });
+    await expect(page.rows()).resolves.toEqual([{ id: 1, version: 10 }]);
+
+    await page.duckdb.refresh('orders');
+    expect(asked).toEqual(['10']);
+    await expect(page.rows()).resolves.toEqual([
+      { id: 1, version: 10 },
+      { id: 2, version: 11 },
+    ]);
+  });
+
   it('keep what the library notes where they are, also after a USE', async () => {
     const { asked, options } = changing(
       csv('id,version', '1,2'),

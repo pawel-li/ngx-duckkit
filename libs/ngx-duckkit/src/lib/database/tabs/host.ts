@@ -1,5 +1,6 @@
 import { DUCKKIT_ERROR_CODE } from '../../core/errors/constants';
 import { DuckkitError } from '../../core/errors/errors';
+import { untilAborted } from '../../core/tasks/tasks';
 import { workerFailed } from '../errors/errors';
 import { FAILED } from './constants';
 import {
@@ -18,6 +19,11 @@ export class TabHost {
   readonly #guests = new Map<string, Guest>();
   /** What to do with the answers to requests that DuckDB-WASM in this tab did not make. They count down from -1. */
   readonly #answers = new Map<number, (response: WorkerResponse) => void>();
+  /** Aborts when this tab need not know any more which guests are there. */
+  readonly #watch = new AbortController();
+  /** Aborts once every guest has left after the worker failed. */
+  #failDone: AbortController | undefined;
+  #releasing: Promise<void> | undefined;
   #requests = 0;
   #worker: Worker | undefined;
   #isOpen = false;
@@ -26,14 +32,23 @@ export class TabHost {
     this.#tab = tab;
     this.#leave = leave;
     tab.left.addEventListener('abort', () => {
-      const { code, message }: DuckkitError = tab.left.reason;
-      // Those that still wait start one of their own, which may do better.
-      if (this.#isOpen && code === DUCKKIT_ERROR_CODE.WORKER_FAILED)
-        this.#tellAll({ type: FAILED, message });
-      for (const { channel } of this.#guests.values()) channel.close();
       // Some may still come from the worker.
       this.#answers.clear();
+      const { code, message }: DuckkitError = tab.left.reason;
+      // Those that still wait start one of their own, which may do better.
+      if (
+        this.#isOpen &&
+        this.#guests.size > 0 &&
+        code === DUCKKIT_ERROR_CODE.WORKER_FAILED
+      )
+        this.#tellFailed(message);
+      else this.#end();
     });
+  }
+
+  /** Resolves once the host lock may be released without racing ahead of a `failed` broadcast. */
+  readyToRelease(): Promise<void> {
+    return this.#releasing ?? Promise.resolve();
   }
 
   /** Takes the worker, before DuckDB-WASM listens to it, which would warn of answers for others. */
@@ -51,6 +66,36 @@ export class TabHost {
     });
   }
 
+  /**
+   * Tells the guests that the worker failed. The next host waits until they have heard it, or they
+   * would take this tab for one that has closed.
+   */
+  #tellFailed(message: string): void {
+    const { browser, name, id } = this.#tab;
+    const done = (this.#failDone = new AbortController());
+    const { signal } = done;
+    browser.page.addEventListener('pagehide', () => done.abort(), {
+      once: true,
+      signal,
+    });
+    signal.addEventListener('abort', () => this.#end());
+    this.#releasing = new Promise<void>((resolve) => {
+      browser.locks
+        .request(`${name}:failed:${id}`, { signal }, () => {
+          resolve();
+          return untilAborted(signal);
+        })
+        .catch(() => resolve());
+    });
+    this.#tellAll({ type: FAILED, message });
+  }
+
+  /** Listens to the guests no more. */
+  #end(): void {
+    this.#watch.abort();
+    for (const { channel } of this.#guests.values()) channel.close();
+  }
+
   /** Lets the guests in, once the database is open. */
   open(): void {
     this.#isOpen = true;
@@ -59,7 +104,7 @@ export class TabHost {
 
   /** Answers a tab that says hello. */
   greet(from: string, version: string): void {
-    const { browser, name, left } = this.#tab;
+    const { browser, name } = this.#tab;
     let guest = this.#guests.get(from);
     if (!guest) {
       const channel = browser.channel(`${name}:${from}`);
@@ -78,7 +123,9 @@ export class TabHost {
       this.#guests.set(from, guest);
       // It has this lock for as long as it is there.
       browser.locks
-        .request(`${name}:${from}`, { signal: left }, () => this.#forget(from))
+        .request(`${name}:${from}`, { signal: this.#watch.signal }, () =>
+          this.#forget(from),
+        )
         .catch(() => undefined);
     }
     guest.channel.postMessage(this.#state());
@@ -138,6 +185,7 @@ export class TabHost {
     guest.isGone = true;
     guest.channel.close();
     this.#cleanUp(guest);
+    if (this.#failDone && this.#guests.size === 0) this.#failDone.abort();
   }
 
   /** Closes what a guest has left open. A transaction of its own is rolled back. */

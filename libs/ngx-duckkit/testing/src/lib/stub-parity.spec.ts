@@ -269,6 +269,7 @@ describe('the stub and a real DuckDB', () => {
           duckdb.tableVersion('orders'),
           duckdb.tableVersion('others'),
           duckdb.schemaVersion(),
+          duckdb.sessions(),
         );
       count();
       const write = duckdb.exec(

@@ -49,10 +49,19 @@ export class GuestWorker extends EventTarget {
     });
   }
 
+  /** The host that let this guest in, if any. */
+  get hostId(): string | undefined {
+    return this.#host;
+  }
+
   /** Hears that a tab is the host now. */
   meet(host: string): void {
     if (this.#isOther(host)) this.#leave();
-    else if (this.#host === undefined) this.#sayHello();
+    else if (this.#host === undefined) {
+      // A newly elected host gets the full timeout window to respond.
+      this.#silence = 0;
+      this.#sayHello();
+    }
   }
 
   postMessage({ messageId, type, data }: WorkerRequest): void {

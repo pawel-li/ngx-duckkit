@@ -89,17 +89,34 @@ export function databaseSchema(
   const nodes = computed(() => toSchemaTree(known()));
 
   const duckdb = injector.get(DuckDB);
-  const { status } = duckdb;
+  const { status, sessions } = duckdb;
   let started = false;
+  let seen = untracked(() => {
+    const current = sessions?.() ?? 0;
+    return status() === 'ready' ? current : current + 1;
+  });
+  let pending = false;
   effect(
     () => {
+      const session = sessions?.();
       if (status() !== 'ready') return;
-      // Ready once more, so it failed in between. That can pass unseen: a query that starts it
-      // again at once is faster than this effect.
-      const again = started || untracked(rows.status) === 'error';
+      // Ready once more, so it failed or restarted in between. That can pass unseen: a query
+      // that starts it again at once is faster than this effect, and a hidden shared tab
+      // stays 'ready' when its host closes.
+      const again =
+        pending ||
+        started ||
+        (session !== undefined && session > seen) ||
+        untracked(rows.status) === 'error';
+      if (again && !rows.reload()) {
+        // Still on the first load: retry once it settles, without starting another while loading.
+        pending = true;
+        rows.status();
+        return;
+      }
+      pending = false;
       started = true;
-      // The new database has what `init` makes, not what came after it.
-      if (again) rows.reload();
+      if (session !== undefined) seen = session;
     },
     { injector },
   );

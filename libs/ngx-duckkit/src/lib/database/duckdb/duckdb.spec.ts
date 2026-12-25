@@ -662,6 +662,24 @@ describe('DuckDB', () => {
     await expect(waiting).rejects.toMatchObject({ code: 'destroyed' });
   });
 
+  it('does not change status or error when the worker fails after destroy', async () => {
+    const worker = new AbortController();
+    const { db } = nodeDuckDB(blocking);
+    WORKER_FAILURES.set(db, worker);
+    const child = createEnvironmentInjector(
+      [provideDuckDB({ instantiate: async () => db })],
+      TestBed.inject(EnvironmentInjector),
+    );
+    const duckdb = child.get(DuckDB);
+    await duckdb.query(sql`SELECT 1`);
+    expect(duckdb.status()).toBe('ready');
+
+    child.destroy();
+    worker.abort(new DuckkitError('worker-failed', 'late crash'));
+    expect(duckdb.status()).toBe('ready');
+    expect(duckdb.error()).toBeUndefined();
+  });
+
   it('does not run init when its injector is destroyed while DuckDB starts', async () => {
     const { db, calls } = nodeDuckDB(blocking);
     let arrive: (db: AsyncDuckDB) => void = () => undefined;

@@ -116,12 +116,13 @@ export class TableRefresher {
     await session.queue.run(async () => {
       if (this.#isLate(refresh)) return;
       await this.#write(refresh, (end) =>
-        session.loads.replace(name, options, loadedAt, async () => {
+        session.loads.replace(name, options, loadedAt, async (replaced) => {
           let since: string | undefined;
-          if (isEmptyArray(file))
+          if (isEmptyArray(file)) {
             // It does not say what the columns are, so the table keeps its own.
             await target.query(`DELETE FROM ${tableName(name, target.schema)}`);
-          else
+            replaced();
+          } else {
             since = await createTable(
               name,
               file,
@@ -130,7 +131,9 @@ export class TableRefresher {
               signals,
               this.#host.injector,
               this.#textsOf(name, options),
+              replaced,
             );
+          }
           this.#done.set(name, call);
           end(true);
           return since;

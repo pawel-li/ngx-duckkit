@@ -198,8 +198,8 @@ export class DkSchemaTreeActions {
     <div class="contents" aria-live="polite">
       @if (tree.items().length === 0) {
         <div data-slot="empty" [class]="part('empty')">
-          @if (filterText()) {
-            {{ labels().noMatch(filterText()) }}
+          @if (filterText().trim(); as query) {
+            {{ labels().noMatch(query) }}
           } @else {
             <ng-content>{{ labels().empty }}</ng-content>
           }

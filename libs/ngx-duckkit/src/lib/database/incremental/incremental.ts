@@ -46,7 +46,8 @@ export function incremental(
   return {
     version,
     changes,
-    create: (table, file, target) => create(table, file, options, target),
+    create: (table, file, target, onReplaced) =>
+      create(table, file, options, target, onReplaced),
     merge: (name, file, target, signals, csv) =>
       merge(name, file, options, target, signals, csv),
   };
@@ -57,10 +58,12 @@ async function create(
   file: string,
   { key, version, deleted }: IncrementalOptions,
   target: TableTarget,
+  onReplaced?: () => void,
 ): Promise<string | undefined> {
   const columns = await columnsOf(`FROM ${file}`, target);
   checkColumns([key, version].flat(), columns, 'the file has');
   await target.query(`CREATE OR REPLACE TABLE ${table} AS FROM ${file}`);
+  onReplaced?.();
   // Before the next step, as a deleted row may be the last that changed.
   const since = await newestVersion(version, table, columns, target);
   // The server may give this column only with the changes.

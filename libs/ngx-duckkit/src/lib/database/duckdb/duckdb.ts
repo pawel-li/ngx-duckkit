@@ -126,6 +126,7 @@ export class DuckDB {
    */
   readonly #zone = inject(NgZone);
   readonly #status = signal<DuckDBStatus>('idle');
+  readonly #sessions = signal(0);
   readonly #error = signal<DuckkitError | undefined>(undefined);
   readonly #download = signal<DownloadProgress | undefined>(undefined);
   /** Whether anyone has read `download`. If not, a start does not ask the server for the total. */
@@ -157,6 +158,13 @@ export class DuckDB {
 
   /** `idle` until the first query, `loading` while DuckDB downloads, `tables` load and `init` runs, then `ready` or `error`. A worker that fails later gives `error` too. */
   readonly status = this.#status.asReadonly();
+  /**
+   * Increments each time a DuckDB session finishes starting, so dependents detect restarts even
+   * when `status()` stayed `'ready'` between checks.
+   *
+   * @internal For the ngx-duckkit packages; it may change in any release.
+   */
+  readonly sessions = this.#sessions.asReadonly();
   /**
    * While `status` is `error`, why: a `DuckDBStartError` when starting failed, or a
    * `DuckkitError` with the code `worker-failed` when the worker failed after that. The next
@@ -689,15 +697,21 @@ export class DuckDB {
       throwIfAborted(signals);
 
       // Before any query listens, so that a query started as another rejects gets a new worker.
-      failure.addEventListener('abort', () => {
-        this.#started = undefined;
-        this.#failing = undefined;
-        if (!isTabClosed(failure.reason)) return this.#fail(failure.reason);
-        // Nothing is wrong. The tab that people look at runs DuckDB next, rather than one in the
-        // background, which the browser may slow down.
-        if (document.visibilityState === 'visible')
-          this.#start().catch(() => undefined);
-      });
+      failure.addEventListener(
+        'abort',
+        () => {
+          if (destroyed.aborted) return;
+          this.#started = undefined;
+          this.#failing = undefined;
+          if (!isTabClosed(failure.reason)) return this.#fail(failure.reason);
+          // Nothing is wrong. The tab that people look at runs DuckDB next, rather than one in the
+          // background, which the browser may slow down.
+          if (document.visibilityState === 'visible')
+            this.#start().catch(() => undefined);
+        },
+        { signal: destroyed },
+      );
+      this.#sessions.update((n) => n + 1);
       this.#status.set('ready');
       for (const table of started.old) void this.#refreshOld(table, signals);
       const { bigint } = this.#options;

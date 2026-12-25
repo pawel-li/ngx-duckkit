@@ -49,6 +49,7 @@ export class DuckDBStub
   implements Pick<DuckDB, keyof DuckDB>, StubHost
 {
   readonly #status = signal<DuckDBStatus>('idle');
+  readonly #sessions = signal(0);
   readonly #error = signal<DuckkitError | undefined>(undefined);
   readonly #download = signal<DownloadProgress | undefined>(undefined);
   readonly #versions = new Map<string, WritableSignal<number>>();
@@ -58,6 +59,7 @@ export class DuckDBStub
   #destroyed = false;
 
   readonly status = this.#status.asReadonly();
+  readonly sessions = this.#sessions.asReadonly();
   readonly error = this.#error.asReadonly();
   readonly download = this.#download.asReadonly();
 
@@ -244,6 +246,7 @@ export class DuckDBStub
   }
 
   answered(changed: readonly string[]): void {
+    if (this.#status() !== 'ready') this.#sessions.update((n) => n + 1);
     this.#status.set('ready');
     this.#download.set(undefined);
     this.changeTables(changed);

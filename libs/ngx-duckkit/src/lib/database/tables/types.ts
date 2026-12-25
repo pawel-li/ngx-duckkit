@@ -51,6 +51,7 @@ export interface DuckDBIncrementalRefresh {
     table: string,
     file: string,
     target: TableTarget,
+    onReplaced?: () => void,
   ): Promise<string | undefined>;
   /**
    * @internal Merges rows that changed into a table. Gives `undefined`, and leaves the table alone,

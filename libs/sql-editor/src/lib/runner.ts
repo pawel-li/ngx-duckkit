@@ -22,6 +22,7 @@ import { ChangeTracker } from './change-tracker';
 import { RunOptions, SeparateConnection, StatementResult } from './connection';
 import {
   SqlStatement,
+  assertLimit,
   limitRows,
   splitStatements,
   withoutLimit,
@@ -148,6 +149,8 @@ export function sqlRunner(options: SqlRunnerOptions = {}): SqlRunner {
       limit: max,
       steps: statements.map((statement, i) => {
         const wrapped = i === last && statement.reads;
+        // Before one is added: that would make a limit of -1 one of 0.
+        if (wrapped && max !== undefined) assertLimit(max);
         const text = wrapped
           ? // One more, to know whether there are more.
             limitRows(statement, max === undefined ? max : max + 1)

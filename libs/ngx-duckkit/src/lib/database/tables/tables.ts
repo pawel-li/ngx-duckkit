@@ -128,8 +128,17 @@ async function loadTables(
     for (const { name, file, options } of loading) {
       try {
         const source = await abortable(file, signals);
-        const create = () =>
-          createTable(name, source, options, target, signals, injector);
+        const create = (replaced: () => void) =>
+          createTable(
+            name,
+            source,
+            options,
+            target,
+            signals,
+            injector,
+            undefined,
+            replaced,
+          );
         await abortable(
           loads.replace(name, options, loadedAt, create),
           signals,
@@ -231,7 +240,7 @@ export async function missingTables(
 /**
  * Creates a table from its file, replacing one with its name only once the file has been read.
  * Gives the version that one with `incremental` reaches. With `texts`, the columns keep the types
- * that they have: see {@link keepTypes}.
+ * that they have: see {@link keepTypes}. Calls `onReplaced` once the old rows are gone.
  */
 export async function createTable(
   name: string,
@@ -241,6 +250,7 @@ export async function createTable(
   signals: AbortSignals,
   injector: Injector,
   texts?: Set<string>,
+  onReplaced?: () => void,
 ): Promise<string | undefined> {
   const table = tableName(name, target.schema);
   const create = async (
@@ -259,7 +269,8 @@ export async function createTable(
       async (csv) => {
         const read = (csv?: CsvOptions) =>
           tableReader(path, format, ...csvArguments(csv ?? {}));
-        if (incremental) return incremental.create(table, read(csv), target);
+        if (incremental)
+          return incremental.create(table, read(csv), target, onReplaced);
         // Parquet files say what their types are.
         const rows =
           texts && format !== 'parquet'
@@ -267,6 +278,7 @@ export async function createTable(
             : `FROM ${read(csv)}`;
         throwIfAborted(signals);
         await target.query(`CREATE OR REPLACE TABLE ${table} AS ${rows}`);
+        onReplaced?.();
         return undefined;
       },
     );
