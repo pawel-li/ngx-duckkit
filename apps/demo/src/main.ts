@@ -49,6 +49,7 @@ const EXAMPLES: Record<string, () => Promise<object>> = {
   'guide/dates': () => import('./app/guide/dates'),
   'guide/errors': () => import('./app/guide/errors'),
   'guide/guard': () => import('./app/guide/guard'),
+  'guide/http-progress': () => import('./app/guide/http-progress'),
   'guide/keep-previous': () => import('./app/guide/keep-previous'),
   'guide/kept-notes': () => import('./app/guide/kept-notes'),
   'guide/load-function': () => import('./app/guide/load-function'),

@@ -115,6 +115,10 @@ const CHECKS: Record<string, (live: Locator) => Promise<void>> = {
   'guide/load-tables': (live) =>
     expect(items(live)).toHaveText([/, \w+ \$/, /, \w+ \$/, /, \w+ \$/]),
   'guide/load-function': (live) => expect(items(live)).toHaveCount(5),
+  'guide/http-progress': async (live) => {
+    await expect(items(live)).toHaveCount(5);
+    await expect(live.getByText(/\d+ bytes/)).toBeVisible();
+  },
   'guide/load-sql': (live) =>
     expect(items(live).first()).toHaveText(/\w+ \w+ \$\d/),
   'guide/newer-data': (live) => loadsAgain(live),

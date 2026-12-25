@@ -39,6 +39,16 @@ When the URL does not end with the format, add it: `fromHttp('/api/orders', { fo
 
 All these files download at the same time.
 
+To show how far a download is, give `onProgress`. It is called in an injection context, so it can `inject()` a service of your app, also in `provideDuckDB()`:
+
+<Example name="guide/http-progress" />
+
+- `loaded` counts the bytes of the file, after unpacking. It is never more than `total`.
+- `total` is `undefined` when nobody knows it: the server compresses the file, or gives no length. It is also so for a file on another origin, unless that server sends `Access-Control-Expose-Headers: *`, as the page cannot see whether the file is compressed.
+- The last call, when the file has arrived, has `total` equal to `loaded`. It is the only one when an interceptor answers by itself, such as a cache.
+- `refresh()` calls it too.
+- If it throws, the download ends and the table does not load.
+
 ## From anywhere else
 
 Write a function that returns the bytes of a file and their format:
