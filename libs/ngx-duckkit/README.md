@@ -82,6 +82,8 @@ readonly rows = sqlResource(({ sql, chain }) => sql`FROM ${chain(this.table)} LI
 
 It reads CSV, Parquet and JSON, and can also hold the rows of a slow query. [More on files](https://pawel-li.github.io/ngx-duckkit/guide/loading-data#picked-files)
 
+For semicolons, decimal commas, `31.12.2025` or Windows-1250, there are [typed CSV options](https://pawel-li.github.io/ngx-duckkit/guide/loading-data#csv), which also tell you which rows were wrong.
+
 ## Data that stays
 
 `opfs('app.db')` keeps the database in the browser [after a reload](https://pawel-li.github.io/ngx-duckkit/guide/persistence), for one tab at a time, or for [all tabs together](https://pawel-li.github.io/ngx-duckkit/guide/persistence#tabs). It needs DuckDB 2, a pre-release. To take rows out, `toFile()` [saves them](https://pawel-li.github.io/ngx-duckkit/guide/results#to-file) as CSV, Parquet or JSON.

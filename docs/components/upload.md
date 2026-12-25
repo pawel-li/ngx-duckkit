@@ -20,13 +20,13 @@ Then [set up the styles](/components/#styles).
 
 ## dk-file-upload {#dk-file-upload}
 
-| Input or output      | What it is for                                                                              |
-| -------------------- | ------------------------------------------------------------------------------------------- |
-| `(imported)`         | The files that are tables now, each with its `table` and `rowCount`                         |
-| `[importer]`         | Your own [`fileImports()`](#fileimports), to change its options                             |
-| `[maxSize]`          | The largest file to take, in bytes                                                          |
-| `disabled`           | Takes no files                                                                              |
-| `class`, `[classes]` | Classes for the upload, and for its parts: `dropzone`, `button`, `hint`, `item` and `error` |
+| Input or output      | What it is for                                                                                          |
+| -------------------- | ------------------------------------------------------------------------------------------------------- |
+| `(imported)`         | The files that are tables now, each with its `table` and `rowCount`                                     |
+| `[importer]`         | Your own [`fileImports()`](#fileimports), to change its options                                         |
+| `[maxSize]`          | The largest file to take, in bytes                                                                      |
+| `disabled`           | Takes no files                                                                                          |
+| `class`, `[classes]` | Classes for the upload, and for its parts: `dropzone`, `button`, `hint`, `item`, `rejected` and `error` |
 
 What you put between the tags replaces the text under the button.
 
@@ -36,12 +36,13 @@ This is the part that makes the tables. Give it options here:
 
 <Example name="components/upload-options" region="importer" live />
 
-| Option       | What it does                                                                                                                                                            |
-| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `onConflict` | When there is a table with that name: `'rename'` makes `sales_2`, `'replace'` replaces it. `'rename'` if you leave it out                                               |
-| `schema`     | The schema for the tables. `main` if you leave it out                                                                                                                   |
-| `readers`    | Which files to read, and the DuckDB function for each. CSV, TSV, Parquet, JSON and JSON Lines if you leave it out. To add to these, start with `FILE_READERS`, as above |
-| `injector`   | Only when you call it outside a class field or a constructor                                                                                                            |
+| Option       | What it does                                                                                                                                                                                        |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `onConflict` | When there is a table with that name: `'rename'` makes `sales_2`, `'replace'` replaces it. `'rename'` if you leave it out                                                                           |
+| `schema`     | The schema for the tables. `main` if you leave it out                                                                                                                                               |
+| `csv`        | How to read the files that are CSV. See [CSV files](#csv)                                                                                                                                           |
+| `readers`    | Which files to read, and the DuckDB function for each. CSV (also `.txt` and `.csv.gz`), TSV, Parquet, JSON and JSON Lines if you leave it out. To add to these, start with `FILE_READERS`, as above |
+| `injector`   | Only when you call it outside a class field or a constructor                                                                                                                                        |
 
 It gives you:
 
@@ -51,6 +52,21 @@ It gives you:
 | `imports()`   | Every file and its `status`: `'waiting'`, `'loading'`, `'done'` or `'error'`                         |
 | `dismiss(id)` | Takes a file off the list. Its table stays                                                           |
 | `accept`      | The file types, for a dropzone                                                                       |
+
+## CSV files {#csv}
+
+For files with semicolons or commas in their numbers, give `csv`. The options are those of [`tables`](/guide/loading-data#csv):
+
+```ts
+readonly importer = fileImports({
+  csv: { delim: ';', decimal_separator: ',', dateformat: '%d.%m.%Y', ignore_errors: true },
+});
+```
+
+- Parquet and JSON files are read without them.
+- With `ignore_errors: true`, rows that DuckDB cannot read are left out. The list says how many, and why for the first three. In your code, `rejectedRows` of the file has the `count` and the `first` ten.
+- Without it, a wrong row makes the file fail, or its column becomes text.
+- `encoding` can be `'utf-8'`, `'utf-16'` or `'latin-1'`. Turn a file in [another encoding](/guide/loading-data#encodings), such as Windows-1250, into UTF-8 before you `add()` it.
 
 ## Good to know
 

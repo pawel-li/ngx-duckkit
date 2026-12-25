@@ -4,6 +4,7 @@ import { DuckkitError, isTabClosed } from '../../core/errors/errors';
 import { toSqlQuery } from '../../core/sql/sql';
 import { abortable, throwIfAborted } from '../../core/tasks/tasks';
 import { tableName } from '../catalog/catalog';
+import { decodeCsv, isCsv, readTelling, tellRejectedRows } from '../csv/csv';
 import { SqlQueryError, reasonOf } from '../errors/errors';
 import { isEmptyArray } from '../files/files';
 import { DuckDBTableFile } from '../files/types';
@@ -118,9 +119,10 @@ export class TableRefresher {
             since = await createTable(
               name,
               file,
+              options,
               target,
               signals,
-              options.incremental,
+              this.#host.injector,
               this.#textsOf(name, options),
             );
           this.#done.set(name, call);
@@ -147,7 +149,13 @@ export class TableRefresher {
     return session.queue.run(async () => {
       if (this.#isLate(refresh)) return true;
       return this.#write(refresh, async (end) => {
-        const merged = await incremental.merge(name, file, target, signals);
+        // The changes may be in JSON, also of a table from a CSV file.
+        const changes = decodeCsv(file, options.csv);
+        const { result: merged, rejected } = await readTelling(
+          { ...options, csv: isCsv(file.format) ? changes.csv : undefined },
+          target.query,
+          (csv) => incremental.merge(name, changes.file, target, signals, csv),
+        );
         if (!merged) return false;
         this.#done.set(name, call);
         end(merged.changed);
@@ -156,6 +164,7 @@ export class TableRefresher {
           // Changes without a version leave it where it was.
           since: merged.since ?? since,
         });
+        tellRejectedRows(options, rejected, this.#host.injector, signals);
         return true;
       });
     }, signals);

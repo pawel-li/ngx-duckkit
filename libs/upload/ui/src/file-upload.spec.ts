@@ -95,6 +95,25 @@ describe('FileUpload', () => {
     ).toHaveLength(2);
   });
 
+  it('says how many rows were left out, and why for the first ones', async () => {
+    const importer = TestBed.runInInjectionContext(() =>
+      fileImports({ csv: { ignore_errors: true, header: true } }),
+    );
+    const upload = TestBed.createComponent(FileUpload);
+    upload.componentRef.setInput('importer', importer);
+    const wrong = Array.from({ length: 5 }, () => '9,9,9\n').join('');
+    await importer.add([new File([`id,n\n1,1\n2,2\n${wrong}`], 'a.csv')]);
+    await upload.whenStable();
+    const part = upload.nativeElement.querySelector('[data-slot=rejected]');
+    // Where a screen reader hears of it.
+    expect(part.closest('[aria-live=polite]')).not.toBeNull();
+    const said = part.textContent.replace(/\s+/g, ' ');
+    expect(said).toContain('5 rows were left out:');
+    expect(said).toContain('Line 4: Expected Number of Columns: 2 Found: 3');
+    expect(said).toContain('and 2 more');
+    expect(part.querySelectorAll('li')).toHaveLength(4);
+  });
+
   it('finishes quietly when it is gone before the file is in', async () => {
     const failed = vi.fn();
     process.on('unhandledRejection', failed);

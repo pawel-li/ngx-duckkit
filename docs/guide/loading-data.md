@@ -8,13 +8,14 @@ Give `provideDuckDB()` the names of your tables, and where each one comes from. 
 
 <Example name="guide/load-tables" />
 
-| Your data is               | Use                                 |
-| -------------------------- | ----------------------------------- |
-| a file with a URL          | [the URL](#from-a-file-on-a-server) |
-| behind your own API        | [`fromHttp()`](#from-your-own-api)  |
-| somewhere else             | [a function](#from-anywhere-else)   |
-| a table made from others   | [`init`](#with-your-own-sql)        |
-| a file that the user picks | [`tableResource()`](#picked-files)  |
+| Your data is                          | Use                                 |
+| ------------------------------------- | ----------------------------------- |
+| a file with a URL                     | [the URL](#from-a-file-on-a-server) |
+| behind your own API                   | [`fromHttp()`](#from-your-own-api)  |
+| somewhere else                        | [a function](#from-anywhere-else)   |
+| a table made from others              | [`init`](#with-your-own-sql)        |
+| a CSV file with commas in its numbers | [`csv`](#csv)                       |
+| a file that the user picks            | [`tableResource()`](#picked-files)  |
 
 ## From a file on a server
 
@@ -72,6 +73,53 @@ Write a function that returns the bytes of a file and their format:
 `DuckDB.query()` waits for `init` to end. If `init` waits for `DuckDB.query()`, both wait forever.
 :::
 
+## CSV files, also European ones {#csv}
+
+DuckDB finds out by itself how most CSV files are written. For the others, say it with `csv`, next to the `source`. This file has semicolons, commas in its numbers, days like `31.12.2025`, Polish letters in Windows-1250, and a row that is wrong:
+
+<Example name="guide/european-file" />
+
+The names are those of [`read_csv()`](https://duckdb.org/docs/stable/data/csv/overview#parameters) in DuckDB:
+
+| Option                                                     | What it is for                                                                                                   |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `delim`, `quote`, `escape`, `comment`, `new_line`          | The characters that the file uses                                                                                |
+| `decimal_separator`, `thousands`                           | `','` and `'.'` for `1.234,50`                                                                                   |
+| `dateformat`, `timestampformat`                            | How days and times are written: `'%d.%m.%Y'`                                                                     |
+| `nullstr`                                                  | The text, or a list of texts, for "no value"                                                                     |
+| `header`, `skip`, `names`                                  | Whether the first line has the names, how many lines to leave out before it, and other names                     |
+| `types`, `columns`                                         | The types of some columns, or of all: `{ price: 'DECIMAL(10, 2)' }`. Give one of the two                         |
+| `all_varchar`, `sample_size`, `auto_type_candidates`       | Makes every column text, how many rows DuckDB looks at to guess the types (`-1` for all), and which it may guess |
+| `encoding`                                                 | How the letters are stored. See [Encodings](#encodings)                                                          |
+| `ignore_errors`                                            | Leaves out the rows that DuckDB cannot read. See [Rows that are wrong](#rejected-rows)                           |
+| `null_padding`, `strict_mode`, `parallel`, `max_line_size` | For files that do not follow the rules                                                                           |
+| `compression`                                              | `'gzip'` or `'zstd'`. Add `format: 'csv'` to `fromHttp()`, as the name does not end with `.csv`                  |
+| `rejects_table`, `rejects_scan`                            | Where DuckDB keeps the rows that it leaves out, for your own SQL                                                 |
+
+- [`refresh()`](#loading-newer-data) and [`incremental()`](#incremental) read with the same options. When the changes also have a `deleted` column, use `types` and not `columns`. Changes in JSON are read without the options.
+- [`tableResource()`](#picked-files) and the [file upload](/components/upload#csv) take `csv` too. People may pick a Parquet file there, which is then read without it.
+- In `tables`, `csv` for a file that is not CSV is an error. So is a name that is not in the list.
+- For your own SQL, `readCsv(url, options)` gives what comes after `FROM`.
+
+### Rows that are wrong {#rejected-rows}
+
+One wrong row, and the whole file does not load. With `ignore_errors: true`, DuckDB leaves out such rows. Always add `onRejectedRows`, or nobody knows that they are missing. It gets the `count`, and the `first` ten rows with their `line`, `reason`, `text` and, if one value was wrong, its `column`.
+
+- It is called each time that DuckDB has read the file, also when no row was wrong. So you can put what it gets into a signal.
+- It can `inject()` a service of your app.
+- When DuckDB guesses the types, one `n/a` can make a column of numbers text, and then no row is wrong. Name the type in `types`.
+
+### Encodings
+
+DuckDB itself reads `'utf-8'`, `'utf-16'` and `'latin-1'`. Others, such as `'windows-1250'`, need an extension that does not exist for the browser. There ngx-duckkit has the browser turn the file into UTF-8, for every encoding that [`TextDecoder`](https://developer.mozilla.org/docs/Web/API/Encoding_API/Encodings) knows.
+
+For a moment, the file is then in memory about three times. So this works only for a file that the page has in memory anyway: from `fromHttp()` or from your own function. With a URL as the source, or a file that people pick, DuckDB reads the file itself, and you get an error. For a picked file, you can do it yourself:
+
+```ts
+const text = new TextDecoder('windows-1250').decode(await file.arrayBuffer());
+const readable = new File([text], file.name); // this one is UTF-8
+```
+
 ## From a file that the user picks {#picked-files}
 
 `tableResource()` makes a table of a file, and drops it when the component is gone. `chain()` takes the table into a query, which [waits for it](/guide/queries#using-the-result-of-another-resource):
@@ -81,6 +129,7 @@ Write a function that returns the bytes of a file and their format:
 - The end of the file's name says what the file is, as for a URL. For another name, add the format: `tableResource(() => this.file(), { format: 'csv' })`.
 - For the next file there is a new table, and the query runs again. While there is no file, both are `idle`.
 - Each table has a name of its own, which you never see. So you can use the component twice on a page.
+- For a CSV file with another separator, or commas in its numbers, add [`csv`](#csv).
 - When DuckDB cannot read the file, `table.error()` says why, and the query fails too. `table.reload()` tries again.
 
 The function can also return SQL. Then a slow query runs once, and faster ones read its rows. If it names a table with [`table()`](/guide/queries#table), it runs again when that table changes.
@@ -95,7 +144,6 @@ If the file changes on the disk, the queries fail until people pick it again.
 
 - **To keep the data.** The table is a temporary one: it is gone after a reload, also with [`opfs()`](/guide/persistence). The [file upload](/components/upload) makes tables that stay.
 - **To show it elsewhere.** Only the queries of this page find the table. The [SQL editor](/components/sql-editor#its-own-connection), the schema tree and other tabs do not.
-- **To set how DuckDB reads the file**, such as the separator or the types. Then write the SQL yourself, as in [this example](/examples/csv-viewer).
 - **To give memory back to the browser.** When a table is gone, DuckDB uses its memory for the next one. The browser gets it back when DuckDB stops.
 
 ## Loading newer data
@@ -107,7 +155,7 @@ What you load is a copy. `refresh()` gets one of your `tables` again, and replac
 - Queries use the old rows until the new file is there.
 - If it fails, the table keeps its rows, and you get a [`refresh-failed`](/guide/errors#other-errors) error.
 - The browser asks the server for the file, even when it still has a copy.
-- In a CSV or JSON file, a column of numbers or dates keeps its type. When a new value does not fit, such as `n/a`, the refresh fails. Whole numbers can become fractions. With [`incremental()`](#incremental) the type can change.
+- In a CSV or JSON file, a column of numbers or dates keeps its type. When a new value does not fit, such as `n/a`, the refresh fails, or leaves out the row with [`ignore_errors`](#rejected-rows). Whole numbers can become fractions. With [`incremental()`](#incremental) the type can change.
 - The whole table is new, so changes that people made in it are gone.
 - If the new file is an empty list, `[]`, the table loses its rows and keeps its columns.
 - A table that `init` made from this one stays as it is.

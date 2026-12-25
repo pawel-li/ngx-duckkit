@@ -36,6 +36,13 @@ export { logQueries } from './lib/database/log/log';
 export type { QueryLogEntry } from './lib/database/log/types';
 export { fromHttp } from './lib/database/from-http/from-http';
 export type { FromHttpOptions } from './lib/database/from-http/types';
+export { readCsv } from './lib/database/csv/csv';
+export type {
+  CsvLoadOptions,
+  CsvOptions,
+  RejectedRow,
+  RejectedRows,
+} from './lib/database/csv/types';
 export { incremental } from './lib/database/incremental/incremental';
 export type { IncrementalOptions } from './lib/database/incremental/types';
 export type { RefreshOptions } from './lib/database/refresh/types';

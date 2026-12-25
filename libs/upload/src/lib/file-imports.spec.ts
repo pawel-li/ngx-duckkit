@@ -6,6 +6,7 @@ import {
   workerFailure,
 } from '@ngx-duckkit/testing';
 import {
+  CsvOptions,
   DUCKKIT_ERROR_CODE,
   DuckDB,
   DuckkitError,
@@ -13,6 +14,7 @@ import {
   sql,
   sqlIdentifier,
   sqlResource,
+  toSqlQuery,
 } from 'ngx-duckkit';
 import { FileImportsOptions, fileImports } from './file-imports';
 import {
@@ -329,9 +331,131 @@ describe('fileImports', () => {
 
   it('takes other readers', async () => {
     const files = create({ readers: { ...FILE_READERS, '.log': 'read_csv' } });
-    expect(files.accept).toBe('.csv,.tsv,.parquet,.json,.jsonl,.ndjson,.log');
+    expect(files.accept).toBe(
+      '.csv,.tsv,.txt,.csv.gz,.parquet,.json,.jsonl,.ndjson,.log',
+    );
     const [done] = await files.add([csv('app.log', 2)]);
     expect(done.rowCount).toBe(2);
+  });
+});
+
+describe('fileImports with CSV options', () => {
+  let db: ReturnType<typeof nodeDuckDB>['db'];
+  beforeEach(async () => {
+    ({ db } = nodeDuckDB(await startBlockingDuckDB()));
+    TestBed.configureTestingModule({
+      providers: [provideDuckDB({ instantiate: async () => db })],
+    });
+  });
+
+  const create = (options?: FileImportsOptions) =>
+    TestBed.runInInjectionContext(() => fileImports(options));
+  const query = (text: string) =>
+    TestBed.inject(DuckDB).query(toSqlQuery(text));
+
+  const GOOD =
+    'id;miasto;kwota;dzien\n1;Łódź;1234,50;31.12.2025\n2;Żory;3,5;01.02.2026\n';
+  const BROKEN = `${GOOD}3;Śrem;brak;02.02.2026\n4;Hel;7,25;03.02.2026;x\n`;
+  const csv: CsvOptions = {
+    delim: ';',
+    decimal_separator: ',',
+    dateformat: '%d.%m.%Y',
+    types: { kwota: 'DOUBLE' },
+  };
+
+  async function gzip(text: string): Promise<BlobPart> {
+    const packed = new CompressionStream('gzip');
+    const writer = packed.writable.getWriter();
+    void writer.write(new TextEncoder().encode(text));
+    void writer.close();
+    const parts: BlobPart[] = [];
+    const reader = packed.readable.getReader();
+    for (let part = await reader.read(); !part.done; part = await reader.read())
+      parts.push(part.value);
+    return new Blob(parts).arrayBuffer();
+  }
+
+  it('reads a European file, and other files without them', async () => {
+    const json = await TestBed.inject(DuckDB).toFile(
+      sql`SELECT 1 AS a`,
+      'other.json',
+    );
+    const done = await create({ csv }).add([
+      new File([GOOD], 'ceny.csv'),
+      new File([GOOD], 'ceny.txt'),
+      json,
+    ]);
+    expect(done.map((f) => [f.error, f.table, f.rowCount])).toEqual([
+      [undefined, 'ceny', 2],
+      [undefined, 'ceny_2', 2],
+      [undefined, 'other', 1],
+    ]);
+    expect(done[0]).not.toHaveProperty('rejectedRows');
+    expect(
+      await query('SELECT miasto, kwota, dzien::VARCHAR AS dzien FROM ceny'),
+    ).toEqual([
+      { miasto: 'Łódź', kwota: 1234.5, dzien: '2025-12-31' },
+      { miasto: 'Żory', kwota: 3.5, dzien: '2026-02-01' },
+    ]);
+  }, 30_000);
+
+  it('says which rows were left out, and leaves nothing else behind', async () => {
+    const [done, good] = await create({
+      csv: { ...csv, ignore_errors: true },
+    }).add([new File([BROKEN], 'ceny.csv'), new File([GOOD], 'dobre.csv')]);
+    expect(done).toMatchObject({ status: 'done', rowCount: 2 });
+    expect(done.rejectedRows).toEqual({
+      count: 2,
+      first: [
+        {
+          line: 4,
+          column: 'kwota',
+          reason: expect.stringContaining('"brak"'),
+          text: '3;Śrem;brak;02.02.2026',
+        },
+        {
+          line: 5,
+          reason: expect.stringContaining('Expected Number of Columns: 4'),
+          text: '4;Hel;7,25;03.02.2026;x',
+        },
+      ],
+    });
+    expect(good).toMatchObject({ status: 'done', rowCount: 2 });
+    expect(good).not.toHaveProperty('rejectedRows');
+    expect(
+      await query('SELECT table_name AS name FROM duckdb_tables() ORDER BY 1'),
+    ).toEqual([{ name: 'ceny' }, { name: 'dobre' }]);
+  });
+
+  it('keeps rows longer than the header, as without options', async () => {
+    const [done] = await create({ csv: { delim: ';' } }).add([
+      new File(['id;name\n1;a;x\n2;b;y\n'], 'uneven.csv'),
+    ]);
+    expect(done).toMatchObject({ status: 'done', rowCount: 2 });
+    expect(await query('FROM uneven')).toEqual([
+      { id: 1, name: 'a', column2: 'x' },
+      { id: 2, name: 'b', column2: 'y' },
+    ]);
+  });
+
+  it.each([
+    ['even rows', 'id,name\n1,a\n2,b\n', 2],
+    ['rows longer than the header', 'id,name\n1,a,x\n', 1],
+    ['a title', 'Report 2026\n\nid,name\n1,a\n', 1],
+  ])('reads a .csv.gz file with %s', async (_, text, rowCount) => {
+    const [done] = await create().add([
+      new File([await gzip(text)], 'Ducks.csv.gz'),
+    ]);
+    expect(done.error).toBeUndefined();
+    expect(done).toMatchObject({ table: 'ducks', rowCount });
+    expect((await query('FROM ducks'))[0]).toMatchObject({ id: 1, name: 'a' });
+  });
+
+  it('says what to do about an encoding that DuckDB does not read', async () => {
+    const files = create({ csv: { encoding: 'windows-1250' } });
+    const [done] = await files.add([new File(['a\n1\n'], 'a.csv')]);
+    expect(done.status).toBe('error');
+    expect(done.error?.message).toContain('TextDecoder');
   });
 });
 
@@ -342,6 +466,7 @@ describe('table names', () => {
     ['zamówienia.csv', 'zamowienia'],
     ['データ.csv', 'データ'],
     ['a.b.csv', 'a_b'],
+    ['ceny.csv.gz', 'ceny'],
     ['---.csv', 'data'],
     ['.csv', 'csv'],
   ])('%s gives %s', (file, table) => expect(tableNameFor(file)).toBe(table));
@@ -351,6 +476,9 @@ describe('table names', () => {
     expect(extensionOf('a.b.parquet')).toBe('.parquet');
     expect(extensionOf('none')).toBe('');
     expect(extensionOf('.hidden')).toBe('');
+    expect(extensionOf('a.b.CSV.gz')).toBe('.csv.gz');
+    expect(extensionOf('a.gz')).toBe('.gz');
+    expect(extensionOf('a.log.gz', ['.gz', '.log.gz'])).toBe('.log.gz');
   });
 
   it('finds a free name, ignoring case', () => {

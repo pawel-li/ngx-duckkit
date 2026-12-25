@@ -1,5 +1,6 @@
 import { AbortSignals } from '../../core/tasks/types';
 import { TableSchema, TableTarget } from '../catalog/types';
+import { CsvLoadOptions, CsvOptions } from '../csv/types';
 import { DuckDBTableFile } from '../files/types';
 import type { TableLoads } from '../loads/loads';
 
@@ -53,18 +54,19 @@ export interface DuckDBIncrementalRefresh {
   ): Promise<string | undefined>;
   /**
    * @internal Merges rows that changed into a table. Gives `undefined`, and leaves the table alone,
-   * when it has to be loaded again as a whole.
+   * when it has to be loaded again as a whole. `csv` is for changes in a CSV file.
    */
   merge(
     name: string,
     file: DuckDBTableFile,
     target: TableTarget,
     signals: AbortSignals,
+    csv?: CsvOptions,
   ): Promise<MergedChanges | undefined>;
 }
 
 /** A table with more than its source: see {@link DuckDBTables}. */
-export interface DuckDBTableOptions {
+export interface DuckDBTableOptions extends CsvLoadOptions {
   readonly source: DuckDBTableSource;
   /**
    * For a table that `storage` keeps: how old it may be when DuckDB starts, in milliseconds. An

@@ -4,6 +4,8 @@ import { throwIfAborted } from '../../core/tasks/tasks';
 import { AbortSignals } from '../../core/tasks/types';
 import { columnsOf, findColumn, foldCase, tableName } from '../catalog/catalog';
 import { TableColumn, TableTarget } from '../catalog/types';
+import { csvArguments, typeAskedFor, withTypes } from '../csv/csv';
+import { CsvOptions } from '../csv/types';
 import { TABLE_READERS } from '../files/constants';
 import { isEmptyArray, tableReader, withFile } from '../files/files';
 import { DuckDBTableFile } from '../files/types';
@@ -40,8 +42,8 @@ export function incremental(
     version,
     changes,
     create: (table, file, target) => create(table, file, options, target),
-    merge: (name, file, target, signals) =>
-      merge(name, file, options, target, signals),
+    merge: (name, file, target, signals, csv) =>
+      merge(name, file, options, target, signals, csv),
   };
 }
 
@@ -77,6 +79,7 @@ async function merge(
   { key, version, deleted }: IncrementalOptions,
   target: TableTarget,
   signals: AbortSignals,
+  csv: CsvOptions | undefined,
 ): Promise<MergedChanges | undefined> {
   if (file.data.byteLength === 0 || isEmptyArray(file))
     return { changed: false, since: undefined };
@@ -96,6 +99,7 @@ async function merge(
       deleted,
       columns,
       target,
+      csv,
     );
     if (!rows) return undefined;
     try {
@@ -154,10 +158,21 @@ async function readChanges(
   deleted: string | undefined,
   columns: readonly TableColumn[],
   target: TableTarget,
+  given: CsvOptions = {},
 ): Promise<string | undefined> {
-  const options = CHANGES_READER_OPTIONS[format];
   const isJson = TABLE_READERS[format] === 'read_json';
-  const reader = tableReader(path, format, ...options);
+  const { rejects_table, rejects_scan, ...others } = given;
+  // A file of a few rows may not show that the first has the names.
+  const csv = { header: true, ...others, sample_size: -1 };
+  const read = (more?: CsvOptions) =>
+    tableReader(
+      path,
+      format,
+      ...(format === 'csv' || format === 'tsv'
+        ? csvArguments({ ...csv, ...more })
+        : CHANGES_READER_OPTIONS[format]),
+    );
+  const reader = read();
   const found = await columnsOf(`FROM ${reader}`, target);
   // JSON may leave out what is null, and so what is not deleted.
   const names = deleted && !isJson ? [...required, deleted] : required;
@@ -174,6 +189,9 @@ async function readChanges(
       value = `file.${column}`;
       if (source.type === type) {
         // As it is.
+      } else if (type === 'VARCHAR' && typeAskedFor(given, name)) {
+        // The app has given it another type since.
+        return undefined;
       } else if (type === 'VARCHAR' && format !== 'parquet') {
         // As it is written: 007 in a column of text is no number, nor is a day there a DATE.
         texts.push(source.name);
@@ -189,17 +207,26 @@ async function readChanges(
     values.push(`${value} AS ${quoted(name)}`);
   }
 
-  let from = `${reader} AS file`;
+  // Both leave out the same rows with `ignore_errors`: DuckDB guessed the other types by every row,
+  // and those that the app gives are in both.
+  let written = '';
   if (texts.length > 0) {
     const types = texts.map((name) => `${sqlString(name)}: 'VARCHAR'`);
     const asText = isJson
-      ? [`columns = {${types.join(', ')}}`]
-      : [...options, `types = {${types.join(', ')}}`];
-    from += ` POSITIONAL JOIN ${tableReader(path, format, ...asText)} AS written`;
+      ? tableReader(path, format, `columns = {${types.join(', ')}}`)
+      : read(
+          withTypes(
+            csv,
+            Object.fromEntries(texts.map((name) => [name, 'VARCHAR'])),
+          ),
+        );
+    written = ` POSITIONAL JOIN ${asText} AS written`;
   }
   if (fits.length > 0) {
     const [{ fit }] = await target
-      .query(`SELECT bool_and(${fits.join(' AND ')}) AS fit FROM ${from}`)
+      .query(
+        `SELECT bool_and(${fits.join(' AND ')}) AS fit FROM ${reader} AS file${written}`,
+      )
       // Some types have no cast at all, which is an error also with TRY_CAST.
       .then(tableToRows, () => [{ fit: false }]);
     // Without rows it is null.
@@ -211,7 +238,9 @@ async function readChanges(
     `${mark ? isDeleted(`file.${quoted(mark.name)}`) : 'false'} AS ${DELETED}`,
     `row_number() OVER () AS ${PLACE}`,
   );
-  return `SELECT ${values.join(', ')} FROM ${from}`;
+  // Here only, as DuckDB notes the rows that it leaves out each time that it reads the file.
+  const last = read({ rejects_table, rejects_scan });
+  return `SELECT ${values.join(', ')} FROM ${last} AS file${written}`;
 }
 
 /** Whether a value stays the same in a column of another type: 7 as DOUBLE does, 7.5 as BIGINT does not. */

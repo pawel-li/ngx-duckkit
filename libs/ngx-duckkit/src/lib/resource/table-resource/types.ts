@@ -1,5 +1,6 @@
 import { Injector, Resource } from '@angular/core';
 import { SqlQuery } from '../../core/sql/types';
+import { CsvLoadOptions } from '../../database/csv/types';
 import { DuckDBTableFormat } from '../../database/files/types';
 import { SqlResourceContext } from '../sql-resource/types';
 
@@ -15,8 +16,11 @@ export type TableResourceSource = (
   context: SqlResourceContext,
 ) => TableResourceData | null | undefined;
 
-/** Options for {@link tableResource}. */
-export interface TableResourceOptions {
+/**
+ * Options for {@link tableResource}. `csv` is for the files that are CSV: people may pick others too,
+ * and the source may give a query.
+ */
+export interface TableResourceOptions extends CsvLoadOptions {
   /**
    * Makes a view in place of a table. DuckDB then loads nothing at first, and each query reads the
    * parts of the file that it needs. This is for a large Parquet file: of CSV or JSON, each query

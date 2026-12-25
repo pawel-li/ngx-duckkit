@@ -20,7 +20,13 @@ import {
 import { twMerge } from 'tailwind-merge';
 
 /** The parts of the component that `classes` can restyle. */
-export type FileUploadPart = 'dropzone' | 'button' | 'hint' | 'item' | 'error';
+export type FileUploadPart =
+  | 'dropzone'
+  | 'button'
+  | 'hint'
+  | 'item'
+  | 'rejected'
+  | 'error';
 
 /**
  * A place to drop files, which become DuckDB tables. Content replaces the text in it.
@@ -97,6 +103,22 @@ export type FileUploadPart = 'dropzone' | 'button' | 'hint' | 'item' | 'error';
               ×
             </button>
           }
+          @if (entry.rejectedRows; as rows) {
+            <div data-slot="rejected" [class]="part('rejected')">
+              {{ rows.count.toLocaleString() }}
+              {{ rows.count === 1 ? 'row was' : 'rows were' }} left out:
+              <ul class="list-disc ps-4">
+                @for (row of rows.first.slice(0, 3); track row.line) {
+                  <li [title]="row.text">
+                    Line {{ row.line }}: {{ row.reason }}
+                  </li>
+                }
+                @if (rows.count > 3) {
+                  <li>and {{ (rows.count - 3).toLocaleString() }} more</li>
+                }
+              </ul>
+            </div>
+          }
           @if (entry.error; as error) {
             <span data-slot="error" [class]="part('error')">
               {{ error.message }}
@@ -156,6 +178,7 @@ const STYLES: Record<FileUploadPart, string> = {
     'inline-flex cursor-pointer items-center rounded-md border border-border bg-background px-3 py-1.5 font-medium text-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-default disabled:opacity-50',
   hint: 'text-xs text-muted-foreground',
   item: 'flex flex-wrap items-center gap-2 rounded-md bg-muted/60 px-2 py-1 text-xs',
+  rejected: 'w-full text-xs text-muted-foreground',
   error: 'w-full text-xs whitespace-pre-wrap text-destructive',
 };
 

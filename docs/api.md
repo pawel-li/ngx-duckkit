@@ -54,11 +54,12 @@ A resource with a table that is dropped when the component is gone. See [From a 
 - **`value()`** is the name of the table, for the `sql` tag. Another resource takes it with `chain()`.
 - **`reload()`** makes the table again, for example after an error.
 
-| Option                  | What it does                                                                                                                                                  |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `view`                  | `true` makes a view, for a [large Parquet file](/guide/loading-data#views). It loads nothing, and each query reads what it needs. `false` if you leave it out |
-| `format`                | `'csv'`, `'tsv'`, `'parquet'`, `'json'`, `'jsonl'` or `'ndjson'`, when the name of the file does not end with it                                              |
-| `injector`, `debugName` | The same as for Angular's `resource()`. The [log](/guide/errors#log) has the name too                                                                         |
+| Option                  | What it does                                                                                                                                                         |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `view`                  | `true` makes a view, for a [large Parquet file](/guide/loading-data#views). It loads nothing, and each query reads what it needs. `false` if you leave it out        |
+| `format`                | `'csv'`, `'tsv'`, `'parquet'`, `'json'`, `'jsonl'` or `'ndjson'`, when the name of the file does not end with it                                                     |
+| `csv`, `onRejectedRows` | How to read the file when it is CSV, and what gets the rows that `ignore_errors` left out. See [CSV files](/guide/loading-data#csv). A view cannot tell of such rows |
+| `injector`, `debugName` | The same as for Angular's `resource()`. The [log](/guide/errors#log) has the name too                                                                                |
 
 ## provideDuckDB() {#provide-duckdb}
 
@@ -83,11 +84,13 @@ On a route, it also goes on when people leave the route, because Angular keeps t
 
 In `tables`, an object in place of a source can have these:
 
-| Option        | What it does                                                                                                                                                     |
-| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `source`      | Where the whole table comes from                                                                                                                                 |
-| `maxAge`      | How old the table may be when DuckDB starts, in milliseconds. It needs `storage`. See [Refreshing old tables](/guide/persistence#max-age)                        |
-| `incremental` | `incremental({ changes, key, version, deleted })`: `refresh()` gets only the rows that changed. See [Getting only what changed](/guide/loading-data#incremental) |
+| Option           | What it does                                                                                                                                                     |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `source`         | Where the whole table comes from                                                                                                                                 |
+| `maxAge`         | How old the table may be when DuckDB starts, in milliseconds. It needs `storage`. See [Refreshing old tables](/guide/persistence#max-age)                        |
+| `incremental`    | `incremental({ changes, key, version, deleted })`: `refresh()` gets only the rows that changed. See [Getting only what changed](/guide/loading-data#incremental) |
+| `csv`            | How DuckDB reads the file, when it is CSV: `{ delim: ';', decimal_separator: ',' }`. See [CSV files](/guide/loading-data#csv)                                    |
+| `onRejectedRows` | Gets the rows that `csv: { ignore_errors: true }` left out. See [Rows that are wrong](/guide/loading-data#rejected-rows)                                         |
 
 ## DuckDB {#duckdb}
 
@@ -125,6 +128,7 @@ Inject it to write, to run a query once, or to use the DuckDB-WASM API. After th
 | Export                       | What it does                                                                                                                                             |
 | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `fromHttp(url, options)`     | Loads a table with `HttpClient`, with `onProgress`. See [From your own API](/guide/loading-data#from-your-own-api)                                       |
+| `readCsv(file, options)`     | `read_csv()` with the options of `csv`, for your own SQL: ``sql`FROM ${readCsv(url, { delim: ';' })}` ``. See [CSV files](/guide/loading-data#csv)       |
 | `incremental(options)`       | Has `refresh()` get only the rows of a table that changed. See [Getting only what changed](/guide/loading-data#incremental)                              |
 | `opfs(name, options)`        | Keeps the database in the browser, for one tab at a time, or for all with `{ shared: true }`. See [Keeping data](/guide/persistence)                     |
 | `selfHostedBundles(folder)`  | Takes the files of DuckDB from your own site, for [one thread](/guide/self-hosting#threads). See [Serving DuckDB yourself](/guide/self-hosting)          |
@@ -192,16 +196,16 @@ What `expectOne()` and `match()` give has these:
 
 ::: details Every type, for code that needs to name one
 
-| For             | Types                                                                                                                                                                                                             |
-| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sqlResource()` | `SqlResourceQuery`, `SqlResourceContext`, `SqlResourceOptions`, `SqlResourceValueOptions`, `SqlResourceFn`                                                                                                        |
-| Table resources | `TableResourceSource`, `TableResourceData`, `TableResourceOptions`, `TableResourceRef`                                                                                                                            |
-| SQL             | `SqlTag`, `SqlQuery`, `SqlQueryInit`, `SqlInput`, `SqlParam`, `SqlValue`                                                                                                                                          |
-| Rows            | `SqlRow`, `SqlColumn`, `SqlColumnType`, `BigIntMode`, `ArrowTable`                                                                                                                                                |
-| Schemas         | `SqlRowParser`, `SqlRowParserOptions`, `SqlRowSchema`, `StandardSchemaV1`, `StandardSchemaV1Issue`                                                                                                                |
-| Database        | `DuckDBOptions`, `DuckDBArrowTable`, `DuckDBInitContext`, `DuckDBStatus`, `DownloadProgress`, `QueryOptions`, `QueryLogEntry`, `RefreshOptions`, `InstantiateDuckDBOptions`, `DuckDBStorage`, `OpfsOptions`       |
-| Tables          | `DuckDBTables`, `DuckDBTableOptions`, `DuckDBIncrementalRefresh`, `IncrementalOptions`, `DuckDBTableSource`, `DuckDBTableLoader`, `DuckDBTableContext`, `DuckDBTableFile`, `DuckDBTableFormat`, `FromHttpOptions` |
-| Errors          | `DuckkitErrorCode`, `DuckDBStartErrorCode`, `SqlResultErrorCode`                                                                                                                                                  |
-| Testing         | `DuckDBTestingOptions`, `DuckDBRequestMatch`, `DuckDBTestRequest`, `DuckDBQueryErrorInit`, `DuckDBTestRefresh`                                                                                                    |
+| For             | Types                                                                                                                                                                                                                                                                            |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sqlResource()` | `SqlResourceQuery`, `SqlResourceContext`, `SqlResourceOptions`, `SqlResourceValueOptions`, `SqlResourceFn`                                                                                                                                                                       |
+| Table resources | `TableResourceSource`, `TableResourceData`, `TableResourceOptions`, `TableResourceRef`                                                                                                                                                                                           |
+| SQL             | `SqlTag`, `SqlQuery`, `SqlQueryInit`, `SqlInput`, `SqlParam`, `SqlValue`                                                                                                                                                                                                         |
+| Rows            | `SqlRow`, `SqlColumn`, `SqlColumnType`, `BigIntMode`, `ArrowTable`                                                                                                                                                                                                               |
+| Schemas         | `SqlRowParser`, `SqlRowParserOptions`, `SqlRowSchema`, `StandardSchemaV1`, `StandardSchemaV1Issue`                                                                                                                                                                               |
+| Database        | `DuckDBOptions`, `DuckDBArrowTable`, `DuckDBInitContext`, `DuckDBStatus`, `DownloadProgress`, `QueryOptions`, `QueryLogEntry`, `RefreshOptions`, `InstantiateDuckDBOptions`, `DuckDBStorage`, `OpfsOptions`                                                                      |
+| Tables          | `DuckDBTables`, `DuckDBTableOptions`, `DuckDBIncrementalRefresh`, `IncrementalOptions`, `DuckDBTableSource`, `DuckDBTableLoader`, `DuckDBTableContext`, `DuckDBTableFile`, `DuckDBTableFormat`, `FromHttpOptions`, `CsvLoadOptions`, `CsvOptions`, `RejectedRows`, `RejectedRow` |
+| Errors          | `DuckkitErrorCode`, `DuckDBStartErrorCode`, `SqlResultErrorCode`                                                                                                                                                                                                                 |
+| Testing         | `DuckDBTestingOptions`, `DuckDBRequestMatch`, `DuckDBTestRequest`, `DuckDBQueryErrorInit`, `DuckDBTestRefresh`                                                                                                                                                                   |
 
 :::

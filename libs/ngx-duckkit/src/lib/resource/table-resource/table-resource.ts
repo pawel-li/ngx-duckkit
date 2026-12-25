@@ -111,7 +111,7 @@ export function tableResource(
       // Before the new one is made: no query can ask for it any more, and the browser never gets
       // back the memory that DuckDB takes for both.
       release();
-      current = new TemporaryTable(duckdb, params.data, options);
+      current = new TemporaryTable(duckdb, params.data, options, injector);
       return current.create();
     },
     injector,

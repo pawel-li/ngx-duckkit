@@ -12,6 +12,16 @@ import {
   tableName,
 } from '../catalog/catalog';
 import { TableTarget } from '../catalog/types';
+import {
+  csvArguments,
+  decodeCsv,
+  isCsv,
+  readTelling,
+  tellRejectedRows,
+  typeAskedFor,
+  withTypes,
+} from '../csv/csv';
+import { CsvOptions } from '../csv/types';
 import { DuckDBStartError, reasonOf } from '../errors/errors';
 import {
   formatIn,
@@ -25,9 +35,8 @@ import {
 import { DuckDBTableFile, DuckDBTableFormat } from '../files/types';
 import type { DuckDBInitContext } from '../instantiate/types';
 import { TableLoads, readLoads } from '../loads/loads';
-import { INTEGER_TYPE, LOOK_LIMIT, TEXT_TYPE } from './constants';
+import { INTEGER_TYPE, LOOK_LIMIT, TEXT_TYPE, WIDE_NUMBER } from './constants';
 import {
-  DuckDBIncrementalRefresh,
   DuckDBTableContext,
   DuckDBTableLoader,
   DuckDBTableOptions,
@@ -115,7 +124,7 @@ async function loadTables(
       try {
         const source = await abortable(file, signals);
         const create = () =>
-          createTable(name, source, target, signals, options.incremental);
+          createTable(name, source, options, target, signals, injector);
         await abortable(
           loads.replace(name, options, loadedAt, create),
           signals,
@@ -222,36 +231,58 @@ export async function missingTables(
 export async function createTable(
   name: string,
   source: string | DuckDBTableFile,
+  options: DuckDBTableOptions,
   target: TableTarget,
   signals: AbortSignals,
-  incremental?: DuckDBIncrementalRefresh,
+  injector: Injector,
   texts?: Set<string>,
 ): Promise<string | undefined> {
   const table = tableName(name, target.schema);
-  const create = async (path: string, format: DuckDBTableFormat) => {
-    const file = tableReader(path, format);
-    if (incremental) return incremental.create(table, file, target);
-    // Parquet files say what their types are.
-    const rows =
-      texts && format !== 'parquet'
-        ? await keepTypes(table, file, texts, target)
-        : `FROM ${file}`;
-    throwIfAborted(signals);
-    await target.query(`CREATE OR REPLACE TABLE ${table} AS ${rows}`);
-    return undefined;
+  const create = async (
+    path: string,
+    format: DuckDBTableFormat,
+    csv: CsvOptions | undefined,
+    incremental: DuckDBTableOptions['incremental'],
+  ) => {
+    if (csv && !isCsv(format))
+      throw new TypeError(
+        `\`csv\` is for CSV files, and this one is ${format}.`,
+      );
+    const { result, rejected } = await readTelling(
+      { ...options, csv },
+      target.query,
+      async (csv) => {
+        const read = (csv?: CsvOptions) =>
+          tableReader(path, format, ...csvArguments(csv ?? {}));
+        if (incremental) return incremental.create(table, read(csv), target);
+        // Parquet files say what their types are.
+        const rows =
+          texts && format !== 'parquet'
+            ? await keepTypes(table, read, csv, texts, target)
+            : `FROM ${read(csv)}`;
+        throwIfAborted(signals);
+        await target.query(`CREATE OR REPLACE TABLE ${table} AS ${rows}`);
+        return undefined;
+      },
+    );
+    tellRejectedRows(options, rejected, injector, signals);
+    return result;
   };
 
+  const { csv } = options;
+  let { incremental } = options;
   if (typeof source === 'string')
-    return create(absolute(source), formatOf(source));
+    return create(absolute(source), formatOf(source), csv, incremental);
 
   // DuckDB would make a table of it that has neither rows nor the right columns. A loader that
   // gives the same array twice does this, as the first load emptied it.
   if (source.data.byteLength === 0) throw new Error('the file is empty.');
   // Nor does this one have the columns to check. The next refresh loads the whole table.
   if (isEmptyArray(source)) incremental = undefined;
-  return withFile(target.db, source.data, (path) => {
+  const decoded = decodeCsv(source, csv);
+  return withFile(target.db, decoded.file.data, (path) => {
     throwIfAborted(signals);
-    return create(path, source.format);
+    return create(path, source.format, decoded.csv, incremental);
   });
 }
 
@@ -261,10 +292,14 @@ export async function createTable(
  * value, or none. So a column becomes text only if it was text before: any other keeps its type,
  * and a value that does not fit it is an error. `texts` keeps the names of those that were, for
  * the next time: a column of names may have only digits once.
+ *
+ * With `csv`, DuckDB gets the types as it reads the file: only then it knows that `3,50` is a
+ * number, and leaves out a row that does not fit, with `ignore_errors`.
  */
 async function keepTypes(
   table: string,
-  file: string,
+  read: (csv?: CsvOptions) => string,
+  csv: CsvOptions | undefined,
   texts: Set<string>,
   target: TableTarget,
 ): Promise<string> {
@@ -274,13 +309,24 @@ async function keepTypes(
     if (TEXT_TYPE.test(type)) texts.add(foldCase(name));
 
   const guessed =
-    before.length > 0 ? await columnsOf(`FROM ${file}`, target) : [];
-  const casts = guessed.flatMap(({ name, type }) => {
+    before.length > 0 ? await columnsOf(`FROM ${read(csv)}`, target) : [];
+  const casts: string[] = [];
+  const types: Record<string, string> = {};
+  for (const { name, type } of guessed) {
     const old = findColumn(before, name);
-    return old && TEXT_TYPE.test(type) && !texts.has(foldCase(name))
-      ? [castTo(old.type, name)]
-      : [];
-  });
+    if (
+      !old ||
+      !TEXT_TYPE.test(type) ||
+      texts.has(foldCase(name)) ||
+      typeAskedFor(csv, name)
+    )
+      continue;
+    const isInteger = INTEGER_TYPE.test(old.type);
+    // DuckDB would round 7.5 as it reads it.
+    if (csv) types[name] = isInteger ? WIDE_NUMBER : old.type;
+    if (!csv || isInteger) casts.push(castTo(old.type, name));
+  }
+  const file = read(csv && withTypes(csv, types));
   return casts.length > 0
     ? `SELECT * REPLACE (${casts.join(', ')}) FROM ${file}`
     : `FROM ${file}`;

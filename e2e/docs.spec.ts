@@ -114,6 +114,13 @@ const CHECKS: Record<string, (live: Locator) => Promise<void>> = {
 
   'guide/load-tables': (live) =>
     expect(items(live)).toHaveText([/, \w+ \$/, /, \w+ \$/, /, \w+ \$/]),
+  'guide/european-file': async (live) => {
+    await expect(live.getByRole('row').nth(1)).toHaveText(
+      /Łódź\s*1234\.50\s*2025-12-31/,
+    );
+    await expect(live.getByText('Rows left out: 1')).toBeVisible();
+    await expect(items(live)).toHaveText([/^Line 4: .*"brak"/]);
+  },
   'guide/load-function': (live) => expect(items(live)).toHaveCount(5),
   'guide/http-progress': async (live) => {
     await expect(items(live)).toHaveCount(5);
