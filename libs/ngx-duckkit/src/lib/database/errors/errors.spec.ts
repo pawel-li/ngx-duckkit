@@ -45,4 +45,20 @@ describe('SqlQueryError', () => {
     expect(error.kind).toBeUndefined();
     expect(error.position).toBeUndefined();
   });
+
+  it('points at line 1, column 0 when position is 0 and text starts with a newline', () => {
+    const query = toSqlQuery('\nSELECT 1');
+    const cause = new Error(
+      JSON.stringify({
+        exception_type: 'Parser',
+        exception_message: 'syntax error',
+        position: '0',
+      }),
+    );
+    const error = new SqlQueryError(query, cause);
+    expect(error.position).toBe(0);
+    expect(error.message).toBe(
+      'Parser Error: syntax error\n\nLINE 1: \n        ^',
+    );
+  });
 });
