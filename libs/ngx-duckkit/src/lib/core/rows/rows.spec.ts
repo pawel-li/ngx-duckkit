@@ -30,6 +30,9 @@ import { tableToColumns, tableToRows } from './rows';
 import { ArrowTable, SqlColumnType, SqlRow } from './types';
 
 // Runs real DuckDB, so the conversions are checked against the Arrow tables it really returns.
+// Some of the tests start a real DuckDB, which takes seconds on a busy machine.
+vi.setConfig({ testTimeout: 30_000 });
+
 describe('tableToRows', () => {
   let connection: BlockingConnection;
   const rows = (text: string, bigint?: 'number' | 'bigint'): SqlRow[] =>

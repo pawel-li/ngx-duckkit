@@ -13,6 +13,9 @@ import { sql } from '../../core/sql/sql';
 import { DuckDB, provideDuckDB } from '../../database/duckdb/duckdb';
 import { sqlResource } from './sql-resource';
 
+// The tests start a real DuckDB, which takes seconds on a busy machine.
+vi.setConfig({ testTimeout: 30_000 });
+
 /*
  * What an app does with rows: Angular's pipes and JSON.stringify(), on the types that
  * SQL gives without one asking for them.

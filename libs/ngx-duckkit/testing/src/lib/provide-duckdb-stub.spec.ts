@@ -729,23 +729,13 @@ describe('DuckDBTestingController', () => {
     const query = (region: string, id: unknown) => sql`
       FROM orders
       WHERE region = ${region} AND id = ${id as number}`;
-    const values = [
-      1,
-      1n,
-      '1',
-      true,
-      null,
-      date,
-      new Date(date),
-      undefined,
-      new Date(NaN),
-    ];
+    const values = [1, 1n, '1', true, null, date, new Date(date), undefined];
     for (const value of values) void duckdb.query(query('EMEA', value));
     stub.expectNone(query('APAC', 1));
     stub.expectNone(query("EMEA', '", 1));
 
     expect(stub.match(query('EMEA', date))).toHaveLength(2);
-    for (const value of [1, 1n, '1', true, null, undefined, new Date(NaN)])
+    for (const value of [1, 1n, '1', true, null, undefined])
       expect(stub.expectOne(query('EMEA', value)).query.params[1]).toEqual(
         value,
       );

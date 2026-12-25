@@ -114,8 +114,8 @@ describe('DuckDB, called from code', () => {
   /** DuckDB in a worker, so that it runs a query while the test goes on. */
   async function setupWorker() {
     const db = await startWorkerDuckDB();
-    /** The values of each statement that the worker got, once it runs. */
-    const running: unknown[][] = [];
+    /** Each statement that the worker got, once it runs. */
+    const running: string[] = [];
     const connect = db.connect.bind(db);
     db.connect = async () => {
       const connection = await connect();
@@ -125,7 +125,7 @@ describe('DuckDB, called from code', () => {
         const query = statement.query.bind(statement);
         statement.query = (...values: unknown[]) => {
           const result = query(...values);
-          running.push(values);
+          running.push(text);
           return result;
         };
         return statement as never;
@@ -137,6 +137,7 @@ describe('DuckDB, called from code', () => {
     await duckdb.database();
     return { db, running };
   }
+  const counting = (to: number) => expect.stringContaining(`range(${to} `);
   /** Counts to a number that takes DuckDB a while. */
   const slow = 60_000_000;
 
@@ -456,7 +457,7 @@ describe('DuckDB, called from code', () => {
         sql`DELETE FROM ducks WHERE id < (SELECT count(*) FROM range(${slow}::BIGINT) t(i) WHERE sqrt(i) >= 0)`,
         { signal: abort.signal, changes: ['ducks'] },
       );
-      await vi.waitFor(() => expect(running).toEqual([[slow]]));
+      await vi.waitFor(() => expect(running).toEqual([counting(slow)]));
       const next = readNames().finally(() => (answered = true));
       abort.abort('left the page');
 
@@ -563,7 +564,7 @@ describe('DuckDB, called from code', () => {
         .subscribe((rows) => got.push(rows));
 
       counts.next(slow);
-      await vi.waitFor(() => expect(running).toEqual([[slow]]));
+      await vi.waitFor(() => expect(running).toEqual([counting(slow)]));
       counts.next(2);
       counts.next(3);
       const superseded = { name: 'AbortError' };
@@ -573,7 +574,7 @@ describe('DuckDB, called from code', () => {
       expect(got).toEqual([]);
       await asked[2];
       expect(got).toEqual([[3]]);
-      expect(running).toEqual([[slow], [3]]);
+      expect(running).toEqual([counting(slow), counting(3)]);
 
       counts.next(slow);
       await vi.waitFor(() => expect(running).toHaveLength(3));
