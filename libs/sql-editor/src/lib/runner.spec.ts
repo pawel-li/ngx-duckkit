@@ -13,6 +13,9 @@ import {
 import { DuckDB, provideDuckDB, sql } from 'ngx-duckkit';
 import { sqlRunner } from './runner';
 
+// DuckDB alone takes seconds to start in a worker on a busy machine.
+vi.setConfig({ testTimeout: 30_000 });
+
 describe('sqlRunner', () => {
   let blocking: Awaited<ReturnType<typeof startBlockingDuckDB>>;
   beforeAll(async () => {
