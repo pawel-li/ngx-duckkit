@@ -160,6 +160,15 @@ describe('values in SQL', () => {
       ]);
     });
 
+    it('keeps a byte order mark at the start of a text, in short and in long ones', async () => {
+      for (const text of [
+        '\uFEFFduck',
+        '\uFEFF',
+        '\uFEFF' + 'duck'.repeat(500),
+      ])
+        expect(await valueOf(sql`SELECT ${text} AS text`)).toBe(text);
+    });
+
     it('takes null where a number can be', async () => {
       expect(
         await duckdb.query(

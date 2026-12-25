@@ -127,7 +127,8 @@ function textReader({
   values,
   valueOffsets: offsets = [0],
 }: ArrowData): CellReader {
-  const decoder = new TextDecoder();
+  // `ignoreBOM` keeps a U+FEFF at the start of a text, which is a part of the value.
+  const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
   const bytes = values as Uint8Array;
   const start = numberAt(offsets, 0);
   const size = numberAt(offsets, length) - start;

@@ -359,7 +359,6 @@ describe('tableToRows', () => {
       'VARCHAR, some empty': `repeat('x', (i % 3)::INTEGER)`,
       'VARCHAR, not only ASCII': `['Gdańsk', 'zażółć', '鸭子', '🦆', 'duck'][1 + i % 5] || i`,
       'VARCHAR, one that is not ASCII in the first batch': `CASE i WHEN 6 THEN 'ż' ELSE 'z' || i END`,
-      'VARCHAR, with a byte order mark': `chr(65279) || i`,
       'VARCHAR, with a zero': `'a' || chr(0) || i`,
       'VARCHAR, long': `repeat('duck ', 40) || i`,
       ENUM: `('d' || (i % 3))::ENUM ('d0', 'd1', 'd2')`,
