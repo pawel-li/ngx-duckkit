@@ -234,6 +234,15 @@ describe('sameQuery', () => {
     expect(sameQuery(sql`SELECT ${[1, 2]}`, sql`SELECT ${[1]}, ${2}`)).toBe(
       false,
     );
+    // The tag refuses an invalid date, but one can become invalid later.
+    const invalid = () => {
+      const date = at(5);
+      const query = sql`SELECT ${date}`;
+      date.setTime(NaN);
+      return query;
+    };
+    expect(sameQuery(invalid(), invalid())).toBe(true);
+    expect(sameQuery(invalid(), sql`SELECT ${at(5)}`)).toBe(false);
   });
 });
 

@@ -7,11 +7,10 @@ export const DUCKDB_OPTIONS = new InjectionToken<DuckDBOptions>(
 );
 
 /**
- * The start of a query that reads, after any spaces and comments. A block comment goes to its first
- * end and no further: with more than one way to read them, many comments would take for ever.
+ * The start of a query that reads, once leading whitespace and comments have been skipped by
+ * `skipLeadingTrivia()`.
  */
-export const READ =
-  /^(?:\s|--[^\n]*\n|\/\*(?:[^*]|\*(?!\/))*\*\/)*\(*\s*(?:select|from|with|values|table|pivot|unpivot)\b/i;
+export const READ = /^\(*\s*(?:select|from|with|values|table|pivot|unpivot)\b/i;
 
 /** What a query has somewhere that changes rows, as it may after `WITH`. */
 export const CHANGE = /\b(?:insert|update|delete|merge)\b/i;

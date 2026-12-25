@@ -170,7 +170,7 @@ function toIndex(text: string, position: number): number {
  */
 function pointer(text: string, position: number | undefined): string {
   if (position === undefined) return '';
-  const start = text.lastIndexOf('\n', position - 1) + 1;
+  const start = position === 0 ? 0 : text.lastIndexOf('\n', position - 1) + 1;
   const end = text.indexOf('\n', position);
   const line = text.slice(start, end < 0 ? undefined : end);
   const label = `LINE ${text.slice(0, start).split('\n').length}: `;

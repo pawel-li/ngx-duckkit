@@ -561,6 +561,8 @@ describe('DuckDB in several tabs', () => {
       `SELECT 1; TRUNCATE orders`,
       // This says so at once, however many comments there are to look past.
       `${'/* a */'.repeat(34)} INSERT INTO orders VALUES (1, 'duck')`,
+      // Nested block comments must not hide a write behind a fake SELECT.
+      `/* a /* b */ SELECT 1 */ DROP TABLE orders`,
     ])(
       'a write that was under way says that it may be done: %s',
       async (text) => {
@@ -577,6 +579,18 @@ describe('DuckDB in several tabs', () => {
         expect(writer.duckdb.status()).toBe('ready');
       },
     );
+
+    it('retries a read after nested block comments when the host closes', async () => {
+      const [host, guest] = await openTabs(2);
+      hold = /orders/;
+      const reading = guest.query(
+        `/* a /* b */ c */ SELECT item FROM orders ORDER BY id`,
+      );
+      await held();
+      host.close();
+      await expect(reading).resolves.toEqual([]);
+      expect(workers).toHaveLength(2);
+    });
 
     it('a write that had not begun runs once', async () => {
       const [host, guest] = await openTabs(2);

@@ -857,5 +857,52 @@ function toQueryError(
 
 /** Whether it does no harm to run a query twice. */
 function onlyReads(text: string): boolean {
-  return READ.test(text) && !SEVERAL.test(text) && !CHANGE.test(text);
+  return (
+    READ.test(skipLeadingTrivia(text)) &&
+    !SEVERAL.test(text) &&
+    !CHANGE.test(text)
+  );
+}
+
+/**
+ * Skips leading whitespace, `--` line comments, and nested `/* ... *\/` block comments in linear
+ * time so DuckDB's nested comment syntax cannot hide a write behind a comment that looks read-only.
+ */
+function skipLeadingTrivia(text: string): string {
+  let i = 0;
+  while (i < text.length) {
+    const ch = text[i];
+    if (
+      ch === ' ' ||
+      ch === '\t' ||
+      ch === '\n' ||
+      ch === '\r' ||
+      ch === '\f' ||
+      ch === '\v'
+    ) {
+      i += 1;
+    } else if (ch === '-' && text[i + 1] === '-') {
+      const end = text.indexOf('\n', i + 2);
+      if (end < 0) return '';
+      i = end + 1;
+    } else if (ch === '/' && text[i + 1] === '*') {
+      let depth = 1;
+      i += 2;
+      while (i < text.length && depth > 0) {
+        if (text[i] === '/' && text[i + 1] === '*') {
+          depth += 1;
+          i += 2;
+        } else if (text[i] === '*' && text[i + 1] === '/') {
+          depth -= 1;
+          i += 2;
+        } else {
+          i += 1;
+        }
+      }
+      if (depth > 0) return '';
+    } else {
+      break;
+    }
+  }
+  return text.slice(i);
 }
