@@ -15,6 +15,7 @@ import {
   withProps,
   withState,
 } from '@ngrx/signals';
+import type { Table } from 'apache-arrow';
 import { Subject, finalize, from, switchMap } from 'rxjs';
 import { z } from 'zod';
 import {
@@ -28,6 +29,7 @@ import {
   plainStandardSchema,
 } from '../../../testing/schemas';
 import { SqlResultError } from '../../core/rows/errors';
+import { tableToColumns, tableToRows } from '../../core/rows/rows';
 import { SqlRow } from '../../core/rows/types';
 import { SqlRowValidationError } from '../../core/schema/errors';
 import { sql } from '../../core/sql/sql';
@@ -35,6 +37,7 @@ import { sqlResource } from '../../resource/sql-resource/sql-resource';
 import { SqlQueryError } from '../errors/errors';
 import { DuckDBInitContext } from '../instantiate/types';
 import { DuckDB, provideDuckDB } from './duckdb';
+import { DuckDBArrowTable } from './types';
 
 // Some of the tests start DuckDB in a worker, which takes seconds on a busy machine.
 vi.setConfig({ testTimeout: 30_000 });
@@ -249,11 +252,35 @@ describe('DuckDB, called from code', () => {
         () => duckdb.query(sql`FROM ducks`, { change: ['ducks'] }),
         // @ts-expect-error The schema is the second argument; the options come third.
         () => duckdb.query(sql`FROM ducks`, { schema: Duck, changes: [] }),
+        // @ts-expect-error Without a schema, there is nothing to check.
+        () => duckdb.query(sql`FROM ducks`, { validate: 'first' }),
         // @ts-expect-error Plain text could have values pasted in.
         () => duckdb.query('FROM ducks', Duck),
       ];
 
-      expect(calls).toHaveLength(3);
+      expect(calls).toHaveLength(4);
+    });
+
+    it("checks only the first row with validate: 'first', and still follows changes", async () => {
+      const Named = z.object({ id: z.number(), name: z.string() });
+      const names = followNames();
+      await names();
+      const write = sql`INSERT INTO ducks VALUES (3, 'Pintail', NULL), (4, NULL, NULL) RETURNING id, name`;
+
+      const ducks = await duckdb.query(write, Named, {
+        validate: 'first',
+        changes: ['ducks'],
+      });
+      expectTypeOf(ducks).toEqualTypeOf<z.infer<typeof Named>[]>();
+      expect(ducks).toEqual([
+        { id: 3, name: 'Pintail' },
+        { id: 4, name: null },
+      ]);
+      expect(await names()).toEqual(['Mallard', 'Teal', 'Pintail', null]);
+
+      await expect(
+        duckdb.query(sql`FROM ducks ORDER BY id`, Duck, { validate: 'first' }),
+      ).rejects.toMatchObject({ code: 'row-changed' });
     });
 
     it('waits for async checks, but not after the signal aborts or the injector is destroyed', async () => {
@@ -290,6 +317,101 @@ describe('DuckDB, called from code', () => {
       ).rejects.toBeInstanceOf(SqlRowValidationError);
 
       expect(await names()).toEqual(['Mallard', 'Teal', 'Pintail']);
+    });
+  });
+
+  describe('queryArrow()', () => {
+    it('gives the table of Arrow, for whole columns', async () => {
+      const table = await duckdb.queryArrow(
+        sql`SELECT i AS id, i / 2 AS half FROM range(${5000}) t(i) ORDER BY i`,
+      );
+
+      expectTypeOf(table).toEqualTypeOf<DuckDBArrowTable>();
+      // The real type, through DuckDB-WASM, and not one of ours.
+      expectTypeOf(table).toExtend<Table>();
+      expect(table.numRows).toBe(5000);
+      expect(table.batches.length).toBeGreaterThan(1);
+      const half = table.getChild('half')?.toArray();
+      expect(half).toBeInstanceOf(Float64Array);
+      expect(half).toHaveLength(5000);
+      expect(half?.[4999]).toBe(2499.5);
+      expect(table.getChild('id')?.toArray()).toBeInstanceOf(BigInt64Array);
+    });
+
+    it('fits tableToRows() and tableToColumns(), also without rows', async () => {
+      const query = sql`SELECT id, 1.5 AS price, ringed_on FROM ducks WHERE id = ${1}`;
+      const table = await duckdb.queryArrow(query);
+
+      expect(tableToRows(table)).toEqual(await duckdb.query(query));
+      const columns = [
+        { name: 'id', type: 'number' },
+        { name: 'price', type: 'number' },
+        { name: 'ringed_on', type: 'date' },
+      ];
+      expect(tableToColumns(table)).toEqual(columns);
+      const none = await duckdb.queryArrow(sql`${query} AND false`);
+      expect(none.numRows).toBe(0);
+      expect(tableToColumns(none)).toEqual(columns);
+    });
+
+    it('leaves the values as Arrow has them, as the docs say', async () => {
+      const table = await duckdb.queryArrow(
+        sql`SELECT 12.34 AS price, 12.34::DOUBLE AS cast_price, INTERVAL 1 DAY AS wait, n
+            FROM (VALUES (1), (NULL)) t(n)`,
+      );
+
+      expect(String(table.getChild('price')?.get(0))).toBe('1234');
+      expect(table.getChild('cast_price')?.toArray()[0]).toBe(12.34);
+      // query() refuses this column, and Arrow says only here that there is a NULL.
+      expect(table.getChild('wait')).not.toBeNull();
+      expect(table.getChild('n')?.get(1)).toBeNull();
+      expect(table.getChild('n')?.toArray()).toBeInstanceOf(Int32Array);
+      expect(table.getChild('n')?.toArray()[1]).not.toBeNull();
+    });
+
+    it('takes its turn, and has the resources follow its changes', async () => {
+      const names = followNames();
+      await names();
+      const wrote = duckdb.exec(sql`DELETE FROM ducks WHERE id = 1`);
+      const gone = duckdb.queryArrow(sql`DELETE FROM ducks RETURNING name`, {
+        changes: ['ducks'],
+      });
+
+      expect(tableToRows(await gone)).toEqual([{ name: 'Teal' }]);
+      await wrote;
+      expect(await names()).toEqual([]);
+    });
+
+    it('rejects as query() does', async () => {
+      const query = sql`SELECT nam FROM ducks`;
+      const error = await duckdb.queryArrow(query).catch((it: unknown) => it);
+      expect(error).toBeInstanceOf(SqlQueryError);
+      expect(error).toMatchObject({ candidates: ['name'], query });
+
+      const abort = new AbortController();
+      const first = readNames();
+      const next = duckdb.queryArrow(sql`DELETE FROM ducks`, {
+        signal: abort.signal,
+      });
+      abort.abort('stopped');
+      await expect(next).rejects.toBe('stopped');
+      await first;
+      expect(await readNames()).toEqual(['Mallard', 'Teal']);
+
+      injector.destroy();
+      await expect(duckdb.queryArrow(query)).rejects.toMatchObject({
+        code: 'destroyed',
+      });
+    });
+
+    it('does not take text, nor a schema', () => {
+      const calls = [
+        // @ts-expect-error Plain text could have values pasted in.
+        () => duckdb.queryArrow('FROM ducks'),
+        // @ts-expect-error There are no rows to check.
+        () => duckdb.queryArrow(sql`FROM ducks`, Duck),
+      ];
+      expect(calls).toHaveLength(2);
     });
   });
 

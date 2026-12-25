@@ -11,7 +11,7 @@ import { DUCKKIT_ERROR_CODE } from '../../core/errors/constants';
 import { SqlResultError } from '../../core/rows/errors';
 import { SqlRow } from '../../core/rows/types';
 import { isParser, parseRows } from '../../core/schema/schema';
-import { SqlRowParser } from '../../core/schema/types';
+import { SqlRowParser, SqlRowParserOptions } from '../../core/schema/types';
 import { sameQuery, sql, sqlIdentifier, toSqlQuery } from '../../core/sql/sql';
 import { SqlQuery } from '../../core/sql/types';
 import { keepPreviousResource } from '../keep-previous/keep-previous';
@@ -40,7 +40,8 @@ import {
  * Zod, Valibot or ArkType schema, an object with a `parse(row)` method, or a function. The
  * row type is then the schema's output, or what the function returns. With a parser, the
  * options come third. A row that fails a Standard Schema puts the resource in
- * the `error` state with a `SqlRowValidationError`.
+ * the `error` state with a `SqlRowValidationError`. For a large result, `validate: 'first'` checks
+ * only the first row.
  *
  * Must be called in an injection context, unless `options.injector` is given. The database
  * is the `DuckDB` from that injector; configure it with `provideDuckDB()`.
@@ -71,11 +72,11 @@ export const sqlResource: SqlResourceFn = /* @__PURE__ */ (() => {
   const all = <T>(
     query: SqlResourceQuery,
     parserOrOptions?: SqlRowParser<T> | SqlResourceOptions<T>,
-    parserOptions?: SqlResourceOptions<T>,
+    parserOptions?: SqlResourceOptions<T> & SqlRowParserOptions,
   ) => {
     const [parser, options] = splitParser(parserOrOptions, parserOptions);
     return createResource<T[]>('sqlResource', query, options, (rows, ran) =>
-      parser ? parseRows(rows, parser, ran) : (rows as T[]),
+      parser ? parseRows(rows, parser, ran, parserOptions) : (rows as T[]),
     );
   };
 

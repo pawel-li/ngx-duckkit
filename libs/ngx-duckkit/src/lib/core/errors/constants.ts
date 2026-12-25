@@ -39,6 +39,8 @@ export const DUCKKIT_ERROR_CODE = {
   TOO_MANY_COLUMNS: 'too-many-columns',
   /** `SqlRowValidationError`: a row does not match the schema. */
   ROW_INVALID: 'row-invalid',
+  /** `DuckkitError`: with `validate: 'first'`, the schema changed the first row, so the others would differ from it. */
+  ROW_CHANGED: 'row-changed',
   /** `DuckkitError`: `DuckDB` was injected where no `provideDuckDB()` is in scope. */
   NO_PROVIDER: 'no-provider',
   /** `DuckkitError`: `DuckDB` was used after its injector was destroyed. */

@@ -23,9 +23,13 @@ import {
 import { DownloadProgress } from '../../core/progress/types';
 import { SqlResultError } from '../../core/rows/errors';
 import { tableToRows } from '../../core/rows/rows';
-import { ArrowTable, BigIntMode, SqlRow } from '../../core/rows/types';
+import { BigIntMode, SqlRow } from '../../core/rows/types';
 import { isParser, parseRows } from '../../core/schema/schema';
-import { SqlRowParser, StandardSchemaV1 } from '../../core/schema/types';
+import {
+  SqlRowParser,
+  SqlRowParserOptions,
+  StandardSchemaV1,
+} from '../../core/schema/types';
 import { toSqlQuery } from '../../core/sql/sql';
 import { toSentQuery } from '../../core/sql/sent-query';
 import { SqlQuery, SqlQueryInit } from '../../core/sql/types';
@@ -48,7 +52,12 @@ import type { SharedChanges } from '../tabs/shared-changes';
 import { COPY_PREFIX } from '../to-file/constants';
 import { writableFormat, writeFile } from '../to-file/to-file';
 import { CHANGE, DUCKDB_OPTIONS, READ, SEVERAL } from './constants';
-import { DuckDBOptions, DuckDBStatus, QueryOptions } from './types';
+import {
+  DuckDBArrowTable,
+  DuckDBOptions,
+  DuckDBStatus,
+  QueryOptions,
+} from './types';
 
 /**
  * Configures the DuckDB database for an application, or for one route and its children.
@@ -173,6 +182,8 @@ export class DuckDB {
    * match. DuckDB has run the query by then, so what it wrote stays. In all else it is as without a
    * schema.
    *
+   * For a large result, `validate: 'first'` checks only the first row.
+   *
    * @example
    * ```ts
    * const [order] = await duckdb.query(sql`SELECT * FROM orders WHERE id = ${id}`, OrderSchema);
@@ -181,7 +192,7 @@ export class DuckDB {
   query<T>(
     input: SqlQueryInit,
     schema: StandardSchemaV1<unknown, T>,
-    options?: QueryOptions,
+    options?: QueryOptions & SqlRowParserOptions,
   ): Promise<T[]>;
   /**
    * Runs a query and gives each row to a function, or to an object with a `parse(row)` method. What
@@ -190,7 +201,7 @@ export class DuckDB {
   query<T>(
     input: SqlQueryInit,
     parse: SqlRowParser<T>,
-    options?: QueryOptions,
+    options?: QueryOptions & SqlRowParserOptions,
   ): Promise<T[]>;
   /**
    * Runs a query and returns its rows as plain objects.
@@ -223,7 +234,7 @@ export class DuckDB {
   async query<T>(
     input: SqlQueryInit,
     parserOrOptions?: SqlRowParser<T> | QueryOptions,
-    parserOptions?: QueryOptions,
+    parserOptions?: QueryOptions & SqlRowParserOptions,
   ): Promise<T[]> {
     const [parser, options] = isParser<T>(parserOrOptions)
       ? [parserOrOptions, parserOptions]
@@ -232,10 +243,33 @@ export class DuckDB {
     const rows = await this.#runInTurn(query, tableToRows, options);
     if (!parser) return rows as T[];
     // Async checks may go on for long after DuckDB is done.
-    return abortable(Promise.resolve(parseRows(rows, parser, query)), [
-      options?.signal,
-      this.#destroyed.signal,
-    ]);
+    return abortable(
+      Promise.resolve(parseRows(rows, parser, query, parserOptions)),
+      [options?.signal, this.#destroyed.signal],
+    );
+  }
+
+  /**
+   * Runs a query and gives the Apache Arrow table that DuckDB-WASM returns, without an object for each
+   * row: for a chart or a grid that takes whole columns, or Arrow itself. In all else, it is as
+   * `query()`, and any column type will do.
+   *
+   * `table.getChild('amount')?.toArray()` gives a column, for numbers as a typed array. The values are
+   * as Arrow has them: a `DECIMAL` without its point, a `BIGINT` as a `bigint`, and something else
+   * for a `NULL` in a typed array. So cast to `DOUBLE` in SQL, and leave out `NULL`. `tableToRows()`
+   * makes the rows of `query()` from the table, and `tableToColumns()` says what is in it.
+   *
+   * @example
+   * ```ts
+   * const table = await duckdb.queryArrow(sql`SELECT amount::DOUBLE AS amount FROM orders`);
+   * const amounts = table.getChild('amount')?.toArray(); // a Float64Array
+   * ```
+   */
+  async queryArrow(
+    input: SqlQueryInit,
+    options?: QueryOptions,
+  ): Promise<DuckDBArrowTable> {
+    return this.#runInTurn(toSqlQuery(input), (table) => table, options);
   }
 
   /**
@@ -257,14 +291,18 @@ export class DuckDB {
    * ```
    */
   async exec(input: SqlQueryInit, options?: QueryOptions): Promise<void> {
-    await this.#runInTurn(toSqlQuery(input), () => undefined, options);
+    await this.#runInTurn(toSqlQuery(input), () => undefined, options, false);
   }
 
-  /** Runs a query when it has its turn, tells of its `changes`, and gives what `read` makes of the result. */
+  /**
+   * Runs a query when it has its turn, tells of its `changes`, and gives what `read` makes of the
+   * result. With `hasRows`, the app gets its rows, and the log their number.
+   */
   #runInTurn<T>(
     query: SqlQuery,
-    read: (table: ArrowTable, bigint?: BigIntMode) => T,
+    read: (table: DuckDBArrowTable, bigint?: BigIntMode) => T,
     { signal, changes = [], debugName }: QueryOptions = {},
+    hasRows = true,
   ): Promise<T> {
     signal?.throwIfAborted();
 
@@ -280,7 +318,7 @@ export class DuckDB {
             throw new SqlQueryError(query, cause);
           },
         );
-        watch?.follow(running, debugName, read === tableToRows);
+        watch?.follow(running, debugName, hasRows);
         try {
           // DuckDB-WASM leaves it open when the worker fails.
           const result = await abortable(running, [failure]);
@@ -677,7 +715,7 @@ export async function run(
   query: SqlQuery,
   signals: AbortSignals,
   watch?: QueryWatch,
-): Promise<ArrowTable> {
+): Promise<DuckDBArrowTable> {
   if (query.params.length === 0) {
     watch?.begin();
     return connection.query(query.text);

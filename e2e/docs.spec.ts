@@ -284,6 +284,23 @@ const CHECKS: Record<string, (live: Locator) => Promise<void>> = {
   },
   'guide/columns': (live) =>
     expect(rows(live)).toContainText(['name', 'id', 'ordered_on']),
+  'guide/validate-first': (live) =>
+    expect(live.getByText(/100,000 orders, on average \$2\d\d/)).toBeVisible(),
+  'guide/arrow': async (live) => {
+    await expect(live.getByText('100,000 orders')).toBeVisible();
+    await expect(live.locator('rect')).toHaveCount(40);
+    await live.getByRole('slider').fill('10');
+    await expect(live.locator('rect')).toHaveCount(10);
+  },
+  'guide/pages': async (live) => {
+    await expect(live.getByText(/Page 1 of \d,\d{3}/)).toBeVisible();
+    await expect(items(live)).toHaveCount(5);
+    await changes(live.getByRole('list'), () => press(live, 'Next'));
+    await expect(live.getByText(/Page 2 of/)).toBeVisible();
+    await choose(live, 'Mars');
+    await expect(live.getByText('Page 1 of 1')).toBeVisible();
+    await expect(items(live)).toHaveCount(0);
+  },
   'guide/save-file': async (live) => {
     await choose(live, 'APAC');
     const download = live.page().waitForEvent('download');

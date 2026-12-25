@@ -161,6 +161,13 @@ describe('the log of provideDuckDB()', () => {
     ]);
   });
 
+  it('has the rows of queryArrow(), and its name', async () => {
+    const { duckdb } = setup();
+    const query = sql`FROM range(${3})`;
+    await duckdb.queryArrow(query, { debugName: 'chart' });
+    expect(entries).toMatchObject([{ query, debugName: 'chart', rows: 3 }]);
+  });
+
   it('has exec() and toFile() without rows, and with the query of the app', async () => {
     const { duckdb } = setup();
     const write = sql`CREATE OR REPLACE TEMP TABLE logged AS SELECT ${1} AS a`;

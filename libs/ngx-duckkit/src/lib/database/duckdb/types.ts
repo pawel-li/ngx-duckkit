@@ -1,4 +1,4 @@
-import type { AsyncDuckDB } from '@duckdb/duckdb-wasm';
+import type { AsyncDuckDB, AsyncDuckDBConnection } from '@duckdb/duckdb-wasm';
 import { BigIntMode } from '../../core/rows/types';
 import {
   DuckDBInitContext,
@@ -73,7 +73,15 @@ export interface DuckDBOptions extends InstantiateDuckDBOptions {
 /** Where the database is in starting up. */
 export type DuckDBStatus = 'idle' | 'loading' | 'ready' | 'error';
 
-/** Options for {@link DuckDB.query} and {@link DuckDB.exec}. */
+/**
+ * The Apache Arrow `Table` that {@link DuckDB.queryArrow} gives. It is the type of the `apache-arrow`
+ * that DuckDB-WASM comes with, so an app needs no dependency of its own to use it.
+ */
+export type DuckDBArrowTable = Awaited<
+  ReturnType<AsyncDuckDBConnection['query']>
+>;
+
+/** Options for {@link DuckDB.query}, {@link DuckDB.queryArrow} and {@link DuckDB.exec}. */
 export interface QueryOptions {
   /** Rejects the returned promise with the signal's reason once it aborts. */
   readonly signal?: AbortSignal;

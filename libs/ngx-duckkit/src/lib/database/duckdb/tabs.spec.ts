@@ -500,10 +500,12 @@ describe('DuckDB in several tabs', () => {
       hold = /^(?:SELECT item|COPY)/;
       const reading = guest.items();
       const saving = guest.duckdb.toFile(sql`FROM orders`, 'orders.csv');
+      const arrow = guest.duckdb.queryArrow(sql`FROM orders`);
       await held();
       go(host);
       await expect(reading).resolves.toEqual(['duck']);
       await expect(textOf(await saving)).resolves.toBe('id,item\n1,duck\n');
+      expect(tableToRows(await arrow)).toEqual([{ id: 1, item: 'duck' }]);
     });
 
     it('reads only twice, as the query may be to blame', async () => {

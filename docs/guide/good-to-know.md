@@ -67,7 +67,7 @@ If DuckDB comes from your own [`instantiate`](/api#provide-duckdb), that functio
 
 ## Do not load too many rows
 
-Each row becomes an object in the page. Hundreds of thousands of them can freeze it. Add things up in SQL, or use a `LIMIT`.
+Each row becomes an object in the page. Hundreds of thousands of them can freeze it. Add things up in SQL, or show pages with a `LIMIT`. See [Large results](/guide/results#large-results) for these and other ways.
 
 ## Angular waits for DuckDB
 

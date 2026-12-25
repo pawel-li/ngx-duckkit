@@ -61,7 +61,7 @@ export class Orders {
 }
 ```
 
-`sqlResource()` returns a regular Angular `ResourceRef`, as `httpResource()` does. For one row there is `sqlResource.first()`, and for a count `sqlResource.scalar()`: see [One row, or one value](https://pawel-li.github.io/ngx-duckkit/guide/queries#one-row). In a resolver, a guard, RxJS or a method of a store, `inject(DuckDB)` gives you `query()` and `exec()`, which return promises. See [Outside a component](https://pawel-li.github.io/ngx-duckkit/guide/queries#outside-a-component).
+`sqlResource()` returns a regular Angular `ResourceRef`, as `httpResource()` does. For one row there is `sqlResource.first()`, and for a count `sqlResource.scalar()`: see [One row, or one value](https://pawel-li.github.io/ngx-duckkit/guide/queries#one-row). In a resolver, a guard, RxJS or a method of a store, `inject(DuckDB)` gives you `query()` and `exec()`, which return promises. See [Outside a component](https://pawel-li.github.io/ngx-duckkit/guide/queries#outside-a-component). For pages, charts and many rows, see [Large results](https://pawel-li.github.io/ngx-duckkit/guide/results#large-results).
 
 ## Data that changes
 

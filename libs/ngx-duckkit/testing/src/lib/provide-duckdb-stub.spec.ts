@@ -464,6 +464,7 @@ describe('provideDuckDBStub() with DuckDB itself', () => {
     const { duckdb } = setup();
     const query = toSqlQuery('SELECT 1');
     for (const call of [
+      duckdb.queryArrow(query),
       duckdb.database(),
       duckdb.connection(),
       duckdb.withSession(query, undefined, async () => 1),

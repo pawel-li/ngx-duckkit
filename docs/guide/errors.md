@@ -78,6 +78,7 @@ These are plain `DuckkitError`s:
 | `tab-closed`     | The tab that ran a [shared database](/guide/persistence#tab-closed) closed during a write, which may be done or not    |
 | `refresh-failed` | `refresh()` could not [load the table again](/guide/loading-data#loading-newer-data). The original error is in `cause` |
 | `unknown-table`  | `refresh()` got a name that is not in your `tables`                                                                    |
+| `row-changed`    | With [`validate: 'first'`](/guide/validation#first), the schema changed the first row                                  |
 
 A query that you cancel, or that a newer one replaces, fails with an `AbortError`, as in `fetch()`.
 
@@ -91,7 +92,7 @@ import { logQueries, provideDuckDB } from 'ngx-duckkit';
 provideDuckDB({ log: logQueries });
 ```
 
-Name your queries to find them, with the `debugName` of `sqlResource()`, `tableResource()`, `query()` and `exec()`. A line then looks like this:
+Name your queries to find them, with the `debugName` of `sqlResource()`, `tableResource()`, `query()`, `queryArrow()` and `exec()`. A line then looks like this:
 
 ```
 [ngx-duckkit] orders: 12 rows, 3.4 ms (waited 120.0 ms) SELECT * FROM orders WHERE region = ? ['EMEA']

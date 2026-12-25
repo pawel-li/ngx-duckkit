@@ -22,6 +22,7 @@ import type {
   SqlQueryInit,
   SqlRow,
   SqlRowParser,
+  SqlRowParserOptions,
   SqlRowSchema,
   StandardSchemaV1,
 } from 'ngx-duckkit';
@@ -74,14 +75,21 @@ export class DuckDBStub
   async query<T = SqlRow>(
     input: SqlQueryInit,
     parserOrOptions?: SqlRowParser<T> | QueryOptions,
-    parserOptions?: QueryOptions,
+    parserOptions?: QueryOptions & SqlRowParserOptions,
   ): Promise<T[]> {
     const [parser, options] = isParser<T>(parserOrOptions)
       ? [parserOrOptions, parserOptions]
       : [undefined, parserOrOptions];
     const request = new TestRequest(this, toSqlQuery(input), options?.changes);
     const rows = (await this.#wait(request, options?.signal)) as SqlRow[];
-    return parser ? parseRows(rows, parser, request.query) : (rows as T[]);
+    return parser
+      ? parseRows(rows, parser, request.query, parserOptions)
+      : (rows as T[]);
+  }
+
+  /** Rows are not enough to answer it: an Arrow table has a type for each column. */
+  async queryArrow(): Promise<never> {
+    throw noDuckDB();
   }
 
   async exec(
@@ -293,7 +301,7 @@ function list(calls: readonly TestCall[]): string {
 
 function noDuckDB(): Error {
   return new Error(
-    '[ngx-duckkit] provideDuckDBStub() has no DuckDB for database(), connection(), tableResource() or the SQL editor. Use provideDuckDBTesting() for this test, which runs a real one.',
+    '[ngx-duckkit] provideDuckDBStub() has no DuckDB for queryArrow(), database(), connection(), tableResource() or the SQL editor. Use provideDuckDBTesting() for this test, which runs a real one.',
   );
 }
 

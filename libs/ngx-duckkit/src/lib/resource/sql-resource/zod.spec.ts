@@ -4,6 +4,7 @@ import { patchState, signalStore, withProps, withState } from '@ngrx/signals';
 import { z } from 'zod';
 import { nodeDuckDB, startBlockingDuckDB } from '../../../testing/node-duckdb';
 import { SqlRowValidationError } from '../../core/schema/errors';
+import { sql } from '../../core/sql/sql';
 import { provideDuckDB } from '../../database/duckdb/duckdb';
 import { sqlResource } from './sql-resource';
 
@@ -88,6 +89,50 @@ describe('sqlResource with Zod', () => {
     max.set(1);
     await settle();
     expect(ducks.value()).toEqual([{ name: 'Teal' }]);
+  });
+
+  it("checks only the first row with validate: 'first', and refuses to convert it", async () => {
+    const Named = z.object({ id: z.number(), name: z.string() });
+    const query = sql`SELECT id, name FROM ducks ORDER BY id`;
+    const [all, first, dates, stripped] = TestBed.runInInjectionContext(() => [
+      sqlResource(query, Named),
+      sqlResource(query, Named, { validate: 'first', defaultValue: [] }),
+      sqlResource(sql`SELECT id, ringed_on FROM ducks ORDER BY id`, Duck, {
+        validate: 'first',
+      }),
+      sqlResource(query, z.object({ id: z.number() }), { validate: 'first' }),
+    ]);
+    await settle();
+
+    expect(all.error()).toMatchObject({ code: 'row-invalid', index: 1 });
+    expect(first.value()).toEqual([
+      { id: 1, name: 'Teal' },
+      { id: 2, name: null },
+      { id: 3, name: 'Mallard' },
+    ]);
+    for (const [resource, column] of [
+      [dates, '"ringed_on"'],
+      [stripped, '"name"'],
+    ] as const) {
+      expect(resource.error()).toMatchObject({ code: 'row-changed' });
+      expect(resource.error()?.message).toContain(column);
+    }
+  });
+
+  it('takes validate only with a schema for a list of rows', () => {
+    const query = sql`SELECT id FROM ducks`;
+    const validate = 'first' as const;
+    const calls = [
+      // @ts-expect-error There is no schema.
+      () => sqlResource(query, { validate }),
+      // @ts-expect-error It checks one row anyway.
+      () => sqlResource.first(query, Duck, { validate }),
+      // @ts-expect-error It has no schema.
+      () => sqlResource.scalar(query, { validate }),
+      // @ts-expect-error To check nothing, leave out the schema.
+      () => sqlResource(query, Duck, { validate: 'none' }),
+    ];
+    expect(calls).toHaveLength(4);
   });
 
   it('waits for async checks and transforms', async () => {

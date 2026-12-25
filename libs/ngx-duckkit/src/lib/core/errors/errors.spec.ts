@@ -28,6 +28,7 @@ describe('DUCKKIT_ERROR_CODE', () => {
       | 'unsupported-type'
       | 'too-many-columns'
       | 'row-invalid'
+      | 'row-changed'
       | 'no-provider'
       | 'destroyed'
     >();

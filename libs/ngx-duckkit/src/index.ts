@@ -27,6 +27,7 @@ export type {
   InstantiateDuckDBOptions,
 } from './lib/database/instantiate/types';
 export type {
+  DuckDBArrowTable,
   DuckDBOptions,
   DuckDBStatus,
   QueryOptions,
@@ -91,6 +92,7 @@ export { parseRows } from './lib/core/schema/schema';
 export { SqlRowValidationError } from './lib/core/schema/errors';
 export type {
   SqlRowParser,
+  SqlRowParserOptions,
   SqlRowSchema,
   StandardSchemaV1,
   StandardSchemaV1Issue,

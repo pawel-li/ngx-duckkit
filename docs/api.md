@@ -16,12 +16,13 @@ A resource with the rows of a query. `Row` is the type of one row, and `value()`
 - **`query`** is a function that returns SQL. It runs again when a signal in it changes. It gets `sql`, the [tag](/guide/queries#the-sql-tag), `table()`, which [follows a table](/guide/queries#table), and `chain()`, which [waits for another resource](/guide/queries#using-the-result-of-another-resource). Return `undefined` or `null` to run nothing. SQL that never changes needs no function: ``sqlResource(sql`FROM orders`)``.
 - **`schema`** checks the rows and gives them their type. It is a schema from Zod or a similar library, an object with `parse(row)`, or a function. See [Validating rows](/guide/validation).
 
-| Option                  | What it does                                                                                                                              |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `defaultValue`          | What `value()` is while the resource is idle or loading. `undefined` if you leave it out                                                  |
-| `keepPrevious`          | `true` keeps the last rows while a new query runs. `false` if you leave it out. See [Keeping the last rows](/guide/queries#keep-previous) |
-| `equal`                 | Compares two results. When they are equal, nothing on the page changes                                                                    |
-| `injector`, `debugName` | The same as for Angular's `resource()`. The [log](/guide/errors#log) has the name too                                                     |
+| Option                  | What it does                                                                                                                                                            |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `defaultValue`          | What `value()` is while the resource is idle or loading. `undefined` if you leave it out                                                                                |
+| `keepPrevious`          | `true` keeps the last rows while a new query runs. `false` if you leave it out. See [Keeping the last rows](/guide/queries#keep-previous)                               |
+| `equal`                 | Compares two results. When they are equal, nothing on the page changes                                                                                                  |
+| `validate`              | Only with a `schema`: `'first'` checks the first row alone, for a large result. `'all'` if you leave it out. See [Checking only the first row](/guide/validation#first) |
+| `injector`, `debugName` | The same as for Angular's `resource()`. The [log](/guide/errors#log) has the name too                                                                                   |
 
 A plain string does not compile, because someone may have put values into it. For a text that you trust as a whole, use [`toSqlQuery()`](#sql).
 
@@ -39,7 +40,7 @@ The same for one row, and for the only column of one row. See [One row, or one v
 - **`defaultValue`** is one row or value too. You also get it when the query gives no row.
 - **`equal`** compares two rows or values.
 
-The other options are those of `sqlResource()`.
+The other options are those of `sqlResource()`, without `validate`.
 
 ## tableResource() {#table-resource}
 
@@ -95,7 +96,8 @@ Inject it to write, to run a query once, or to use the DuckDB-WASM API. After th
 | Member                        | What it gives                                                                                                                                                                                                                                                                                                                                  |
 | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `query<Row>(sql, options)`    | A promise of the rows. It fails with one of the [errors](/guide/errors). With `{ signal }` you can stop waiting for it, but DuckDB [goes on](/guide/good-to-know#one-connection). With `{ changes: ['orders'] }` you say which tables it [writes to](/guide/queries#changes) With `{ debugName }` you name it for the [log](/guide/errors#log) |
-| `query(sql, schema, options)` | The same, and the [schema](#sql-resource) checks the rows and gives them their type, as in `sqlResource()`. A wrong row fails with a [`SqlRowValidationError`](/guide/errors#sqlrowvalidationerror)                                                                                                                                            |
+| `query(sql, schema, options)` | The same, and the [schema](#sql-resource) checks the rows and gives them their type, as in `sqlResource()`. A wrong row fails with a [`SqlRowValidationError`](/guide/errors#sqlrowvalidationerror). With `{ validate: 'first' }` it checks [only the first row](/guide/validation#first)                                                      |
+| `queryArrow(sql, options)`    | A promise of the Apache Arrow table, without an object for each row. It takes the same options as `query()`, and fails in the same way. See [Whole columns, with Arrow](/guide/results#arrow)                                                                                                                                                  |
 | `exec(sql, options)`          | Runs a write or [several statements](/guide/queries#several-statements). Its promise gives no rows. It takes the same options as `query()`, and fails in the same way                                                                                                                                                                          |
 | `toFile(sql, name, options)`  | A promise of the rows as a `File`: CSV, Parquet or JSON, by the end of the name. Takes a `signal` too. See [Saving rows as a file](/guide/results#to-file)                                                                                                                                                                                     |
 | `refresh(table, options)`     | Loads one of your `tables` again, and replaces it. See [Loading newer data](/guide/loading-data#loading-newer-data). A table with `incremental()` gets [only what changed](/guide/loading-data#incremental), unless you add `{ full: true }`                                                                                                   |
@@ -131,11 +133,11 @@ Inject it to write, to run a query once, or to use the DuckDB-WASM API. After th
 
 ## Rows {#other-exports}
 
-| Export                            | What it does                                                                                                                                                                         |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `parseRows(rows, schema, query?)` | Checks rows from a connection of your own, as `sqlResource()` and `DuckDB.query()` do. Gives a promise when the schema has async checks. Its error names the `query` if you give one |
-| `tableToRows(table, bigint?)`     | Makes plain rows from an Arrow table of DuckDB-WASM                                                                                                                                  |
-| `tableToColumns(table, bigint?)`  | The names and types of its columns. See [Results](/guide/results#columns)                                                                                                            |
+| Export                                      | What it does                                                                                                                                                                                                            |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `parseRows(rows, schema, query?, options?)` | Checks rows from a connection of your own, as `sqlResource()` and `DuckDB.query()` do. Gives a promise when the schema has async checks. Its error names the `query` if you give one. Takes `{ validate: 'first' }` too |
+| `tableToRows(table, bigint?)`               | Makes plain rows from an Arrow table of DuckDB-WASM                                                                                                                                                                     |
+| `tableToColumns(table, bigint?)`            | The names and types of its columns. See [Results](/guide/results#columns)                                                                                                                                               |
 
 ## Errors
 
@@ -196,8 +198,8 @@ What `expectOne()` and `match()` give has these:
 | Table resources | `TableResourceSource`, `TableResourceData`, `TableResourceOptions`, `TableResourceRef`                                                                                                                            |
 | SQL             | `SqlTag`, `SqlQuery`, `SqlQueryInit`, `SqlInput`, `SqlParam`, `SqlValue`                                                                                                                                          |
 | Rows            | `SqlRow`, `SqlColumn`, `SqlColumnType`, `BigIntMode`, `ArrowTable`                                                                                                                                                |
-| Schemas         | `SqlRowParser`, `SqlRowSchema`, `StandardSchemaV1`, `StandardSchemaV1Issue`                                                                                                                                       |
-| Database        | `DuckDBOptions`, `DuckDBInitContext`, `DuckDBStatus`, `DownloadProgress`, `QueryOptions`, `QueryLogEntry`, `RefreshOptions`, `InstantiateDuckDBOptions`, `DuckDBStorage`, `OpfsOptions`                           |
+| Schemas         | `SqlRowParser`, `SqlRowParserOptions`, `SqlRowSchema`, `StandardSchemaV1`, `StandardSchemaV1Issue`                                                                                                                |
+| Database        | `DuckDBOptions`, `DuckDBArrowTable`, `DuckDBInitContext`, `DuckDBStatus`, `DownloadProgress`, `QueryOptions`, `QueryLogEntry`, `RefreshOptions`, `InstantiateDuckDBOptions`, `DuckDBStorage`, `OpfsOptions`       |
 | Tables          | `DuckDBTables`, `DuckDBTableOptions`, `DuckDBIncrementalRefresh`, `IncrementalOptions`, `DuckDBTableSource`, `DuckDBTableLoader`, `DuckDBTableContext`, `DuckDBTableFile`, `DuckDBTableFormat`, `FromHttpOptions` |
 | Errors          | `DuckkitErrorCode`, `DuckDBStartErrorCode`, `SqlResultErrorCode`                                                                                                                                                  |
 | Testing         | `DuckDBTestingOptions`, `DuckDBRequestMatch`, `DuckDBTestRequest`, `DuckDBQueryErrorInit`, `DuckDBTestRefresh`                                                                                                    |

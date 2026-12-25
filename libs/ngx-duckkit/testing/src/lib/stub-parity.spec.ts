@@ -178,6 +178,34 @@ describe('the stub and a real DuckDB', () => {
       }
     }));
 
+  it.each<[string, string, SqlRowParser<unknown>]>([
+    ['passes', 'on', (row) => ({ ...row })],
+    ['refuses', 'a changed', (row) => ({ ...row, id: 0 })],
+    [
+      'refuses',
+      'a wrong',
+      plainStandardSchema(() => ({ issues: [{ message: 'no' }] })),
+    ],
+  ])("%s %s first row with validate: 'first'", (_, __, parser) =>
+    both(orders, async ({ duckdb, answer, see }) => {
+      const parse = vi.fn(typeof parser === 'function' ? parser : undefined);
+      const query = duckdb.query(
+        toSqlQuery('FROM orders, range(2)'),
+        typeof parser === 'function' ? parse : parser,
+        { validate: 'first' },
+      );
+      const done = query.catch(fieldsOf);
+      const row = { id: 1, region: 'EMEA' };
+      answer((stub) =>
+        stub.expectOne('orders').flush([
+          { ...row, range: 0 },
+          { ...row, range: 1 },
+        ]),
+      );
+      see(await done, parse.mock.calls.length);
+    }),
+  );
+
   it('give nothing for exec(), and say that a table changed', () =>
     both(orders, async ({ duckdb, answer, see }) => {
       const write = duckdb.exec(

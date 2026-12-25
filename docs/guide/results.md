@@ -93,6 +93,42 @@ It says what you get in JavaScript, not DuckDB's own type. A `UUID` is a `'strin
 
 The [SQL editor](/components/sql-editor#columns) gives you the same list as `runner.columns()`.
 
+## Large results {#large-results}
+
+DuckDB runs in the background, but its rows become objects in the page. While that happens, the page does not react, and a schema that checks each row makes it longer. So first ask for less: add things up in SQL, and select only the columns that you show. After that, it depends on what the rows are for:
+
+| You want to                                   | Use                                                                             |
+| --------------------------------------------- | ------------------------------------------------------------------------------- |
+| show a list or a table                        | [pages](#pages)                                                                 |
+| have all rows as objects, checked by a schema | [`validate: 'first'`](/guide/validation#first), which checks only the first row |
+| draw a chart, or fill a grid that takes Arrow | [`queryArrow()`](#arrow), which makes no objects                                |
+| save the rows, or send them to a server       | [`toFile()`](#to-file), which writes the file in the background                 |
+
+### Pages {#pages}
+
+Get one page with `LIMIT` and `OFFSET`, and the number of rows with a second query:
+
+<Example name="guide/pages" />
+
+- **End `ORDER BY` with a column that is unique**, such as `id`. Without it, rows with the same amount can change places between two queries. Then a row shows on two pages, and another on none.
+- `keepPrevious` leaves the old page there until the new one arrives.
+- The count runs only when the filter changes, and not for each page.
+- For a search box with pages, see [Search with pages](/examples/order-search).
+
+### Whole columns, with Arrow {#arrow}
+
+`DuckDB.queryArrow()` gives you the [Apache Arrow](https://arrow.apache.org/docs/js/) table that DuckDB returns. A column of numbers is then one typed array, which many chart libraries take as it is:
+
+<Example name="guide/arrow" />
+
+It takes the same options as `query()` and fails in the same way. But nothing converts the values:
+
+- **Cast a `DECIMAL` to `DOUBLE`.** Arrow has it without its point, so 12.34 is 1234. A `BIGINT` is a `bigint`, so cast that too if you want a `number`.
+- **Leave out `NULL`** with a `WHERE`, or replace it with `coalesce()`. In a typed array it looks like any other number.
+- Take a column with `getChild('amount')?.toArray()`. Calling `get(i)` for each row is much slower.
+- `tableToRows(table)` makes the rows that `query()` gives, and [`tableToColumns(table)`](#columns) says what is in the table.
+- You need not install `apache-arrow`. It comes with DuckDB-WASM, and the table has its types.
+
 ## Saving rows as a file {#to-file}
 
 `toFile()` runs a query and gives you its rows as a `File`. The end of the name says what it becomes: `.csv`, `.tsv`, `.parquet`, `.json`, `.jsonl` or `.ndjson`.

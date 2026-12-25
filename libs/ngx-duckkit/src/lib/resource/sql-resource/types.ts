@@ -5,7 +5,11 @@ import {
   ValueEqualityFn,
 } from '@angular/core';
 import { SqlRow } from '../../core/rows/types';
-import { SqlRowParser, StandardSchemaV1 } from '../../core/schema/types';
+import {
+  SqlRowParser,
+  SqlRowParserOptions,
+  StandardSchemaV1,
+} from '../../core/schema/types';
 import { SqlQuery, SqlQueryInit, SqlTag } from '../../core/sql/types';
 
 /**
@@ -92,22 +96,24 @@ export interface SqlResourceFn {
   <T>(
     query: SqlResourceQuery,
     schema: StandardSchemaV1<unknown, T>,
-    options: SqlResourceOptions<T> & { defaultValue: NoInfer<T[]> },
+    options: SqlResourceOptions<T> &
+      SqlRowParserOptions & { defaultValue: NoInfer<T[]> },
   ): ResourceRef<T[]>;
   <T>(
     query: SqlResourceQuery,
     schema: StandardSchemaV1<unknown, T>,
-    options?: SqlResourceOptions<T>,
+    options?: SqlResourceOptions<T> & SqlRowParserOptions,
   ): ResourceRef<T[] | undefined>;
   <T>(
     query: SqlResourceQuery,
     parse: SqlRowParser<T>,
-    options: SqlResourceOptions<T> & { defaultValue: NoInfer<T[]> },
+    options: SqlResourceOptions<T> &
+      SqlRowParserOptions & { defaultValue: NoInfer<T[]> },
   ): ResourceRef<T[]>;
   <T>(
     query: SqlResourceQuery,
     parse: SqlRowParser<T>,
-    options?: SqlResourceOptions<T>,
+    options?: SqlResourceOptions<T> & SqlRowParserOptions,
   ): ResourceRef<T[] | undefined>;
   <Row = SqlRow>(
     query: SqlResourceQuery,
