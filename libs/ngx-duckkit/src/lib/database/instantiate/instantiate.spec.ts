@@ -365,7 +365,11 @@ describe('instantiateDuckDB', () => {
 
   // DuckDB-WASM leaves the error of the download inside the worker, so the page hears nothing.
   describe('when the .wasm file does not arrive', () => {
-    const url = absolute('duckdb/duckdb-eh.wasm');
+    // The build that runs here: `base` from DuckDB 2 on, and `eh` before.
+    const build = duckdbDistFiles().includes('duckdb-base.wasm')
+      ? 'base'
+      : 'eh';
+    const url = absolute(`duckdb/duckdb-${build}.wasm`);
     /** The smallest module there is, and one that ends in the middle of a section. */
     const MODULE = Uint8Array.of(0, 0x61, 0x73, 0x6d, 1, 0, 0, 0);
     const CUT = Uint8Array.of(...MODULE, 1, 5, 1);

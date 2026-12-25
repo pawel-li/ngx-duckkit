@@ -78,7 +78,7 @@ With `sqlRunner({ timeout: 10_000 })`, a statement that takes longer than 10 sec
 
 - Each statement has the whole time. After one that takes too long, those that follow do not run.
 - DuckDB stops, and undoes what that statement wrote. This works for statements that write too, unlike `cancel()`. What the statements before it did stays.
-- What [cannot be stopped](#cancel) goes on, and a write with `RETURNING` is then done all the same. The error is there at once, but the next run waits until DuckDB is done. A transaction is rolled back then.
+- What [cannot be stopped](#cancel) goes on, and a write with `RETURNING` is then done all the same. Now and then, DuckDB also takes a `CREATE TABLE … AS` in one step, and runs it to its end. The error is there at once, but the next run waits until DuckDB is done. A transaction is rolled back then.
 
 ### Columns {#columns}
 

@@ -298,10 +298,11 @@ export class DuckDB {
    * alone, one that cannot become rows is no error. After a `timeout`, DuckDB goes on with it all.
    *
    * A script is not one transaction. When a statement fails, DuckDB keeps what those before it did,
-   * and runs none after it. With a syntax error anywhere, it runs none at all. If the script had a
-   * `BEGIN`, that stays open, and every later query of the app is in it. Nor may a `BEGIN` and its
-   * `COMMIT` be in two calls, as other queries run in between. For all or nothing, use a connection
-   * of your own, from `database()`.
+   * and runs none after it. With a syntax error, DuckDB 1 runs none at all, and DuckDB 2 those before
+   * it. If the script had a `BEGIN`, that stays open, and every later query of the app is in it: with
+   * DuckDB 2 they all fail until a `ROLLBACK`. Nor may a `BEGIN` and its `COMMIT` be in two calls, as
+   * other queries run in between. For all or nothing, use a connection of your own, from
+   * `database()`.
    *
    * DuckDB takes values for one statement at a time. So a script with `${…}` rejects, and runs
    * nothing.

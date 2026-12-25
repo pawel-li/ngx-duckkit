@@ -53,11 +53,11 @@ Tables that you made later are gone, and so are changes to your `tables`. That i
 
 `DuckDB.connection()` gives the connection that all queries share, and `exec()` runs on it too. A `SET` or a `USE` on it changes every query in the app. For a transaction, this is what is safe:
 
-| Transaction                             | Safe?                                                                                                                                                                            |
-| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `BEGIN` and `COMMIT` in two calls       | No. Queries of others run in between, and are in your transaction. A `ROLLBACK` undoes their writes too                                                                          |
-| All of it in one `exec()`               | Only while nothing fails. No other query runs in between. But when a statement fails, the transaction stays open, and every later query is in it until somebody sends `ROLLBACK` |
-| On a connection of your own, as follows | Yes                                                                                                                                                                              |
+| Transaction                             | Safe?                                                                                                                                                                                                                     |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `BEGIN` and `COMMIT` in two calls       | No. Queries of others run in between, and are in your transaction. A `ROLLBACK` undoes their writes too                                                                                                                   |
+| All of it in one `exec()`               | Only while nothing fails. No other query runs in between. But when a statement fails, the transaction stays open, and every later query is in it until somebody sends `ROLLBACK`. With DuckDB 2, they all fail until then |
+| On a connection of your own, as follows | Yes                                                                                                                                                                                                                       |
 
 So open your own, and close it at the end:
 

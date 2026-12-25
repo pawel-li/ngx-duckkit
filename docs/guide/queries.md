@@ -174,7 +174,7 @@ A resource is for reading. To write, inject `DuckDB`, and say in `changes` which
 `exec()` also takes a text with several statements, separated by `;`. They run one after the other, but not as one transaction:
 
 - When one fails, DuckDB keeps what those before it did, and does not run those after it. Resources that follow `changes` run again then too.
-- With a syntax error anywhere, it runs none of them.
+- With a syntax error anywhere, DuckDB 1 runs none of them. DuckDB 2 runs those before the error.
 - They cannot have values: DuckDB takes those for one statement at a time. With a `${…}` in the text, `exec()` fails, and runs nothing.
 - For all or nothing, use [a connection of your own](/guide/good-to-know#connection-is-shared), and not a `BEGIN` in `exec()`.
 

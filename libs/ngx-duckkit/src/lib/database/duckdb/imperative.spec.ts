@@ -20,6 +20,7 @@ import { Subject, finalize, from, switchMap } from 'rxjs';
 import { z } from 'zod';
 import {
   NodeDuckDBCalls,
+  duckdbDistFiles,
   nodeDuckDB,
   startBlockingDuckDB,
   startWorkerDuckDB,
@@ -41,6 +42,9 @@ import { DuckDBArrowTable } from './types';
 
 // Some of the tests start DuckDB in a worker, which takes seconds on a busy machine.
 vi.setConfig({ testTimeout: 30_000 });
+
+/** It ships another build than the versions before. */
+const IS_DUCKDB_2 = duckdbDistFiles().includes('duckdb-base.wasm');
 
 const Duck = z.object({
   id: z.number().int(),
@@ -513,12 +517,12 @@ describe('DuckDB, called from code', () => {
       expect(await names()).toEqual(['Teal']);
     });
 
-    it('runs nothing of a script with a syntax error, wherever it is', async () => {
+    it('runs nothing of a script with a syntax error, or from DuckDB 2 on what is before it', async () => {
       await expect(
         duckdb.exec(sql`DELETE FROM ducks; DELETE FORM ducks`),
       ).rejects.toMatchObject({ kind: 'Parser' });
 
-      expect(await readNames()).toEqual(['Mallard', 'Teal']);
+      expect(await readNames()).toEqual(IS_DUCKDB_2 ? [] : ['Mallard', 'Teal']);
     });
 
     it('runs nothing of a script with values, as DuckDB takes them for one statement', async () => {
@@ -544,9 +548,16 @@ describe('DuckDB, called from code', () => {
           sql`BEGIN; DELETE FROM ducks WHERE id = 1; DELETE FROM missing; COMMIT`,
         ),
       ).rejects.toMatchObject({ identifier: 'missing' });
-      // As the docs warn: this one is in it too, so it goes as well.
-      await duckdb.exec(sql`DELETE FROM ducks`);
-      expect(await readNames()).toEqual([]);
+      // As the docs warn: this one is in it too, so it goes as well, or fails from DuckDB 2 on.
+      const next = duckdb.exec(sql`DELETE FROM ducks`);
+      if (IS_DUCKDB_2) {
+        await expect(next).rejects.toMatchObject({
+          message: expect.stringMatching(/transaction is aborted/),
+        });
+      } else {
+        await next;
+        expect(await readNames()).toEqual([]);
+      }
 
       await duckdb.exec(sql`ROLLBACK`);
       expect(await readNames()).toEqual(['Mallard', 'Teal']);
