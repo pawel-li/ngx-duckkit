@@ -193,7 +193,7 @@ test('has its styles: Tailwind finds the classes in the packages', async ({
 });
 
 for (const [moment, sent] of [
-  ['takes the file', 'REGISTER_FILE_BUFFER'],
+  ['takes the file', 'REGISTER_FILE_HANDLE'],
   ['makes the table', 'CREATE TABLE'],
 ]) {
   test(`fails an import, and takes the next, when the worker crashes as it ${moment}`, async ({
