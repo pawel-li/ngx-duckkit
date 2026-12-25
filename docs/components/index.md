@@ -72,3 +72,23 @@ Then leave `theme.css` out. Add the `@source` line for each package, and the col
 ```
 
 :::
+
+## Labels {#labels}
+
+The styled components speak English. For another language, or for other words, provide labels. Each component has its own:
+
+| Component        | Function                    | Type               |                                                 |
+| ---------------- | --------------------------- | ------------------ | ----------------------------------------------- |
+| `dk-sql-editor`  | `provideSqlEditorLabels()`  | `SqlEditorLabels`  | [Example](/components/sql-editor#editor-labels) |
+| `dk-schema-tree` | `provideSchemaTreeLabels()` | `SchemaTreeLabels` | [Example](/components/schema-tree#tree-labels)  |
+| `dk-file-upload` | `provideFileUploadLabels()` | `FileUploadLabels` | [Example](/components/upload#upload-labels)     |
+
+- Put it in `app.config.ts` for the whole app, or in the `providers` of a component for the ones inside it.
+- Labels that you leave out stay English. Give your object the type, as in the examples, and TypeScript names the ones that are missing.
+- When people can change the language, give a function. It can use `inject()` and read signals, and the text on the page follows them.
+- A label with a number gets it twice: as a number, to choose the plural, and as text. The text is written for Angular's `LOCALE_ID`, which cannot change while the app runs. If your language can, write the number yourself.
+- The headless directives have no words of their own.
+
+::: details What stays English?
+The messages of DuckDB and of ngx-duckkit, such as the one under the SQL editor. They say what is wrong with the SQL or the file, and can change with a version. To show words of your own, choose them by the `code` of the error, and for wrong SQL by its `kind`: see [Errors](/guide/errors).
+:::

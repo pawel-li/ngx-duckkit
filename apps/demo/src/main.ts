@@ -22,6 +22,7 @@ const EXAMPLES: Record<string, () => Promise<object>> = {
   'components/cancel': () => import('./app/components/cancel'),
   'components/columns': () => import('./app/components/columns'),
   'components/dropzone': () => import('./app/components/dropzone'),
+  'components/editor-labels': () => import('./app/components/editor-labels'),
   'components/file-upload': () => import('./app/components/file-upload'),
   'components/headless-editor': () =>
     import('./app/components/headless-editor'),
@@ -29,6 +30,8 @@ const EXAMPLES: Record<string, () => Promise<object>> = {
   'components/schema-tree': () => import('./app/components/schema-tree'),
   'components/sql-editor': () => import('./app/components/sql-editor'),
   'components/styles': () => import('./app/components/styles'),
+  'components/tree-labels': () => import('./app/components/tree-labels'),
+  'components/upload-labels': () => import('./app/components/upload-labels'),
   'components/upload-options': () => import('./app/components/upload-options'),
   'demo/orders-explorer': () => import('./app/demo/orders-explorer'),
   'examples/csv-viewer': () => import('./app/examples/csv-viewer'),

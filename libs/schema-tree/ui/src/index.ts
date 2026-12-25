@@ -1,2 +1,6 @@
-export { DkSchemaTreeActions, SchemaTree } from './schema-tree';
-export type { SchemaTreePart } from './schema-tree';
+export {
+  DkSchemaTreeActions,
+  SchemaTree,
+  provideSchemaTreeLabels,
+} from './schema-tree';
+export type { SchemaTreeLabels, SchemaTreePart } from './schema-tree';

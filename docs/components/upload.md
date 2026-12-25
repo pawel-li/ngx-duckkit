@@ -30,6 +30,14 @@ Then [set up the styles](/components/#styles).
 
 What you put between the tags replaces the text under the button.
 
+### Labels {#upload-labels}
+
+`provideFileUploadLabels()` puts the words of the upload in another language. Here, `Intl.PluralRules` of the browser chooses the plural:
+
+<Example name="components/upload-labels" live />
+
+Why a file or a row could not be read comes from DuckDB, and [stays English](/components/#labels).
+
 ## fileImports() {#fileimports}
 
 This is the part that makes the tables. Give it options here:

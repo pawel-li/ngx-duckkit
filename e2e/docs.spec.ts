@@ -399,6 +399,15 @@ const CHECKS: Record<string, (live: Locator) => Promise<void>> = {
     ]);
     await expect(rows(live).last()).toHaveText(/\w{3} \d+, 2026/);
   },
+  'components/editor-labels': async (live) => {
+    await expect(live.getByLabel('Zapytanie SQL')).toBeVisible();
+    await press(live, 'English');
+    await expect(live.getByLabel('SQL', { exact: true })).toBeVisible();
+    await press(live, 'Polski');
+    await live.getByLabel('Zapytanie SQL').fill('SELECT nope');
+    await press(live, 'Uruchom');
+    await expect(alert(live)).toHaveText(/nope/);
+  },
   'components/headless-editor': async (live) => {
     await press(live, 'Go');
     await expect(live.getByText('100 rows')).toBeVisible();
@@ -407,6 +416,11 @@ const CHECKS: Record<string, (live: Locator) => Promise<void>> = {
     await live.getByRole('treeitem', { name: 'orders' }).click();
     await press(live, 'Count');
     await expect(live.getByText('main.orders has 100000 rows')).toBeVisible();
+  },
+  'components/tree-labels': async (live) => {
+    await expect(live.getByRole('tree', { name: 'Tabele' })).toBeVisible();
+    await live.getByRole('searchbox', { name: 'Szukaj tabel' }).fill('zzz');
+    await expect(live.getByText('Nic nie pasuje do „zzz”.')).toBeVisible();
   },
   'components/headless-tree': async (live) => {
     const before = await live.getByRole('treeitem').count();
@@ -418,6 +432,18 @@ const CHECKS: Record<string, (live: Locator) => Promise<void>> = {
     await expect(
       live.getByRole('treeitem', { name: 'q1_sales' }),
     ).toBeVisible();
+  },
+  'components/upload-labels': async (live) => {
+    await pick(
+      live,
+      'Dodaj pliki',
+      { name: 'stawy.csv', text: 'id\n1\n2' },
+      { name: 'photo.png', text: '' },
+    );
+    await expect(live.getByText('2 wiersze')).toBeVisible();
+    await expect(live.getByText('photo.png: nie można')).toBeVisible();
+    await press(live, 'Usuń z listy: stawy.csv');
+    await expect(live.getByText('2 wiersze')).toHaveCount(0);
   },
   'components/upload-options': async (live) => {
     await pick(live, 'Add files', { name: 'ducks.log', text: 'id\n1\n2' });

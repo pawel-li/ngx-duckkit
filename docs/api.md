@@ -147,6 +147,16 @@ Inject it to write, to run a query once, or to use the DuckDB-WASM API. After th
 
 `DuckkitError`, `DuckDBStartError`, `SqlQueryError`, `SqlResultError`, `SqlRowValidationError`, `isDuckkitError()` and `DUCKKIT_ERROR_CODE`. See [Errors](/guide/errors).
 
+## Labels of the components {#labels}
+
+| Export                            | From                         | What it does                                                                         |
+| --------------------------------- | ---------------------------- | ------------------------------------------------------------------------------------ |
+| `provideSqlEditorLabels(labels)`  | `ngx-duckkit-sql-editor/ui`  | The words of `dk-sql-editor`. See [its labels](/components/sql-editor#editor-labels) |
+| `provideSchemaTreeLabels(labels)` | `ngx-duckkit-schema-tree/ui` | The words of `dk-schema-tree`. See [its labels](/components/schema-tree#tree-labels) |
+| `provideFileUploadLabels(labels)` | `ngx-duckkit-upload/ui`      | The words of `dk-file-upload`. See [its labels](/components/upload#upload-labels)    |
+
+They take an object, or a function that can read signals and use `inject()`. See [Labels](/components/#labels).
+
 ## Commands {#commands}
 
 These are for the Angular CLI.
@@ -207,6 +217,7 @@ What `expectOne()` and `match()` give has these:
 | Database        | `DuckDBOptions`, `DuckDBArrowTable`, `DuckDBInitContext`, `DuckDBStatus`, `DownloadProgress`, `QueryOptions`, `QueryLogEntry`, `RefreshOptions`, `InstantiateDuckDBOptions`, `DuckDBStorage`, `OpfsOptions`                                                                      |
 | Tables          | `DuckDBTables`, `DuckDBTableOptions`, `DuckDBIncrementalRefresh`, `IncrementalOptions`, `DuckDBTableSource`, `DuckDBTableLoader`, `DuckDBTableContext`, `DuckDBTableFile`, `DuckDBTableFormat`, `FromHttpOptions`, `CsvLoadOptions`, `CsvOptions`, `RejectedRows`, `RejectedRow` |
 | Errors          | `DuckkitErrorCode`, `DuckDBStartErrorCode`, `SqlResultErrorCode`                                                                                                                                                                                                                 |
+| Labels          | `SqlEditorLabels`, `SchemaTreeLabels`, `FileUploadLabels`, each from the `/ui` of its package                                                                                                                                                                                    |
 | Testing         | `DuckDBTestingOptions`, `DuckDBRequestMatch`, `DuckDBTestRequest`, `DuckDBQueryErrorInit`, `DuckDBTestRefresh`                                                                                                                                                                   |
 
 :::

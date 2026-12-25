@@ -1,13 +1,21 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  InjectionToken,
+  Injector,
+  Provider,
+  Signal,
   booleanAttribute,
   computed,
+  inject,
   input,
   model,
   output,
+  runInInjectionContext,
+  signal,
   viewChild,
 } from '@angular/core';
+import { EditorState } from '@codemirror/state';
 import {
   DkEditor,
   SqlCompletion,
@@ -18,6 +26,47 @@ import { twMerge } from 'tailwind-merge';
 
 /** The parts of the component that `classes` can restyle. */
 export type SqlEditorPart = 'toolbar' | 'run' | 'editor' | 'error';
+
+/** The words of the component. */
+export interface SqlEditorLabels {
+  /** The Run button, and what it says while a query runs. */
+  readonly run: string;
+  readonly running: string;
+  /** In an empty editor. The `placeholder` input wins over it. */
+  readonly placeholder: string;
+  /** The name of the editor for screen readers. The `label` input wins over it. */
+  readonly label: string;
+  /** For screen readers: the name of the list of suggestions. */
+  readonly completions: string;
+  /** For screen readers: said when someone deletes what they selected. */
+  readonly selectionDeleted: string;
+}
+
+/**
+ * Gives `<dk-sql-editor>` words in another language. Labels that you leave out stay English. A function can
+ * read signals and use `inject()`: the text on the page follows the signals.
+ *
+ * @example
+ * ```ts
+ * provideSqlEditorLabels(() => (inject(Language).current() === 'pl' ? POLISH : {}));
+ * ```
+ */
+export function provideSqlEditorLabels(
+  labels: Partial<SqlEditorLabels> | (() => Partial<SqlEditorLabels>),
+): Provider {
+  return {
+    provide: LABELS,
+    useFactory: () => {
+      const injector = inject(Injector);
+      return computed(() => ({
+        ...ENGLISH,
+        ...(typeof labels === 'function'
+          ? runInInjectionContext(injector, labels)
+          : labels),
+      }));
+    },
+  };
+}
 
 /**
  * An SQL editor with a toolbar and a Run button. Content goes into the toolbar.
@@ -48,24 +97,26 @@ export type SqlEditorPart = 'toolbar' | 'run' | 'editor' | 'error';
         >
           <path d="M2 1.5v9L10.5 6z" />
         </svg>
-        {{ running() ? 'Running…' : 'Run' }}
+        {{ running() ? labels().running : labels().run }}
       </button>
     </div>
     <div
       dkEditor
+      dir="ltr"
       #editor="dkEditor"
       data-slot="editor"
       [class]="part('editor')"
       [(value)]="value"
       [completion]="completion()"
       [error]="error()"
-      [placeholder]="placeholder()"
-      [label]="label()"
+      [placeholder]="placeholder() ?? labels().placeholder"
+      [label]="label() ?? labels().label"
+      [extensions]="phrases()"
       [readOnly]="readOnly()"
       (run)="onRun($event)"
     ></div>
     @if (error(); as error) {
-      <p role="alert" data-slot="error" [class]="part('error')">
+      <p role="alert" dir="auto" data-slot="error" [class]="part('error')">
         {{ error.message }}
       </p>
     }
@@ -79,8 +130,9 @@ export class SqlEditor {
   readonly error = input<SqlEditorError | undefined>(undefined);
   readonly running = input(false, { transform: booleanAttribute });
   readonly readOnly = input(false, { transform: booleanAttribute });
-  readonly placeholder = input('SELECT …');
-  readonly label = input('SQL');
+  /** In place of the ones in the labels. */
+  readonly placeholder = input<string>();
+  readonly label = input<string>();
   /** Classes for the component itself. They win over the ones here. */
   readonly userClass = input('', { alias: 'class' });
   /** Classes for its parts, which win over the ones here. */
@@ -91,6 +143,15 @@ export class SqlEditor {
   /** The headless editor inside, for `insert()`, `focus()` and the CodeMirror view. */
   readonly editor = viewChild.required(DkEditor);
 
+  protected readonly labels = inject(LABELS);
+  /** What CodeMirror says by itself. */
+  protected readonly phrases = computed(() => {
+    const { completions, selectionDeleted } = this.labels();
+    return EditorState.phrases.of({
+      Completions: completions,
+      'Selection deleted': selectionDeleted,
+    });
+  });
   protected readonly root = computed(() =>
     twMerge(
       'flex min-h-40 flex-col overflow-hidden rounded-lg border border-border bg-background text-foreground',
@@ -130,3 +191,16 @@ const STYLES: Record<SqlEditorPart, string> = {
   error:
     'max-h-32 overflow-auto border-t border-destructive/30 bg-destructive/10 px-3 py-2 font-mono text-xs whitespace-pre-wrap text-destructive',
 };
+
+const ENGLISH: SqlEditorLabels = {
+  run: 'Run',
+  running: 'Running…',
+  placeholder: 'SELECT …',
+  label: 'SQL',
+  completions: 'Completions',
+  selectionDeleted: 'Selection deleted',
+};
+
+const LABELS = new InjectionToken<Signal<SqlEditorLabels>>('SqlEditorLabels', {
+  factory: () => signal(ENGLISH),
+});

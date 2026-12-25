@@ -106,10 +106,18 @@ What people do in the editor does not change the queries of your app:
 | `running`              | Turns the button and the keys off                                                                                                        |
 | `[completion]`         | Names to suggest: `{ orders: ['id', 'amount'] }`, or [`schema.completion()`](/components/schema-tree#databaseschema) for all your tables |
 | `readOnly`             | Shows the text, but nobody can change it                                                                                                 |
-| `placeholder`, `label` | The text in an empty editor, and its name for screen readers                                                                             |
+| `placeholder`, `label` | The text in an empty editor, and its name for screen readers. They win over the [labels](#editor-labels)                                 |
 | `class`, `[classes]`   | Classes for the editor, and for its parts: `toolbar`, `run`, `editor` and `error`                                                        |
 
 What you put between the tags goes into the toolbar, before the Run button.
+
+### Labels {#editor-labels}
+
+`provideSqlEditorLabels()` puts the words of the editor in another language. This one can switch while it runs:
+
+<Example name="components/editor-labels" live />
+
+The message of an error comes from DuckDB, and [stays English](/components/#labels).
 
 ## Headless: dkEditor {#headless-dkeditor}
 
@@ -128,6 +136,8 @@ It has the inputs of `dk-sql-editor`, without `running` and `classes`. And it ha
 | `[extensions]` | More [CodeMirror extensions](https://codemirror.net/docs/extensions/). They win over the ones it has. Keep the list in a field, so it stays the same |
 
 The words of the SQL have classes for your colors: `tok-keyword`, `tok-string`, `tok-number`, `tok-typeName` and `tok-comment`.
+
+For the few words that CodeMirror says to screen readers, add [`EditorState.phrases`](https://codemirror.net/examples/translate/) to `extensions`.
 
 The Tab key leaves the editor, which people who only use a keyboard need. To indent with it, add `keymap.of([indentWithTab])` from CodeMirror to `extensions`.
 

@@ -1,7 +1,12 @@
-import { Component, signal } from '@angular/core';
+import { Component, LOCALE_ID, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import axe from 'axe-core';
 import { SchemaNode, toSchemaTree } from 'ngx-duckkit-schema-tree';
-import { DkSchemaTreeActions, SchemaTree } from './schema-tree';
+import {
+  DkSchemaTreeActions,
+  SchemaTree,
+  provideSchemaTreeLabels,
+} from './schema-tree';
 
 const row = (table: string, column: string) => ({
   database: 'memory',
@@ -48,6 +53,9 @@ class Host {
     this.acted.push(node.name);
   }
 }
+
+/** jsdom does not draw, so the contrast of colors is checked in e2e. */
+const NO_COLORS = { rules: { 'color-contrast': { enabled: false } } };
 
 describe('SchemaTree', () => {
   let fixture: ComponentFixture<Host>;
@@ -234,5 +242,102 @@ describe('SchemaTree', () => {
     const root = fixture.nativeElement.querySelector('dk-schema-tree');
     expect(root.classList).toContain('text-lg');
     expect(root.classList).not.toContain('text-sm');
+  });
+});
+
+describe('SchemaTree with labels', () => {
+  const NODES = toSchemaTree([row('orders', 'id'), row('users', 'name')]);
+
+  async function show(nodes = NODES, ...providers: unknown[]) {
+    TestBed.configureTestingModule({ providers });
+    const fixture = TestBed.createComponent(SchemaTree);
+    fixture.componentRef.setInput('nodes', nodes);
+    fixture.componentRef.setInput('filterable', true);
+    document.body.append(fixture.nativeElement);
+    await fixture.whenStable();
+    const find = (selector: string): HTMLElement =>
+      fixture.nativeElement.querySelector(selector);
+    const filter = async (text: string) => {
+      const field = find('input') as HTMLInputElement;
+      field.value = text;
+      field.dispatchEvent(new Event('input'));
+      await fixture.whenStable();
+    };
+    return { fixture, find, filter };
+  }
+  afterEach(() => document.body.replaceChildren());
+
+  it('speaks English without them, with the numbers of LOCALE_ID', async () => {
+    const { find } = await show(NODES, {
+      provide: LOCALE_ID,
+      useValue: 'de_DE',
+    });
+    expect(find('[role=tree]').ariaLabel).toBe('Tables');
+    expect(find('input').ariaLabel).toBe('Filter tables and columns');
+    expect(find('[data-slot=detail]').textContent).toBe('1.200');
+  });
+
+  it('has one for every word, and follows the language of the app', async () => {
+    const polish = signal(true);
+    const { fixture, find, filter } = await show(
+      NODES,
+      provideSchemaTreeLabels(() =>
+        polish()
+          ? {
+              label: 'Tabele',
+              filter: 'Szukaj',
+              noMatch: (text) => `Brak: ${text}`,
+              empty: 'Pusto',
+              rowCount: (count, text) => `${text} (${count})`,
+            }
+          : {},
+      ),
+    );
+    expect(find('[role=tree]').ariaLabel).toBe('Tabele');
+    expect(find('input').ariaLabel).toBe('Szukaj');
+    expect(find('input').getAttribute('placeholder')).toBe('Szukaj');
+    expect(find('[data-slot=detail]').textContent).toBe('1,200 (1200)');
+    await filter('zzz');
+    expect(find('[data-slot=empty]').textContent.trim()).toBe('Brak: zzz');
+    fixture.componentRef.setInput('nodes', []);
+    await filter('');
+    expect(find('[data-slot=empty]').textContent.trim()).toBe('Pusto');
+
+    polish.set(false);
+    await fixture.whenStable();
+    expect(find('[data-slot=empty]').textContent.trim()).toBe('No tables yet.');
+    fixture.componentRef.setInput('label', 'Mine');
+    await fixture.whenStable();
+    expect(find('[role=tree]').ariaLabel).toBe('Mine');
+  });
+
+  it('tells a screen reader that the filter finds nothing', async () => {
+    const { find, filter } = await show();
+    // It has to be there before its text is.
+    const region = find('[aria-live=polite]');
+    await filter('zzz');
+    expect(region.textContent).toContain('Nothing matches “zzz”.');
+  });
+
+  it('has no accessibility problems axe can find', async () => {
+    const { fixture, find, filter } = await show();
+    const problems = async () =>
+      (await axe.run(fixture.nativeElement, NO_COLORS)).violations.map(
+        ({ id }) => id,
+      );
+    find('[data-kind=table]').click();
+    await fixture.whenStable();
+    expect(find('[data-kind=column]')).not.toBeNull();
+    expect(await problems()).toEqual([]);
+    await filter('zzz');
+    expect(await problems()).toEqual([]);
+  });
+
+  it('takes classes for its parts, which win over its own', async () => {
+    const { fixture, find } = await show();
+    fixture.componentRef.setInput('classes', { item: 'h-9' });
+    await fixture.whenStable();
+    expect(find('[data-slot=item]').classList).toContain('h-9');
+    expect(find('[data-slot=item]').classList).not.toContain('h-7');
   });
 });

@@ -35,6 +35,7 @@ export class Query {
 ## Make it yours
 
 - **Styled:** `ngx-duckkit-sql-editor/ui` has the component above. It uses your [Tailwind CSS 4 theme](https://pawel-li.github.io/ngx-duckkit/components/#styles) and takes `class` and `classes`.
+- **In your language:** `provideSqlEditorLabels()` [replaces the English words](https://pawel-li.github.io/ngx-duckkit/components/#labels).
 - **Copied:** `ng generate ngx-duckkit:copy sql-editor` puts its source in your app, to change as you like.
 - **Headless:** `ngx-duckkit-sql-editor` itself has no styles: the `dkEditor` directive and `sqlRunner()`.
 

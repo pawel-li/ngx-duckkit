@@ -29,6 +29,7 @@ export class Files {
 ## Make it yours
 
 - **Styled:** `ngx-duckkit-upload/ui` has the component above. It uses your [Tailwind CSS 4 theme](https://pawel-li.github.io/ngx-duckkit/components/#styles) and takes `class` and `classes`.
+- **In your language:** `provideFileUploadLabels()` [replaces the English words](https://pawel-li.github.io/ngx-duckkit/components/#labels).
 - **Copied:** `ng generate ngx-duckkit:copy upload` puts its source in your app, to change as you like.
 - **Headless:** `ngx-duckkit-upload` itself has no styles: the `dkDropzone` directive and `fileImports()`.
 
