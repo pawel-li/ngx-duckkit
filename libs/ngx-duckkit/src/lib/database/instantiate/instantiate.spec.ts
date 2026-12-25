@@ -224,6 +224,44 @@ describe('instantiateDuckDB', () => {
     expect(worker.terminated).toBe(false);
   });
 
+  describe('in a cross-origin isolated page', () => {
+    // There DuckDB-WASM takes a build with threads if it is offered one. Under DuckDB 1 that
+    // build cannot load extensions, so the defaults must not offer it.
+    beforeEach(() => {
+      vi.stubGlobal('crossOriginIsolated', true);
+    });
+
+    const ONE_THREAD = /duckdb-browser-(eh|base)\.worker\.js/;
+
+    it('would get the build with threads if the bundles had one', async () => {
+      // Without this, the two tests below could pass in a runtime that never takes it.
+      const { selectBundle } = await import('@duckdb/duckdb-wasm');
+      const threads = {
+        mainModule: 't.wasm',
+        mainWorker: 't.js',
+        pthreadWorker: 'p.js',
+      };
+      // DuckDB-WASM calls it `coi`, and `threads` from DuckDB 2 on.
+      const bundles = { ...selfHostedBundles(), coi: threads, threads };
+
+      await expect(selectBundle(bundles)).resolves.toEqual(threads);
+    });
+
+    it('runs on one thread with the files from jsDelivr', async () => {
+      await instantiateDuckDB();
+
+      expect(await workerScript(workers[0])).toMatch(ONE_THREAD);
+      expect(workers[0].messages[0].data).toEqual([expect.any(String), null]);
+    });
+
+    it('runs on one thread with self-hosted files', async () => {
+      await instantiateDuckDB({ bundles: selfHostedBundles() });
+
+      expect(workers[0].url).toMatch(ONE_THREAD);
+      expect(workers[0].messages[0].data).toEqual([expect.any(String), null]);
+    });
+  });
+
   it('opens the database with the config, when there is one', async () => {
     await instantiateDuckDB({
       bundles: selfHostedBundles(),

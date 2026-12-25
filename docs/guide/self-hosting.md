@@ -75,6 +75,16 @@ provideDuckDB({
 The files are for one version of DuckDB. After each upgrade of `@duckdb/duckdb-wasm`, run the command again. It replaces the old files.
 :::
 
+## Several threads {#threads}
+
+ngx-duckkit runs DuckDB on one thread, so your app needs no special headers.
+
+DuckDB-WASM also has a build with several threads, called `coi`. **ngx-duckkit does not support it**: with DuckDB 1, which npm installs, it cannot load the [extensions](#extensions) for Parquet and JSON files. Serving them yourself does not help.
+
+Neither `selfHostedBundles()` nor the default files from jsDelivr contain that build. So DuckDB stays on one thread even in a page that is cross-origin isolated for another reason.
+
+The build would also need such a page, made with the [COOP and COEP headers](https://web.dev/articles/coop-coep). They can break sign-in popups, and iframes, images or scripts from other sites. Do not add them for DuckDB.
+
 ## Content Security Policy
 
 If your site sends a CSP, allow these:

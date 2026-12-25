@@ -103,13 +103,13 @@ Inject it to write, to run a query once, or to use the DuckDB-WASM API. After th
 
 ## Loading and starting
 
-| Export                       | What it does                                                                                                                         |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `fromHttp(url, { format })`  | Loads a table with Angular's `HttpClient`. See [From your own API](/guide/loading-data#from-your-own-api)                            |
-| `incremental(options)`       | Has `refresh()` get only the rows of a table that changed. See [Getting only what changed](/guide/loading-data#incremental)          |
-| `opfs(name, options)`        | Keeps the database in the browser, for one tab at a time, or for all with `{ shared: true }`. See [Keeping data](/guide/persistence) |
-| `selfHostedBundles(folder)`  | Takes the files of DuckDB from your own site. See [Serving DuckDB yourself](/guide/self-hosting)                                     |
-| `instantiateDuckDB(options)` | Starts DuckDB-WASM without Angular. Takes `bundles`, `extensions`, `config`, `storage` and `logger`                                  |
+| Export                       | What it does                                                                                                                                    |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `fromHttp(url, { format })`  | Loads a table with Angular's `HttpClient`. See [From your own API](/guide/loading-data#from-your-own-api)                                       |
+| `incremental(options)`       | Has `refresh()` get only the rows of a table that changed. See [Getting only what changed](/guide/loading-data#incremental)                     |
+| `opfs(name, options)`        | Keeps the database in the browser, for one tab at a time, or for all with `{ shared: true }`. See [Keeping data](/guide/persistence)            |
+| `selfHostedBundles(folder)`  | Takes the files of DuckDB from your own site, for [one thread](/guide/self-hosting#threads). See [Serving DuckDB yourself](/guide/self-hosting) |
+| `instantiateDuckDB(options)` | Starts DuckDB-WASM without Angular. Takes `bundles`, `extensions`, `config`, `storage` and `logger`                                             |
 
 ## Rows {#other-exports}
 
