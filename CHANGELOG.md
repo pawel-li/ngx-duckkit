@@ -1,4 +1,4 @@
-## 0.4.0 (2026-12-24)
+## 0.4.0 (2026-12-25)
 
 ### 🚀 Features
 
@@ -17,6 +17,17 @@
 - **sql-editor:** cancel a query that runs, in the worker too ([b078484](https://github.com/pawel-li/ngx-duckkit/commit/b078484))
 - **testing:** load tables in provideDuckDBTesting() ([f676154](https://github.com/pawel-li/ngx-duckkit/commit/f676154))
 - **testing:** run on DuckDB 2 too, and test it in CI ([5623585](https://github.com/pawel-li/ngx-duckkit/commit/5623585))
+- `sqlResource.first()` and `sqlResource.scalar()`, for one row and one value
+- `tableResource()`: a table of a picked file, of a query or of rows that the app has, for as long as a component lives
+- `timeout` for queries and resources, and `DuckDB.restart()` for one that does not stop
+- typed CSV options, such as `delim`, `decimal_separator` and `encoding`, and `onRejectedRows` for the rows that were wrong
+- `DuckDB.exec()`, `queryArrow()`, `sqlJoin()`, `sqlLiteral()`, and `validate: 'first'` for large results
+- `provideDuckDBStub()` in `ngx-duckkit/testing`: answer the queries of a component without DuckDB
+- `log` and `debugName` show what DuckDB runs, and `download()` how far its file is
+- the progress and the errors of `HttpClient` in `fromHttp()`
+- DuckDB starts again after its worker failed, and says why a start failed
+- each option also takes `undefined`, for apps with `exactOptionalPropertyTypes`
+- **sql-editor, schema-tree, upload:** labels in your language, and better use by keyboard and screen reader
 
 ### 🩹 Fixes
 
@@ -33,10 +44,31 @@
 - **sql-editor:** a bracket in a string no longer makes the editor blame one that is not in the text ([45877d5](https://github.com/pawel-li/ngx-duckkit/commit/45877d5))
 - **upload:** read a CSV title with the delimiter in it as a title, not as a row ([74f7ff3](https://github.com/pawel-li/ngx-duckkit/commit/74f7ff3))
 - **upload:** do not rename a table because another database has one with its name ([7a3f853](https://github.com/pawel-li/ngx-duckkit/commit/7a3f853))
+- `refresh()` loads its table once when it is the call that starts DuckDB
+- a text keeps the byte order mark at its start
+- values of many MB no longer break DuckDB
+- **sql-editor:** a join with two columns of the same name works without a `limit` too
 
 ### 🔥 Performance
 
 - read rows from Arrow's buffers, about ten times as fast ([8f9cb6a](https://github.com/pawel-li/ngx-duckkit/commit/8f9cb6a))
+
+### ⚠️ What may change in your app
+
+- `fromHttp()` asks `HttpClient` for the whole response, to see its type. A hand-made fake of `HttpClient.get()` in a test must return an `HttpResponse`. `provideHttpClientTesting()` needs no change. For CSV and TSV in `tables` there is one more request, for the first 1,000 bytes.
+- A `MAP` whose keys have a `DECIMAL`, `TIME` or `INTERVAL` inside, and an infinite date in a `UNION` or as a `MAP` key, now reject with `unsupported-type`. They gave a wrong value before.
+- The transaction example of "Good to know" caught an error and said nothing. If you copied it, throw the error again after the `ROLLBACK`.
+- `refresh()` of a CSV or JSON table fails when a value does not fit the type of its column. Before, the column became text.
+- `${7} // ${2}` is `3`, as both are integers now, and a result above 2,147,483,647 is an error: write `${n}::DOUBLE` or `::BIGINT`. An invalid `Date`, an object or a value in quotes in a query throws. Tests that look at the parameters DuckDB-WASM gets no longer see numbers there.
+- The upload refuses an empty file. Before, it made a table with a strange column.
+- `fromHttp()` listens to the events of `HttpClient`. An interceptor sees `reportDownloadProgress`, which is `false` without `onProgress`.
+- With your own `instantiate`, it is called again after DuckDB broke, so it must not return the same database then.
+- The upload takes `.txt` and `.csv.gz` files as CSV by default. For the old list, give your own `readers`.
+- With `provideDuckDBStub()`, `databaseSchema()` asks again after each answered write with `changes`, so a test has one more query to answer.
+- Numbers in the components follow Angular's `LOCALE_ID`, which is `en-US` by default, and no longer the browser. The Run button has `aria-disabled` in place of `disabled`: rename your own `disabled:` classes for it. `label` of the tree and the editor, and `placeholder` of the editor, can be `undefined` in code that reads them.
+- After the worker failed, a query on a connection from `DuckDB.database()` rejects. Before, it never ended.
+- `refresh()` as the first call of all loads its table once, past the browser's cache. Before, it loaded it twice. A loader gets `refresh: true` in that start.
+- Without a `limit`, the SQL editor also shows a join with two columns of the same name, as `id` and `id_1`. A text that starts with a byte order mark keeps it.
 
 ### ❤️ Thank You
 

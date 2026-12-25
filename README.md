@@ -98,6 +98,7 @@ src/
   lib/
     resource/            what components call
       sql-resource/      sqlResource(), the Angular resource
+      table-resource/    tableResource(), a table that lives as long as a component
       keep-previous/     a resource that holds its last value while loading
     database/            DuckDB-WASM inside Angular
       duckdb/            the DuckDB service and provideDuckDB()
@@ -111,14 +112,18 @@ src/
       opfs/              opfs(), which keeps the database after a reload
       instantiate/       starts DuckDB-WASM in a Web Worker
       tabs/              has the tabs of an app share the database of opfs()
+      row-csv/           writes the rows of an app as CSV, for DuckDB to read
+      csv/               the options for CSV files, and the rows that DuckDB leaves out
       catalog/           names of tables, schemas and columns
       files/             the file formats, and gives DuckDB a file while it reads it
       statements/        runs settings for the whole database
+      log/               tells the app what DuckDB runs
       errors/            the errors for a start or a query that fails
     core/                plain TypeScript: no Angular, no DuckDB-WASM
       sql/               the sql`` tag, and what DuckDB gets for the values in a query
       rows/              turns DuckDB's Arrow results into plain objects
       tasks/             aborts and queues promises
+      progress/          how far a download is
       errors/            the base error class and every error code
       schema/            checks rows with a Standard Schema, a parse method or a function
   testing/               helpers for this repository's specs: spies, stand-in schemas (not published)
