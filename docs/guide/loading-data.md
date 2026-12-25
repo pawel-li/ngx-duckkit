@@ -107,6 +107,7 @@ What you load is a copy. `refresh()` gets one of your `tables` again, and replac
 - Queries use the old rows until the new file is there.
 - If it fails, the table keeps its rows, and you get a [`refresh-failed`](/guide/errors#other-errors) error.
 - The browser asks the server for the file, even when it still has a copy.
+- In a CSV or JSON file, a column of numbers or dates keeps its type. When a new value does not fit, such as `n/a`, the refresh fails. Whole numbers can become fractions. With [`incremental()`](#incremental) the type can change.
 - The whole table is new, so changes that people made in it are gone.
 - If the new file is an empty list, `[]`, the table loses its rows and keeps its columns.
 - A table that `init` made from this one stays as it is.

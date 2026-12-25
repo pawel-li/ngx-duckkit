@@ -13,7 +13,7 @@ import {
 import { TestBed } from '@angular/core/testing';
 import { nodeDuckDB, startBlockingDuckDB } from '../../../testing/node-duckdb';
 import { DuckkitError } from '../../core/errors/errors';
-import { sql, sqlIdentifier } from '../../core/sql/sql';
+import { sql, sqlIdentifier, toSqlQuery } from '../../core/sql/sql';
 import { SqlQueryError } from '../errors/errors';
 import { DuckDBTableFile } from '../files/types';
 import { fromHttp } from '../from-http/from-http';
@@ -288,6 +288,75 @@ describe('DuckDB.refresh()', () => {
       await duckdb.refresh('ducks');
 
       await expect(rows()).resolves.toEqual([{ b: 7, name: 'Teal' }]);
+    });
+
+    it('and lets whole numbers become fractions, and an empty column numbers', async () => {
+      const { duckdb, rows } = setup({
+        tables: {
+          ducks: startsWith(file('a,b\n1,\n'), async () =>
+            file('a,b\n1.5,2\n'),
+          ),
+        },
+      });
+      await rows();
+      await duckdb.refresh('ducks');
+      await expect(rows()).resolves.toEqual([{ a: 1.5, b: 2 }]);
+    });
+
+    it.each([
+      ['a CSV file with only a header', 'csv', 'a,day,name\n'],
+      ['a column without values', 'csv', 'name,Day,a\nTeal,,\n'],
+      ['an empty JSON list', 'json', ' [ ]\n'],
+      [
+        'a JSON file with only null',
+        'json',
+        '[{"a":null,"day":null,"name":null}]',
+      ],
+    ] as const)('and keeps the types, for %s', async (_, format, text) => {
+      const { duckdb, rows } = setup({
+        tables: {
+          ducks: startsWith(file('a,day,name\n1,2024-01-15,Teal\n'), async () =>
+            file(text, format),
+          ),
+        },
+      });
+      const types = async () =>
+        Object.fromEntries(
+          (await duckdb.query(toSqlQuery('DESCRIBE ducks'))).map((row) => [
+            String(row['column_name']).toLowerCase(),
+            row['column_type'],
+          ]),
+        );
+      await rows();
+      const before = await types();
+      expect(before).toEqual({ a: 'BIGINT', day: 'DATE', name: 'VARCHAR' });
+
+      await duckdb.refresh('ducks');
+
+      await expect(types()).resolves.toMatchObject({
+        a: 'BIGINT',
+        day: 'DATE',
+      });
+      await expect(
+        duckdb.query(sql`SELECT sum(a) AS total FROM ducks`),
+      ).resolves.toEqual([{ total: null }]);
+      expect(duckdb.tableVersion('ducks')).toBe(1);
+    });
+
+    it('and lets a column of text have only digits for once', async () => {
+      const names = ['7', 'Teal', '8', '8a'];
+      const { duckdb, rows } = setup({
+        tables: {
+          ducks: startsWith(file('name\nMallard\n'), async () =>
+            file(`name\n${names.shift()}\n`),
+          ),
+        },
+      });
+      await rows();
+      for (const name of [7, 'Teal', 8, '8a']) {
+        await duckdb.refresh('ducks');
+        await expect(rows()).resolves.toEqual([{ name }]);
+      }
     });
 
     it('with no rows, when the file has only a header', async () => {
@@ -609,6 +678,29 @@ describe('DuckDB.refresh()', () => {
       },
     );
 
+    it.each([
+      ['csv', 'a,b\nn/a,2\n3,4\n', /'n\/a'/],
+      ['json', '[{"a": "n/a", "b": 2}, {"a": 3, "b": 4}]', /n\/a/],
+      ['json', '[{"a": "7.5", "b": 2}]', /whole numbers, and now also 7\.5/],
+    ] as const)(
+      'keeps the rows when a value of a %s file does not fit the type: %s',
+      async (format, text, reason) => {
+        const { duckdb, rows } = setup({
+          tables: {
+            ducks: startsWith(file('a,b\n1,2\n'), async () =>
+              file(text, format),
+            ),
+          },
+        });
+        await rows();
+        await expect(duckdb.refresh('ducks')).rejects.toMatchObject({
+          code: 'refresh-failed',
+          message: expect.stringMatching(reason),
+        });
+        await expect(rows()).resolves.toEqual([{ a: 1, b: 2 }]);
+      },
+    );
+
     it('keeps the rows when the file is empty, as when a loader gives the same array twice', async () => {
       const same = one(1);
       TestBed.configureTestingModule({
@@ -828,11 +920,11 @@ describe('DuckDB.refresh()', () => {
         tables: { ducks: startsWith(one(1), async () => broken()) },
       });
       await rows();
-      const create = hold(CREATE);
+      const read = hold(/FROM read_csv/);
       const refreshed = caught(duckdb.refresh('ducks'));
-      await create.sent;
+      await read.sent;
       const waiting = rows();
-      create.release();
+      read.release();
 
       expect((await refreshed).code).toBe('refresh-failed');
       await expect(waiting).resolves.toEqual([{ a: 1 }]);

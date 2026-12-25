@@ -3,7 +3,14 @@ import { DUCKKIT_ERROR_CODE } from '../../core/errors/constants';
 import { tableToRows } from '../../core/rows/rows';
 import { abortable, throwIfAborted } from '../../core/tasks/tasks';
 import { AbortSignals } from '../../core/tasks/types';
-import { currentSchema, foldCase, tableName } from '../catalog/catalog';
+import { sqlIdentifier, sqlString } from '../../core/sql/sql';
+import {
+  columnsOf,
+  currentSchema,
+  findColumn,
+  foldCase,
+  tableName,
+} from '../catalog/catalog';
 import { TableTarget } from '../catalog/types';
 import { DuckDBStartError, reasonOf } from '../errors/errors';
 import {
@@ -18,7 +25,7 @@ import {
 import { DuckDBTableFile, DuckDBTableFormat } from '../files/types';
 import type { DuckDBInitContext } from '../instantiate/types';
 import { TableLoads, readLoads } from '../loads/loads';
-import { LOOK_LIMIT } from './constants';
+import { INTEGER_TYPE, LOOK_LIMIT, TEXT_TYPE } from './constants';
 import {
   DuckDBIncrementalRefresh,
   DuckDBTableContext,
@@ -209,7 +216,8 @@ export async function missingTables(
 
 /**
  * Creates a table from its file, replacing one with its name only once the file has been read.
- * Gives the version that one with `incremental` reaches.
+ * Gives the version that one with `incremental` reaches. With `texts`, the columns keep the types
+ * that they have: see {@link keepTypes}.
  */
 export async function createTable(
   name: string,
@@ -217,12 +225,19 @@ export async function createTable(
   target: TableTarget,
   signals: AbortSignals,
   incremental?: DuckDBIncrementalRefresh,
+  texts?: Set<string>,
 ): Promise<string | undefined> {
   const table = tableName(name, target.schema);
   const create = async (path: string, format: DuckDBTableFormat) => {
     const file = tableReader(path, format);
     if (incremental) return incremental.create(table, file, target);
-    await target.query(`CREATE OR REPLACE TABLE ${table} AS FROM ${file}`);
+    // Parquet files say what their types are.
+    const rows =
+      texts && format !== 'parquet'
+        ? await keepTypes(table, file, texts, target)
+        : `FROM ${file}`;
+    throwIfAborted(signals);
+    await target.query(`CREATE OR REPLACE TABLE ${table} AS ${rows}`);
     return undefined;
   };
 
@@ -238,6 +253,48 @@ export async function createTable(
     throwIfAborted(signals);
     return create(path, source.format);
   });
+}
+
+/**
+ * A query for the rows of a newer file, with the types that the columns of the table have. DuckDB
+ * guesses those of a CSV or JSON file anew each time, and takes text for a column that has one odd
+ * value, or none. So a column becomes text only if it was text before: any other keeps its type,
+ * and a value that does not fit it is an error. `texts` keeps the names of those that were, for
+ * the next time: a column of names may have only digits once.
+ */
+async function keepTypes(
+  table: string,
+  file: string,
+  texts: Set<string>,
+  target: TableTarget,
+): Promise<string> {
+  // None when the app has dropped the table.
+  const before = await columnsOf(table, target).catch(() => []);
+  for (const { name, type } of before)
+    if (TEXT_TYPE.test(type)) texts.add(foldCase(name));
+
+  const guessed =
+    before.length > 0 ? await columnsOf(`FROM ${file}`, target) : [];
+  const casts = guessed.flatMap(({ name, type }) => {
+    const old = findColumn(before, name);
+    return old && TEXT_TYPE.test(type) && !texts.has(foldCase(name))
+      ? [castTo(old.type, name)]
+      : [];
+  });
+  return casts.length > 0
+    ? `SELECT * REPLACE (${casts.join(', ')}) FROM ${file}`
+    : `FROM ${file}`;
+}
+
+/** Casts a column of text to the type it had, without rounding 7.5 for one of whole numbers. */
+function castTo(type: string, name: string): string {
+  const { text: column } = sqlIdentifier(name);
+  const cast = `CAST(${column} AS ${type})`;
+  if (!INTEGER_TYPE.test(type)) return `${cast} AS ${column}`;
+  const message = sqlString(
+    `the column ${column} has whole numbers, and now also `,
+  );
+  return `CASE WHEN TRY_CAST(${column} AS DOUBLE) % 1 <> 0 THEN error(${message} || CAST(${column} AS VARCHAR)) ELSE ${cast} END AS ${column}`;
 }
 
 /** DuckDB takes a relative URL for a local file, so it needs the page's base URL in front. */

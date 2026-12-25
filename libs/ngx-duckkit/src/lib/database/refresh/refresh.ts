@@ -8,7 +8,11 @@ import { SqlQueryError, reasonOf } from '../errors/errors';
 import { isEmptyArray } from '../files/files';
 import { DuckDBTableFile } from '../files/types';
 import { createTable, download, getFile, optionsOf } from '../tables/tables';
-import { DuckDBIncrementalRefresh, DuckDBTableSource } from '../tables/types';
+import {
+  DuckDBIncrementalRefresh,
+  DuckDBTableOptions,
+  DuckDBTableSource,
+} from '../tables/types';
 import { Refresh, RefreshHost, RefreshOptions } from './types';
 
 /**
@@ -20,6 +24,8 @@ export class TableRefresher {
   /** Counts the calls, and notes the last one whose rows each table has. */
   #calls = 0;
   readonly #done = new Map<string, number>();
+  /** The columns of each table that held text before a refresh. */
+  readonly #texts = new Map<string, Set<string>>();
   /** The last load of the whole table that is under way. */
   readonly #loading = new Map<string, Promise<void>>();
 
@@ -114,6 +120,7 @@ export class TableRefresher {
               target,
               signals,
               options.incremental,
+              this.#textsOf(name, options),
             );
           this.#done.set(name, call);
           end(true);
@@ -189,6 +196,20 @@ export class TableRefresher {
         ? download(source, stop)
         : getFile(source, { signal: stop, refresh: true }, this.#host.injector);
     return abortable(file, signals);
+  }
+
+  /**
+   * For a table whose columns keep their types. Not with `incremental`: it loads the whole table
+   * just to get new types, once a change does not fit the old ones.
+   */
+  #textsOf(
+    name: string,
+    { incremental }: DuckDBTableOptions,
+  ): Set<string> | undefined {
+    if (incremental) return undefined;
+    const texts = this.#texts.get(name) ?? new Set();
+    this.#texts.set(name, texts);
+    return texts;
   }
 
   /** Whether one that was called later was faster, so that the table has newer rows. */
