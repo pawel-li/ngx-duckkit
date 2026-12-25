@@ -48,7 +48,7 @@ export function pathOf(url: string): string {
 
 /** The format that the extension of a file name gives, if it gives one. */
 export function formatIn(name: string): DuckDBTableFormat | undefined {
-  const extension = /\.([^./]+)$/.exec(name)?.[1].toLowerCase() ?? '';
+  const extension = /\.([^./]+)$/.exec(name)?.[1]?.toLowerCase() ?? '';
   return Object.hasOwn(TABLE_READERS, extension)
     ? (extension as DuckDBTableFormat)
     : undefined;

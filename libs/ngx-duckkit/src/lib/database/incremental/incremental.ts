@@ -1,8 +1,13 @@
-import { tableToRows } from '../../core/rows/rows';
 import { sqlIdentifier, sqlString } from '../../core/sql/sql';
 import { throwIfAborted } from '../../core/tasks/tasks';
 import { AbortSignals } from '../../core/tasks/types';
-import { columnsOf, findColumn, foldCase, tableName } from '../catalog/catalog';
+import {
+  columnsOf,
+  findColumn,
+  foldCase,
+  onlyRow,
+  tableName,
+} from '../catalog/catalog';
 import { TableColumn, TableTarget } from '../catalog/types';
 import { csvArguments, typeAskedFor, withTypes } from '../csv/csv';
 import { CsvOptions } from '../csv/types';
@@ -109,7 +114,7 @@ async function merge(
       );
       await checkKeys(keys, target);
       const since = await newestVersion(version, CHANGES, columns, target);
-      const [{ Count: count }] = tableToRows(
+      const { Count: count } = onlyRow(
         await target.query(mergeInto(table, keys, columns)),
       );
       return { changed: count !== 0, since };
@@ -223,12 +228,12 @@ async function readChanges(
     written = ` POSITIONAL JOIN ${asText} AS written`;
   }
   if (fits.length > 0) {
-    const [{ fit }] = await target
+    const { fit } = await target
       .query(
         `SELECT bool_and(${fits.join(' AND ')}) AS fit FROM ${reader} AS file${written}`,
       )
       // Some types have no cast at all, which is an error also with TRY_CAST.
-      .then(tableToRows, () => [{ fit: false }]);
+      .then(onlyRow, () => ({ fit: false }));
     // Without rows it is null.
     if (fit === false) return undefined;
   }
@@ -270,7 +275,7 @@ async function checkKeys(
   { query }: TableTarget,
 ): Promise<void> {
   const missing = keys.map((key) => `${quoted(key)} IS NULL`).join(' OR ');
-  const [{ count }] = tableToRows(
+  const { count } = onlyRow(
     await query(`SELECT count(*) AS count FROM ${CHANGES} WHERE ${missing}`),
   );
   if (count !== 0)
@@ -290,9 +295,9 @@ async function newestVersion(
   const text = isTime
     ? `strftime(make_timestamp(epoch_us(${newest})), '%Y-%m-%dT%H:%M:%S.%fZ')`
     : `CAST(${newest} AS VARCHAR)`;
-  const [{ since }] = tableToRows(
+  const { since } = onlyRow(
     await query(`SELECT ${text} AS since FROM ${table}`),
-  ) as { since: string | null }[];
+  ) as { since: string | null };
   return since ?? undefined;
 }
 

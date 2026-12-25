@@ -105,9 +105,9 @@ export class DkTree {
     const index = items.findIndex(
       ({ node }) => this.#elements.get(node.id) === event.target,
     );
-    // The key is for something inside an item, such as a button.
-    if (index < 0) return;
     const item = items[index];
+    // The key is for something inside an item, such as a button.
+    if (!item) return;
 
     switch (keyFor(event)) {
       case 'ArrowDown':

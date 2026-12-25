@@ -31,7 +31,7 @@ export function extensionOf(
     .filter((end) => name.endsWith(end) && name.length > end.length)
     .sort((a, b) => b.length - a.length);
   if (longest) return longest;
-  return /[^.](\.[^.]+)$/.exec(fileName)?.[1].toLowerCase() ?? '';
+  return /[^.](\.[^.]+)$/.exec(fileName)?.[1]?.toLowerCase() ?? '';
 }
 
 /** A table name for a file: `Q1 Sales (final).csv` gives `q1_sales_final`. */

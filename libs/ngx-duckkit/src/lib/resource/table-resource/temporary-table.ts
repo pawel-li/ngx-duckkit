@@ -209,7 +209,7 @@ function isRows(data: TableResourceData): data is readonly object[] {
  */
 function rowsError(cause: unknown): Error {
   const message = reasonOf(cause);
-  const [, column, problem] = WRONG_VALUE.exec(message) ?? [];
+  const [, column, problem = ''] = WRONG_VALUE.exec(message) ?? [];
   const reason = column
     ? `the column "${column}" has a value that does not fit. ${shorten(problem)}`
     : shorten(message);

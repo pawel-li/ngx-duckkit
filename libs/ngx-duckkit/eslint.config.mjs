@@ -1,5 +1,5 @@
 import nx from '@nx/eslint-plugin';
-import baseConfig from '../../eslint.config.mjs';
+import baseConfig, { optionalWithoutUndefined } from '../../eslint.config.mjs';
 
 // Layout of src/lib: three layers, each holding one folder per module
 // (src/lib/<layer>/<name>/<name>.ts), with the module's types in types.ts and its constants in
@@ -193,11 +193,17 @@ const eslintConfig = [
   // Each block below replaces the `no-restricted-syntax` options of the blocks above it, so a
   // file gets the checks of the last block that matches it.
   {
+    files: ['**/*.ts'],
+    ignores: ['**/*.spec.ts'],
+    rules: { 'no-restricted-syntax': ['error', ...optionalWithoutUndefined] },
+  },
+  {
     files: ['src/lib/**/*.ts'],
     ignores: ['**/*.spec.ts'],
     rules: {
       'no-restricted-syntax': [
         'error',
+        ...optionalWithoutUndefined,
         ...typesOutsideTypesFile,
         ...constantsOutsideConstantsFile,
       ],
@@ -205,13 +211,20 @@ const eslintConfig = [
   },
   {
     files: ['src/lib/**/types.ts'],
-    rules: { 'no-restricted-syntax': ['error', ...valuesInTypesFile] },
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        ...optionalWithoutUndefined,
+        ...valuesInTypesFile,
+      ],
+    },
   },
   {
     files: ['src/lib/**/constants.ts'],
     rules: {
       'no-restricted-syntax': [
         'error',
+        ...optionalWithoutUndefined,
         ...typesOutsideTypesFile,
         ...codeInConstantsFile,
       ],

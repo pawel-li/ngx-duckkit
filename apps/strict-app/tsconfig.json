@@ -1,0 +1,29 @@
+{
+  // An app as strict as TypeScript allows, which gets the libraries as they are published.
+  // check-types.mjs compiles it in the target `test`, so that CI does too.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "exactOptionalPropertyTypes": true,
+    "noUncheckedIndexedAccess": true,
+    "types": [],
+    "paths": {
+      "ngx-duckkit": ["../../dist/libs/ngx-duckkit"],
+      "ngx-duckkit/testing": [
+        "../../dist/libs/ngx-duckkit/types/ngx-duckkit-testing.d.ts"
+      ],
+      "ngx-duckkit-sql-editor": ["../../dist/libs/sql-editor"],
+      "ngx-duckkit-sql-editor/ui": [
+        "../../dist/libs/sql-editor/types/ngx-duckkit-sql-editor-ui.d.ts"
+      ],
+      "ngx-duckkit-schema-tree": ["../../dist/libs/schema-tree"],
+      "ngx-duckkit-schema-tree/ui": [
+        "../../dist/libs/schema-tree/types/ngx-duckkit-schema-tree-ui.d.ts"
+      ],
+      "ngx-duckkit-upload": ["../../dist/libs/upload"],
+      "ngx-duckkit-upload/ui": [
+        "../../dist/libs/upload/types/ngx-duckkit-upload-ui.d.ts"
+      ]
+    }
+  },
+  "include": ["src/**/*.ts"]
+}

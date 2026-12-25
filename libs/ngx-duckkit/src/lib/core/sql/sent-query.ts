@@ -21,7 +21,7 @@ export function toSentQuery(query: SqlQuery): SentQuery {
   const places = placesOf(query);
   const { ignored, isKnown } = findPlaces(text, places);
   const values = query.params
-    .map((value, i) => ({ value: plainValue(value), at: places[i] }))
+    .map((value, i) => ({ value: plainValue(value), at: places[i] ?? -1 }))
     .filter((_, i) => !ignored.has(i));
 
   const sent = write(
@@ -119,8 +119,8 @@ function findPlaces(
 
     const isValue = part[0] === '?';
 
-    for (; places[i] < end; i++) {
-      if (places[i] < start || isValue) continue;
+    for (let at = places[i]; at !== undefined && at < end; at = places[++i]) {
+      if (at < start || isValue) continue;
       if (!/^(--|\/\*)/.test(part[0]))
         throw new TypeError(
           `[ngx-duckkit] A value is in quotes: ${text.slice(start, Math.min(end, start + 80))}. Put all of the text into the value, or join it in SQL, as in '%' || \${text} || '%'. For a name, use sqlIdentifier().`,

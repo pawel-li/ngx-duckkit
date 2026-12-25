@@ -39,7 +39,7 @@ describe('A worker that says nothing', () => {
   let pages: Set<EnvironmentInjector>;
   let visible: DocumentVisibilityState;
   /** Of the listeners that the page got since the test began. */
-  let listeners: { type: string; signal?: AbortSignal }[];
+  let listeners: { type: string; signal: AbortSignal | undefined }[];
 
   beforeEach(async () => {
     await kept.reset();

@@ -82,7 +82,11 @@ export function keepPreviousResource<T, R>(
       }
       return inner.value();
     },
-    { equal: options.equal, debugName: options.debugName },
+    {
+      // Angular's own type does not take `undefined` here.
+      ...(options.equal && { equal: options.equal }),
+      debugName: options.debugName,
+    },
   );
   const set = (next: T | undefined) => {
     inner.set(next);

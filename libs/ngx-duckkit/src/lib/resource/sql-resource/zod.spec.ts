@@ -4,8 +4,9 @@ import { patchState, signalStore, withProps, withState } from '@ngrx/signals';
 import { z } from 'zod';
 import { nodeDuckDB, startBlockingDuckDB } from '../../../testing/node-duckdb';
 import { SqlRowValidationError } from '../../core/schema/errors';
+import { parseRows } from '../../core/schema/schema';
 import { sql } from '../../core/sql/sql';
-import { provideDuckDB } from '../../database/duckdb/duckdb';
+import { DuckDB, provideDuckDB } from '../../database/duckdb/duckdb';
 import { sqlResource } from './sql-resource';
 
 const Duck = z.object({
@@ -117,6 +118,21 @@ describe('sqlResource with Zod', () => {
       expect(resource.error()).toMatchObject({ code: 'row-changed' });
       expect(resource.error()?.message).toContain(column);
     }
+  });
+
+  it('checks the row of first(), and rows for parseRows()', async () => {
+    const query = sql`SELECT id, ringed_on FROM ducks ORDER BY id`;
+    const teal = { id: 1, ringed_on: new Date('2024-05-01') };
+    const [first, wrong] = TestBed.runInInjectionContext(() => [
+      sqlResource.first(query, Duck),
+      sqlResource.first(query, z.object({ id: z.string() })),
+    ]);
+    await settle();
+    expect(first.value()).toEqual(teal);
+    expect(wrong.error()).toBeInstanceOf(SqlRowValidationError);
+
+    const rows = await TestBed.inject(DuckDB).query(query);
+    expect((await parseRows(rows, Duck))[0]).toEqual(teal);
   });
 
   it('takes validate only with a schema for a list of rows', () => {

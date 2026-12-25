@@ -39,7 +39,7 @@ export abstract class DuckDBTestingController {
    * Throws when a query or a refresh is still open. Call it after each test. A test that waits for
    * `whenStable()` before it has answered them all runs out of time, and this says which are left.
    */
-  abstract verify(options?: { ignoreCancelled?: boolean }): void;
+  abstract verify(options?: { ignoreCancelled?: boolean | undefined }): void;
 
   /**
    * Has tables change without a query of the app, as another tab or the SQL editor does. Then the

@@ -31,29 +31,29 @@ export interface FileImport {
   readonly file: File;
   readonly status: FileImportStatus;
   /** Once `done`: the table the file is in, and how many rows it has. */
-  readonly table?: string;
-  readonly rowCount?: number;
+  readonly table?: string | undefined;
+  readonly rowCount?: number | undefined;
   /** The rows of a CSV file that are not in the table, when `csv` has `ignore_errors` and there are any. */
-  readonly rejectedRows?: RejectedRows;
+  readonly rejectedRows?: RejectedRows | undefined;
   /** When the status is `error`. */
-  readonly error?: Error;
+  readonly error?: Error | undefined;
 }
 
 /** Options for {@link fileImports}. */
 export interface FileImportsOptions {
   /** What to do when a table with the file's name exists: `rename` adds a number to the new one. */
-  readonly onConflict?: 'rename' | 'replace';
+  readonly onConflict?: 'rename' | 'replace' | undefined;
   /** The schema the tables go in. Defaults to `main`. */
-  readonly schema?: string;
+  readonly schema?: string | undefined;
   /** Which files to read, and how. Defaults to `FILE_READERS`; spread it to add to it. */
-  readonly readers?: FileReaders;
+  readonly readers?: FileReaders | undefined;
   /**
    * How DuckDB reads the files that are CSV, such as `{ delim: ';', decimal_separator: ',' }`. The
    * others are read without it. With `ignore_errors`, `rejectedRows` says what is missing.
    */
-  readonly csv?: CsvOptions;
+  readonly csv?: CsvOptions | undefined;
   /** Needed only outside an injection context. */
-  readonly injector?: Injector;
+  readonly injector?: Injector | undefined;
 }
 
 /** Turns files into DuckDB tables: see {@link fileImports}. */
@@ -196,10 +196,14 @@ export function fileImports(options: FileImportsOptions = {}): FileImports {
         { changes: [table] },
       );
       const rejectedRows = rejects && (await takeRejected(rejects));
-      const [{ rowCount }] = await duckdb.query<{ rowCount: number }>(
+      const [counted] = await duckdb.query<{ rowCount: number }>(
         sql`SELECT count(*)::DOUBLE AS "rowCount" FROM ${target}`,
       );
-      return { table, rowCount, ...(rejectedRows && { rejectedRows }) };
+      return {
+        table,
+        rowCount: counted?.rowCount,
+        ...(rejectedRows && { rejectedRows }),
+      };
     } finally {
       db.dropFile(path).catch(() => undefined);
     }
@@ -216,9 +220,10 @@ export function fileImports(options: FileImportsOptions = {}): FileImports {
       >(
         sql`SELECT line::DOUBLE AS line, min_by(error_message, rowid) AS reason, min_by(coalesce(column_name, ''), rowid) AS "column", min_by(coalesce(csv_line, ''), rowid) AS text, (count(*) OVER ())::DOUBLE AS count FROM ${sqlIdentifier('temp', 'main', rejects)} GROUP BY line ORDER BY line LIMIT ${TOLD_ROWS}`,
       );
-      if (rows.length === 0) return undefined;
+      const [first] = rows;
+      if (!first) return undefined;
       return {
-        count: rows[0].count,
+        count: first.count,
         first: rows.map(({ line, reason, column, text }) => ({
           line,
           reason,
@@ -256,9 +261,9 @@ export function fileImports(options: FileImportsOptions = {}): FileImports {
     };
     try {
       const found = await sniff({});
-      if (found.columns > 1 && found.skipped === 0) return false;
+      if (!found || (found.columns > 1 && found.skipped === 0)) return false;
       const padded = await sniff(PAD_ROWS);
-      if (padded.columns < 2) return false;
+      if (!padded || padded.columns < 2) return false;
       const { delimiter } = padded;
       if (found.columns === 1 && found.first.includes(delimiter)) return true;
       const start = await startOf(file, csv.compression);

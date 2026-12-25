@@ -15,18 +15,18 @@ export interface SchemaNode {
   readonly path: readonly [string, ...string[]];
   readonly children: readonly SchemaNode[];
   /** For a column: its DuckDB type, such as `DECIMAL(10,2)`. */
-  readonly dataType?: string;
+  readonly dataType?: string | undefined;
   /** For a column: whether it can hold `NULL`. */
-  readonly nullable?: boolean;
+  readonly nullable?: boolean | undefined;
   /** For a table: about how many rows it has, as DuckDB estimates it. */
-  readonly rowCount?: number;
+  readonly rowCount?: number | undefined;
 }
 
 /** One column of a table or view, as `databaseSchema()` reads it from DuckDB. */
 export interface SchemaRow {
   readonly database: string;
   /** The database that names without one refer to. */
-  readonly current_database?: string;
+  readonly current_database?: string | undefined;
   readonly schema: string;
   readonly table: string;
   readonly kind: 'table' | 'view';

@@ -68,7 +68,7 @@ export interface DuckDBQueryErrorInit
    * Where the error is in `query.text`, from 0. After hard spaces, as text from a web page may
    * have, the error gives a place that is too far.
    */
-  readonly position?: SqlQueryError['position'];
+  readonly position?: SqlQueryError['position'] | undefined;
 }
 
 /** A call to `DuckDB.refresh()` that waits for the test to answer it. */
@@ -173,7 +173,7 @@ export interface NodeBuiltins {
       status: number | null;
       stdout: Uint8Array<ArrayBuffer>;
       stderr: Uint8Array;
-      error?: Error;
+      error?: Error | undefined;
     };
   };
 }

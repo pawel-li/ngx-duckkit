@@ -65,9 +65,9 @@ export interface ChangeMessage {
   readonly from: string;
   readonly write: number;
   /** Not there when nobody knows which. */
-  readonly tables?: readonly string[];
+  readonly tables?: readonly string[] | undefined;
   /** Whether they have changed. Not there before the write. */
-  readonly changed?: boolean;
+  readonly changed?: boolean | undefined;
 }
 
 /** Hears which tables other tabs have changed. Without them, it may be any. */

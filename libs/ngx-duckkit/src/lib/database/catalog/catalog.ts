@@ -1,5 +1,6 @@
 import { tableToRows } from '../../core/rows/rows';
 import { sqlIdentifier } from '../../core/sql/sql';
+import { ArrowTable, SqlRow } from '../../core/rows/types';
 import { TableColumn, TableSchema, TableTarget } from './types';
 
 /** The quoted name of a table, with its schema when that need not be the current one. */
@@ -7,11 +8,18 @@ export function tableName(name: string, schema?: TableSchema): string {
   return (schema ? sqlIdentifier(...schema, name) : sqlIdentifier(name)).text;
 }
 
+/** The row of a query that always has one, as `count(*)` without a `GROUP BY` does. */
+export function onlyRow(table: ArrowTable): SqlRow {
+  const [row] = tableToRows(table);
+  if (!row) throw new Error('DuckDB gave no row.');
+  return row;
+}
+
 /** Where a connection creates tables now, which a `USE` changes. */
 export async function currentSchema({
   query,
 }: TableTarget): Promise<TableSchema> {
-  const [row] = tableToRows(
+  const row = onlyRow(
     await query(
       'SELECT current_database() AS database, current_schema() AS schema',
     ),

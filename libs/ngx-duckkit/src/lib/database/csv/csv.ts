@@ -9,7 +9,7 @@ import { literalOf, plainValue } from '../../core/sql/literals';
 import { sqlString, toSqlQuery } from '../../core/sql/sql';
 import { SqlParam, SqlQuery } from '../../core/sql/types';
 import { AbortSignals } from '../../core/tasks/types';
-import { foldCase } from '../catalog/catalog';
+import { foldCase, onlyRow } from '../catalog/catalog';
 import { TableTarget } from '../catalog/types';
 import { tableReader } from '../files/files';
 import { DuckDBTableFile, DuckDBTableFormat } from '../files/types';
@@ -146,7 +146,7 @@ export async function readTelling<T>(
   { csv, onRejectedRows }: CsvLoadOptions,
   query: TableTarget['query'],
   read: (csv: CsvOptions | undefined) => Promise<T>,
-): Promise<{ result: T; rejected?: RejectedRows }> {
+): Promise<{ result: T; rejected?: RejectedRows | undefined }> {
   if (!csv?.ignore_errors || !onRejectedRows)
     return { result: await read(csv) };
   // DuckDB takes no name here that needs quotes.
@@ -158,7 +158,7 @@ export async function readTelling<T>(
     rejects_scan: scan,
   });
   // DuckDB makes them with the first table that it reads the file for. One that fails makes none.
-  const [{ found }] = tableToRows(
+  const { found } = onlyRow(
     await query(
       `SELECT count(*) AS found FROM duckdb_tables() WHERE table_name = '${table}'`,
     ),

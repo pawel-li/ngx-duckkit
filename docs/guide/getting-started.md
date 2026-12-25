@@ -8,6 +8,8 @@ ngx-duckkit runs [DuckDB](https://duckdb.org), a fast SQL database, inside the b
 
 You need Angular 22 (`^22.0.0`): any 22.x version, and not yet 23.
 
+It works in apps that compile with `strict`, `exactOptionalPropertyTypes` and `noUncheckedIndexedAccess`: every option also takes `undefined`, as if you had left it out.
+
 ::: warning Version 0.x
 The API can still change before 1.0.
 :::

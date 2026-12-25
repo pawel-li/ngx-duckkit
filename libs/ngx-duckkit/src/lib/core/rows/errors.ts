@@ -17,7 +17,7 @@ export class SqlResultError extends DuckkitError<SqlResultErrorCode> {
     /** The names of the columns at fault. */
     readonly columns: readonly string[],
     message: string,
-    options?: ErrorOptions & { readonly query?: SqlQuery },
+    options?: ErrorOptions & { readonly query?: SqlQuery | undefined },
   ) {
     super(code, message, options);
     this.query = options?.query;

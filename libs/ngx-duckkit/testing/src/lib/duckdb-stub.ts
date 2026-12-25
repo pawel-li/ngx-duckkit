@@ -164,14 +164,15 @@ export class DuckDBStub
 
   expectOne(match: DuckDBRequestMatch): TestRequest {
     const found = this.#matching(match);
-    if (found.length !== 1)
+    const [request] = found;
+    if (!request || found.length > 1)
       throw this.#unexpected(
         `one query that matches ${describeMatch(match)}`,
         found,
         ' A component runs its queries when Angular checks it, so call TestBed.tick() first.',
       );
-    found[0].found = true;
-    return found[0];
+    request.found = true;
+    return request;
   }
 
   expectNone(match: DuckDBRequestMatch): void {

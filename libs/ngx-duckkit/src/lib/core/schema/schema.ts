@@ -71,11 +71,12 @@ function parseFirst<T>(
   parser: SqlRowParser<T>,
   query: SqlQuery | undefined,
 ): T[] | Promise<T[]> {
-  if (rows.length === 0) return [];
+  const [firstRow] = rows;
+  if (!firstRow) return [];
   // The parser gets a copy, as a function may change the row that it gets.
-  const parsed = parseRows([copyOf(rows[0]) as SqlRow], parser, query);
+  const parsed = parseRows([copyOf(firstRow) as SqlRow], parser, query);
   const passOn = ([first]: T[]) => {
-    assertUnchanged(rows[0], first);
+    assertUnchanged(firstRow, first);
     return rows.slice() as T[];
   };
   return isPromiseLike(parsed) ? parsed.then(passOn) : passOn(parsed);

@@ -67,10 +67,12 @@ export interface PlacedQuery extends SqlQuery {
    * Where the `?` of each value is in `text`, or -1 for one from a part written by hand. A copy
    * of the query may have another text, for which this is worth nothing.
    */
-  readonly [SQL_PLACES]?: {
-    readonly text: string;
-    readonly at: readonly number[];
-  };
+  readonly [SQL_PLACES]?:
+    | {
+        readonly text: string;
+        readonly at: readonly number[];
+      }
+    | undefined;
 }
 
 /** A value as SQL and JSON have it, which know no `Date`, `NaN` or `undefined`. */

@@ -83,16 +83,15 @@ function readExtension(url: string): Uint8Array<ArrayBuffer> {
   const fs = nodeBuiltin('fs');
   const { join } = nodeBuiltin('path');
   // https://extensions.duckdb.org/<version>/<platform>/<name>.duckdb_extension.wasm
-  const [host, version, platform, name] = url.split('/').slice(-4);
+  const parts = url.split('/').slice(-4);
+  const name = parts[3];
   if (!name?.endsWith('.duckdb_extension.wasm'))
     throw new Error('Node cannot read a URL');
 
   const folder = join(
     nodeBuiltin('os').homedir(),
     '.duckdb/extensions',
-    host,
-    version,
-    platform,
+    ...parts.slice(0, 3),
   );
   const file = join(folder, name);
   if (fs.existsSync(file)) return fs.readFileSync(file);

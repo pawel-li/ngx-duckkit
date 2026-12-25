@@ -51,6 +51,8 @@ This repository is an [Nx](https://nx.dev) workspace:
 
 `apps/workbench` is the SQL workbench on the docs' demo page: the three component packages in one app, with five styles. It builds to `docs/public/workbench`.
 
+`apps/strict-app` has no page. Its `test` compiles against the built packages with the strictest flags of TypeScript, and its `build` has a budget that fails when `sql` alone brings more of the library with it.
+
 [ROADMAP.md](ROADMAP.md) lists what could come next, and what to read for it.
 
 ### Architecture

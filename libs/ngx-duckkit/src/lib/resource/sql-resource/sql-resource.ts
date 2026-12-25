@@ -102,10 +102,8 @@ export const sqlResource: SqlResourceFn = /* @__PURE__ */ (() => {
     query: SqlResourceQuery,
     options?: SqlResourceValueOptions<T>,
   ) =>
-    createResource<T>('sqlResource.scalar', query, options, (rows, ran) =>
-      rows.length === 0
-        ? options?.defaultValue
-        : (onlyValue(rows[0], ran) as T),
+    createResource<T>('sqlResource.scalar', query, options, ([row], ran) =>
+      row ? (onlyValue(row, ran) as T) : options?.defaultValue,
     );
 
   return Object.assign(all, { first, scalar }) as SqlResourceFn;
@@ -176,9 +174,10 @@ function createResource<V>(
     },
     defaultValue: options.defaultValue,
     // Angular also compares the default value, which may be `undefined`; `equal` only sees results.
-    equal:
-      equal &&
-      ((a, b) => (a === undefined || b === undefined ? a === b : equal(a, b))),
+    ...(equal && {
+      equal: (a, b) =>
+        a === undefined || b === undefined ? a === b : equal(a, b),
+    }),
     injector,
     // A query that never changes names the resource; pass debugName to name the others.
     debugName:
@@ -202,5 +201,5 @@ function onlyValue(row: SqlRow, query: SqlQuery): unknown {
       { query },
     );
   }
-  return row[columns[0]];
+  return Object.values(row)[0];
 }

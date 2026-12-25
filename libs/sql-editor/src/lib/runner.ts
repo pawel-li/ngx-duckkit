@@ -35,15 +35,15 @@ export interface SqlRunnerOptions {
    * The most rows to return. Reactive: when it changes, the last query runs again, unless it
    * writes.
    */
-  readonly limit?: () => number | undefined;
+  readonly limit?: (() => number | undefined) | undefined;
   /**
    * How long DuckDB may take for a statement, in milliseconds. Then `rows` has an error, with the code
    * `query-timeout`, and the statements after it do not run. DuckDB stops, and undoes that statement,
    * where `cancel()` could stop it. Otherwise it goes on to its end, and the next run waits for that.
    */
-  readonly timeout?: number;
+  readonly timeout?: number | undefined;
   /** Needed only outside an injection context. */
-  readonly injector?: Injector;
+  readonly injector?: Injector | undefined;
 }
 
 /** Runs the SQL a person types: see {@link sqlRunner}. */
@@ -219,7 +219,7 @@ export function sqlRunner(options: SqlRunnerOptions = {}): SqlRunner {
     const thrown = rows.error();
     if (!thrown) return undefined;
     // The message ends with the line of the SQL that ran, which may have a limit around it.
-    const message = thrown.message.split('\n\nLINE ')[0];
+    const [message = ''] = thrown.message.split('\n\nLINE ');
     if (!(thrown instanceof SqlQueryError) || thrown.position === undefined) {
       return { message };
     }
@@ -295,8 +295,8 @@ async function execute(
     }
   } finally {
     // When the text has ended it already, there is nothing to roll back, and DuckDB rejects.
-    if (began) {
-      const [rollback] = splitStatements('ROLLBACK');
+    const [rollback] = began ? splitStatements('ROLLBACK') : [];
+    if (rollback) {
       open = await connection.run(rollback, toSqlQuery(rollback.text)).then(
         () => true,
         () => false,

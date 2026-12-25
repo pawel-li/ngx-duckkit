@@ -29,19 +29,19 @@ export interface TableResourceOptions extends CsvLoadOptions {
    * parts of the file that it needs. This is for a large Parquet file: of CSV or JSON, each query
    * reads everything again. A view cannot be of a query with values. Defaults to `false`.
    */
-  readonly view?: boolean;
+  readonly view?: boolean | undefined;
   /** The format of the file. Needed only when the extension of its name does not give it. */
-  readonly format?: DuckDBTableFormat;
+  readonly format?: DuckDBTableFormat | undefined;
   /**
    * For rows that the app has: the types in DuckDB of some columns, or of all, such as
    * `{ day: 'DATE' }`. The other types come from the values of all rows. Without any rows, these are
    * the columns. As `VARCHAR`, an object or a list becomes JSON text.
    */
-  readonly types?: Readonly<Record<string, string>>;
+  readonly types?: Readonly<Record<string, string>> | undefined;
   /** Injector to create the resource in. The table goes with it. Defaults to the current injection context. */
-  readonly injector?: Injector;
+  readonly injector?: Injector | undefined;
   /** Name of the resource in Angular DevTools, where it defaults to `tableResource`, and in the `log` of `provideDuckDB()`. */
-  readonly debugName?: string;
+  readonly debugName?: string | undefined;
 }
 
 /**

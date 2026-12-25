@@ -11,7 +11,7 @@ export interface RefreshOptions {
    * Loads the whole table also when it is `incremental`: for columns that are new on the server,
    * for rows that are gone from it without a mark, and to drop what people changed in the table.
    */
-  readonly full?: boolean;
+  readonly full?: boolean | undefined;
 }
 
 /** What refreshing needs of `DuckDB`. */
@@ -28,7 +28,7 @@ export interface RefreshHost {
    */
   readonly begin: (tables: readonly string[]) => (changed: boolean) => void;
   /** Those that share the database, of which one at a time refreshes a table. */
-  readonly tabs?: DatabaseTabs;
+  readonly tabs?: DatabaseTabs | undefined;
 }
 
 /** One call to `DuckDB.refresh()`. */

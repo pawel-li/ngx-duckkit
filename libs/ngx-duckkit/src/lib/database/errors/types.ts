@@ -11,9 +11,9 @@ export type DuckDBStartErrorCode =
 /** What `SqlQueryError` reads from DuckDB's error message. */
 export interface DuckDBErrorReport {
   readonly message: string;
-  readonly kind?: string;
-  readonly subtype?: string;
-  readonly position?: number;
-  readonly identifier?: string;
+  readonly kind?: string | undefined;
+  readonly subtype?: string | undefined;
+  readonly position?: number | undefined;
+  readonly identifier?: string | undefined;
   readonly candidates: readonly string[];
 }

@@ -93,6 +93,24 @@ describe('sqlResource', () => {
     ]);
   });
 
+  it('takes undefined for each option, as if it were left out', async () => {
+    setup();
+    const ducks = create(() =>
+      sqlResource<Duck>(sql`SELECT * FROM ducks ORDER BY id LIMIT 1`, {
+        defaultValue: undefined,
+        keepPrevious: undefined,
+        equal: undefined,
+        timeout: undefined,
+        injector: undefined,
+        debugName: undefined,
+      }),
+    );
+    await settle();
+
+    expect(ducks.error()).toBeUndefined();
+    expect(ducks.value()?.map((d) => d.name)).toEqual(['Mallard']);
+  });
+
   it('runs the query again when a signal it reads changes', async () => {
     const calls = setup();
     const region = signal('EMEA');

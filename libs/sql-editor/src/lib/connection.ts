@@ -37,13 +37,13 @@ type Connection = Session['connection'];
 /** How to run a statement. */
 export interface RunOptions {
   /** Stops it, where that is possible. */
-  readonly signal?: AbortSignal;
+  readonly signal?: AbortSignal | undefined;
   /** How long DuckDB may take for it, in milliseconds. Then it is stopped too, with an error. */
-  readonly timeout?: number;
+  readonly timeout?: number | undefined;
   /** Called when DuckDB has started and is about to get the statement. */
-  readonly onStart?: () => void;
+  readonly onStart?: (() => void) | undefined;
   /** Called with the error at the end of the `timeout`, as DuckDB may need longer to stop. */
-  readonly onTimeout?: (error: Error) => void;
+  readonly onTimeout?: ((error: Error) => void) | undefined;
 }
 
 interface Opened {
@@ -141,10 +141,11 @@ export class SeparateConnection {
     );
     signal?.throwIfAborted();
     const { bigint } = session;
+    const [first] = tables;
     return {
       rows: tables.flatMap((table) => tableToRows(table, bigint)),
       // Each batch has the same ones.
-      columns: tableToColumns(tables[0], bigint),
+      columns: first ? tableToColumns(first, bigint) : [],
     };
   }
 
@@ -262,7 +263,7 @@ async function inTransaction(opened: Opened): Promise<boolean> {
   const id = async () =>
     tableToRows(
       await opened.connection.query('SELECT txid_current() AS id'),
-    )[0]['id'];
+    )[0]?.['id'];
   try {
     if ((await id()) === (await id())) return true;
   } catch {

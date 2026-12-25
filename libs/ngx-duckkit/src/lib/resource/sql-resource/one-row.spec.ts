@@ -8,7 +8,10 @@ import {
 } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { nodeDuckDB, startBlockingDuckDB } from '../../../testing/node-duckdb';
-import { plainStandardSchema } from '../../../testing/schemas';
+import {
+  callableStandardSchema,
+  plainStandardSchema,
+} from '../../../testing/schemas';
 import { SqlResultError } from '../../core/rows/errors';
 import { SqlRow } from '../../core/rows/types';
 import { SqlRowValidationError } from '../../core/schema/errors';
@@ -119,6 +122,7 @@ describe('one row or one value', () => {
 
     it.each([
       ['a schema', plainStandardSchema(teal)],
+      ['a schema that is a function', callableStandardSchema(teal)],
       [
         'a schema with async checks',
         plainStandardSchema(async (row: unknown) => teal(row)),

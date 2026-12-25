@@ -71,5 +71,5 @@ export interface SqlRowParserOptions {
    * with the code `row-changed`. It cannot see a change that this row does not need, such as that of a
    * date that is `NULL` there.
    */
-  readonly validate?: 'all' | 'first';
+  readonly validate?: 'all' | 'first' | undefined;
 }

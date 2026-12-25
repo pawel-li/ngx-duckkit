@@ -18,13 +18,13 @@ export interface ValueShape {
   readonly path: string;
   readonly depth: number;
   /** The type that the app gives the column. */
-  type?: string;
+  type?: string | undefined;
   /** `undefined` while every value was `null`. */
-  kind?: ValueKind;
+  kind?: ValueKind | undefined;
   /** Of what is in the lists. */
-  item?: ValueShape;
+  item?: ValueShape | undefined;
   /** Of the objects, by name. */
-  fields?: Map<string, ValueShape>;
+  fields?: Map<string, ValueShape> | undefined;
 }
 
 /** Rows as DuckDB can read them. */

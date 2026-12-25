@@ -37,17 +37,18 @@ export class TableRefresher {
 
   async refresh(
     name: string,
-    { full, ifOld }: RefreshOptions & { readonly ifOld?: boolean },
+    { full, ifOld }: RefreshOptions & { readonly ifOld?: boolean | undefined },
   ): Promise<void> {
     const { tables, tabs, start, destroyed } = this.#host;
-    if (!Object.hasOwn(tables, name)) {
+    const table = Object.hasOwn(tables, name) ? tables[name] : undefined;
+    if (!table) {
       throw new DuckkitError(
         DUCKKIT_ERROR_CODE.UNKNOWN_TABLE,
         `[ngx-duckkit] There is no table "${name}" in the tables of provideDuckDB().`,
       );
     }
     const call = ++this.#calls;
-    const options = optionsOf(tables[name]);
+    const options = optionsOf(table);
     for (;;) {
       const session = await start();
       const { queue, loads, failure } = session;

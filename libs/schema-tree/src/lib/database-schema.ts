@@ -14,7 +14,7 @@ import { SchemaCompletion, SchemaNode, SchemaRow } from './types';
 /** Options for {@link databaseSchema}. */
 export interface DatabaseSchemaOptions {
   /** Needed only outside an injection context. */
-  readonly injector?: Injector;
+  readonly injector?: Injector | undefined;
 }
 
 /** What is in the database: see {@link databaseSchema}. */

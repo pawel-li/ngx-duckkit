@@ -73,12 +73,12 @@ export interface DuckDBTableOptions extends CsvLoadOptions {
    * older one is refreshed at once, while queries go on with the rows that are there. When that
    * fails, the error goes to Angular's `ErrorHandler`. Offline, it waits for a connection.
    */
-  readonly maxAge?: number;
+  readonly maxAge?: number | undefined;
   /**
    * Has `DuckDB.refresh()` get only the rows that changed, and merge them into the table: give it
    * `incremental()`.
    */
-  readonly incremental?: DuckDBIncrementalRefresh;
+  readonly incremental?: DuckDBIncrementalRefresh | undefined;
 }
 
 /** The tables to load, by name. */
@@ -89,7 +89,7 @@ export type DuckDBTables = Readonly<
 /** What is known of `tables` once they are there. */
 export interface StartedTables {
   /** Where they are, if there are any. */
-  readonly schema?: TableSchema;
+  readonly schema?: TableSchema | undefined;
   readonly loads: TableLoads;
   /** The names of those from an earlier visit that are older than their `maxAge`. */
   readonly old: readonly string[];

@@ -18,30 +18,30 @@ import { SqlQuery, SqlQueryInit, SqlTag } from '../../core/sql/types';
  */
 export interface SqlResourceOptions<T> {
   /** Value of the resource while it is idle or loading, and after `destroy()`. Defaults to `undefined`. */
-  defaultValue?: NoInfer<T[]>;
+  defaultValue?: NoInfer<T[]> | undefined;
   /**
    * Whether `value()` holds the last rows while a new query runs, instead of `defaultValue`, so
    * that a table does not flash empty. `status()` is `loading` as without it. Rows from `set()`
    * count too. The rows are forgotten when the resource goes `idle`; after an error, the next
    * load shows the last good ones again. Defaults to `false`.
    */
-  keepPrevious?: boolean;
+  keepPrevious?: boolean | undefined;
   /** Equality function for the rows; when it says two results are equal, `value()` does not notify. */
-  equal?: ValueEqualityFn<T[]>;
+  equal?: ValueEqualityFn<T[]> | undefined;
   /**
    * How long DuckDB may take for the query, in milliseconds. After that, the resource is in the `error`
    * state with a `DuckkitError` (`query-timeout`), and `reload()` tries again. It does not count while
    * the query waits for others, and DuckDB goes on with it: see `timeout` in `QueryOptions`.
    */
-  timeout?: number;
+  timeout?: number | undefined;
   /** Injector to create the resource in. Defaults to the current injection context. */
-  injector?: Injector;
+  injector?: Injector | undefined;
   /**
    * Name of the resource in Angular DevTools. Defaults to the SQL text for a query that never
    * changes, and to `sqlResource` otherwise. The `log` of `provideDuckDB()` gets only one that you
    * give.
    */
-  debugName?: string;
+  debugName?: string | undefined;
 }
 
 /**
@@ -54,9 +54,9 @@ export interface SqlResourceValueOptions<T>
    * Value of the resource while it is idle or loading, after `destroy()`, and when the query gives
    * no row. It does not take the place of a `NULL`. Defaults to `undefined`.
    */
-  defaultValue?: NoInfer<T>;
+  defaultValue?: NoInfer<T> | undefined;
   /** Equality function for the row or value; when it says two are equal, `value()` does not notify. */
-  equal?: ValueEqualityFn<T>;
+  equal?: ValueEqualityFn<T> | undefined;
 }
 
 /** What a {@link SqlResourceQuery} function receives: Angular's params context, plus the tag and `table()`. */

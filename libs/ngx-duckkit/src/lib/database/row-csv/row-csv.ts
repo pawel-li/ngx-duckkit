@@ -150,7 +150,8 @@ function widerKind(shape: ValueShape, kind: ValueKind): ValueKind {
   if (!before) return kind;
   for (const kinds of WIDER_KINDS) {
     const places = [kinds.indexOf(before), kinds.indexOf(kind)];
-    if (!places.includes(-1)) return kinds[Math.max(...places)];
+    const wider = kinds[Math.max(...places)];
+    if (wider && !places.includes(-1)) return wider;
   }
   const both = `${placeOf(column, path)} ${KIND_NAMES[before]} and ${KIND_NAMES[kind]}`;
   throw new TypeError(
