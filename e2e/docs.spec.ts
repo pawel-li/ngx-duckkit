@@ -489,6 +489,9 @@ async function visit(path: string) {
   if (!(await sidebar.isVisible())) await page.goto(`${SITE}/api`);
   await sidebar.locator(`a[href="/ngx-duckkit/${path}"]`).click();
   await expect(page).toHaveURL(`${SITE}/${path}`);
+  // The address changes before the page does, and the old page may have as many examples.
+  const name = `/ngx-duckkit/${path}`.replaceAll('/', '_');
+  await expect(page.locator(`.vp-doc.${name}`)).toBeVisible();
 }
 
 for (const { path, examples } of PAGES) {
