@@ -78,15 +78,28 @@ export class TableLoads {
     name: string,
     options: LoadOptions,
     loadedAt: number,
-    create: () => Promise<string | undefined>,
+    create: (replaced: () => void) => Promise<string | undefined>,
   ): Promise<void> {
+    const previous = this.#loads.get(name);
     // The page may close before the end, and the old version says nothing about the new rows.
     if (this.#loads.delete(name)) {
       await this.#table?.query(
         `DELETE FROM ${this.#table.name} WHERE name = ${sqlString(name)}`,
       );
     }
-    await this.set(name, options, { loadedAt, since: await create() });
+    let isReplaced = false;
+    let since: string | undefined;
+    try {
+      since = await create(() => {
+        isReplaced = true;
+      });
+    } catch (error) {
+      if (!isReplaced && previous) {
+        await this.set(name, options, previous).catch(() => undefined);
+      }
+      throw error;
+    }
+    await this.set(name, options, { loadedAt, since });
   }
 }
 

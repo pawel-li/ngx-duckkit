@@ -152,7 +152,18 @@ export class DatabaseTab {
         this.#guest = guest;
         // The host that let it in is gone, and the next one is a tab that starts from here.
         turn.then(
-          () => this.leave(),
+          () => {
+            if (this.left.aborted) return;
+            const hostId = guest.hostId;
+            if (!hostId) return this.leave();
+            this.#tab.browser.locks
+              .request(
+                `${name}:failed:${hostId}`,
+                { mode: 'shared', signal: this.left },
+                () => this.leave(),
+              )
+              .catch(() => undefined);
+          },
           () => undefined,
         );
       }
@@ -195,7 +206,7 @@ export class DatabaseTab {
     return new Promise((resolve, reject) => {
       const keep = () => {
         resolve();
-        return untilAborted(left);
+        return untilAborted(left).then(() => this.#host?.readyToRelease());
       };
       browser.locks.request(name, { signal: left }, keep).catch(reject);
     });

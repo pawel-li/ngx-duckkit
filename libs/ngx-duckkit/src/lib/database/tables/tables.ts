@@ -98,8 +98,15 @@ async function loadTables(
     for (const { name, file, options } of loading) {
       try {
         const source = await abortable(file, signals);
-        const create = () =>
-          createTable(name, source, target, signals, options.incremental);
+        const create = (replaced: () => void) =>
+          createTable(
+            name,
+            source,
+            target,
+            signals,
+            options.incremental,
+            replaced,
+          );
         await abortable(
           loads.replace(name, options, loadedAt, create),
           signals,
@@ -166,12 +173,14 @@ export async function createTable(
   target: TableTarget,
   signals: AbortSignals,
   incremental?: DuckDBIncrementalRefresh,
+  onReplaced?: () => void,
 ): Promise<string | undefined> {
   const table = tableName(name, target.schema);
   const create = async (path: string, format: DuckDBTableFormat) => {
     const file = tableReader(path, format);
-    if (incremental) return incremental.create(table, file, target);
+    if (incremental) return incremental.create(table, file, target, onReplaced);
     await target.query(`CREATE OR REPLACE TABLE ${table} AS FROM ${file}`);
+    onReplaced?.();
     return undefined;
   };
 

@@ -124,7 +124,19 @@ export function asyncDuckDB(blocking: BlockingDuckDB): AsyncDuckDB {
       }),
     terminate: async () => {
       terminated = true;
-      for (const close of connections) close();
+      let firstError: unknown;
+      let hasError = false;
+      for (const close of [...connections]) {
+        try {
+          close();
+        } catch (error) {
+          if (!hasError) {
+            firstError = error;
+            hasError = true;
+          }
+        }
+      }
+      if (hasError) throw firstError;
     },
     isDetached: () => terminated,
     ping: () => call(() => null),
