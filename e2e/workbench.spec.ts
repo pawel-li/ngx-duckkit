@@ -174,9 +174,7 @@ test('cancels a query that would run for hours', async ({ page }) => {
   const editor = sqlEditor(page);
   const cancel = page.getByRole('button', { name: 'Cancel' });
   await expect(cancel).toBeHidden();
-  await editor.type(
-    'SELECT sum(sqrt(a.i * b.i)) AS s FROM range(3000000) a(i), range(3000000) b(i)',
-  );
+  await editor.type('SELECT sum(sqrt(i)) AS s FROM range(9000000000000) r(i)');
   await editor.runByButton();
   await expect(page.getByRole('button', { name: 'Running…' })).toBeDisabled();
   // Long enough that DuckDB runs it.

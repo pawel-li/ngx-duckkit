@@ -1,5 +1,6 @@
 import { AbortSignals } from '../../core/tasks/types';
 import { TableSchema, TableTarget } from '../catalog/types';
+import { CsvLoadOptions, CsvOptions } from '../csv/types';
 import { DuckDBTableFile } from '../files/types';
 import type { TableLoads } from '../loads/loads';
 
@@ -8,8 +9,8 @@ export interface DuckDBTableContext {
   /** Aborts when the file is no longer needed: another table failed, or the injector was destroyed. */
   readonly signal: AbortSignal;
   /**
-   * Whether `DuckDB.refresh()` asks for the file, and not the start of DuckDB: then get it past
-   * any cache, as `fromHttp()` does.
+   * Whether `DuckDB.refresh()` asks for the file, also when that call starts DuckDB: then get it
+   * past any cache, as `fromHttp()` does.
    */
   readonly refresh: boolean;
 }
@@ -54,30 +55,31 @@ export interface DuckDBIncrementalRefresh {
   ): Promise<string | undefined>;
   /**
    * @internal Merges rows that changed into a table. Gives `undefined`, and leaves the table alone,
-   * when it has to be loaded again as a whole.
+   * when it has to be loaded again as a whole. `csv` is for changes in a CSV file.
    */
   merge(
     name: string,
     file: DuckDBTableFile,
     target: TableTarget,
     signals: AbortSignals,
+    csv?: CsvOptions,
   ): Promise<MergedChanges | undefined>;
 }
 
 /** A table with more than its source: see {@link DuckDBTables}. */
-export interface DuckDBTableOptions {
+export interface DuckDBTableOptions extends CsvLoadOptions {
   readonly source: DuckDBTableSource;
   /**
    * For a table that `storage` keeps: how old it may be when DuckDB starts, in milliseconds. An
    * older one is refreshed at once, while queries go on with the rows that are there. When that
    * fails, the error goes to Angular's `ErrorHandler`. Offline, it waits for a connection.
    */
-  readonly maxAge?: number;
+  readonly maxAge?: number | undefined;
   /**
    * Has `DuckDB.refresh()` get only the rows that changed, and merge them into the table: give it
    * `incremental()`.
    */
-  readonly incremental?: DuckDBIncrementalRefresh;
+  readonly incremental?: DuckDBIncrementalRefresh | undefined;
 }
 
 /** The tables to load, by name. */
@@ -88,8 +90,10 @@ export type DuckDBTables = Readonly<
 /** What is known of `tables` once they are there. */
 export interface StartedTables {
   /** Where they are, if there are any. */
-  readonly schema?: TableSchema;
+  readonly schema?: TableSchema | undefined;
   readonly loads: TableLoads;
   /** The names of those from an earlier visit that are older than their `maxAge`. */
   readonly old: readonly string[];
+  /** The one that this start got past any cache, as `refresh()` asked for it, if it loaded it. */
+  readonly refreshed?: string | undefined;
 }

@@ -13,6 +13,9 @@ import {
 import { DuckDB, provideDuckDB, sql } from 'ngx-duckkit';
 import { sqlRunner } from './runner';
 
+// DuckDB alone takes seconds to start in a worker on a busy machine.
+vi.setConfig({ testTimeout: 30_000 });
+
 describe('sqlRunner', () => {
   let blocking: Awaited<ReturnType<typeof startBlockingDuckDB>>;
   beforeAll(async () => {
@@ -360,6 +363,66 @@ describe('sqlRunner', () => {
     ]);
   });
 
+  describe('tells the app what may have changed', () => {
+    /** Counts how often it says so for a text. */
+    async function told(text: string) {
+      const duckdb = TestBed.inject(DuckDB);
+      const before = duckdb.schemaVersion();
+      const runner = create();
+      runner.run(text);
+      await settled();
+      return {
+        times: duckdb.schemaVersion() - before,
+        failed: runner.error() !== undefined,
+      };
+    }
+    const INSERT = "INSERT INTO ducks VALUES ('Teal')";
+
+    it.each([
+      ['a write', INSERT],
+      ['several writes', `${INSERT}; ${INSERT}; ${INSERT}; FROM ducks`],
+      ['a new table', 'CREATE OR REPLACE TABLE ponds (i INTEGER)'],
+      ['a write with RETURNING', `${INSERT} RETURNING name`],
+      ['EXPLAIN ANALYZE, which writes', `EXPLAIN ANALYZE ${INSERT}`],
+      ['a transaction', `BEGIN; ${INSERT}; ${INSERT}; COMMIT`],
+      ['a transaction that ends with END', `BEGIN; ${INSERT}; END`],
+      ['a write before one undone', `${INSERT}; BEGIN; ${INSERT}; ROLLBACK`],
+      ['a write after one undone', `BEGIN; ${INSERT}; ROLLBACK; ${INSERT}`],
+      [
+        'one transaction kept, and one undone',
+        `BEGIN; ${INSERT}; COMMIT; BEGIN; ${INSERT}; ROLLBACK`,
+      ],
+    ])('once, after %s', async (_, text) => {
+      expect(await told(text)).toEqual({ times: 1, failed: false });
+    });
+
+    it.each([
+      ['fails later', `${INSERT}; SELECT nope`],
+      ['fails to write later', `${INSERT}; INSERT INTO nowhere VALUES (1)`],
+      ['fails after a COMMIT', `BEGIN; ${INSERT}; COMMIT; SELECT nope`],
+      ['leaves a transaction open later', `${INSERT}; BEGIN; ${INSERT}`],
+      [
+        'writes, but with columns that cannot be rows',
+        `${INSERT} RETURNING name AS a, name AS a`,
+      ],
+    ])('once, after a text that %s', async (_, text) => {
+      expect(await told(text)).toEqual({ times: 1, failed: true });
+    });
+
+    it.each([
+      ['only reads', 'SELECT 1; FROM ducks', false],
+      ['undoes it', `BEGIN; ${INSERT}; ROLLBACK`, false],
+      ['undoes it with ABORT', `BEGIN; ${INSERT}; ABORT`, false],
+      ['only reads in a transaction', 'BEGIN; FROM ducks; COMMIT', false],
+      ['cannot write', 'INSERT INTO nowhere VALUES (1)', true],
+      ['has a mistake', 'INSRT INTO ducks', true],
+      ['has no COMMIT', `BEGIN; ${INSERT}`, true],
+      ['fails in a transaction', `BEGIN; ${INSERT}; SELECT nope`, true],
+    ])('not after a text that %s', async (_, text, failed) => {
+      expect(await told(text)).toEqual({ times: 0, failed });
+    });
+  });
+
   it('does not blame a bracket that is not in the text', async () => {
     const runner = create(() => 10);
     runner.run('SELECT 1 +');
@@ -374,10 +437,34 @@ describe('sqlRunner', () => {
     expect(runner.error()?.message).toContain('near ")"');
   });
 
-  it.each(["SELECT 'abc", 'SELECT "abc', 'SELECT $$abc'])(
-    'does not quote a limit that is not in the text: %s',
-    async (text) => {
-      const runner = create(() => 10);
+  it.each([undefined, 10])(
+    'shows two columns with the same name, as of a join, with the limit %s',
+    async (limit) => {
+      const runner = create(() => limit);
+      runner.run(
+        'SELECT * FROM (VALUES (2, 7), (1, 8)) a(id, b) JOIN (VALUES (7), (8)) b(id) ON a.b = b.id ORDER BY a.id DESC',
+      );
+      await settled();
+      expect(runner.error()).toBeUndefined();
+      expect(runner.rows.value()).toEqual([
+        { id: 2, b: 7, id_1: 7 },
+        { id: 1, b: 8, id_1: 8 },
+      ]);
+      expect(runner.limited()).toBe(false);
+    },
+  );
+
+  it.each(
+    ["SELECT 'abc", 'SELECT "abc', 'SELECT $$abc', 'SELECT 1 +'].flatMap(
+      (text) => [
+        [text, 10],
+        [text, undefined],
+      ],
+    ) as [string, number | undefined][],
+  )(
+    'does not quote a limit that is not in the text: %s, with the limit %s',
+    async (text, limit) => {
+      const runner = create(() => limit);
       runner.run(text);
       await settled();
       expect(runner.error()?.message).toContain('Parser Error');
@@ -581,9 +668,7 @@ describe('sqlRunner', () => {
       const runner = create(() => 100);
       const endless = async () => {
         poll.mockClear();
-        runner.run(
-          'SELECT sum(sqrt(a.i * b.i)) FROM range(3000000) a(i), range(3000000) b(i)',
-        );
+        runner.run('SELECT sum(sqrt(i)) FROM range(9000000000000) r(i)');
         TestBed.tick();
         await vi.waitFor(() => expect(poll).toHaveBeenCalled());
       };
@@ -598,6 +683,91 @@ describe('sqlRunner', () => {
       runner.run('SELECT 2 AS n');
       await settled();
       expect(runner.rows.value()).toEqual([{ n: 2 }]);
+      await db.terminate();
+    });
+  });
+
+  describe('timeout', () => {
+    async function createInWorker() {
+      const db = await startWorkerDuckDB();
+      TestBed.resetTestingModule();
+      TestBed.configureTestingModule({
+        providers: [
+          provideDuckDB({
+            instantiate: async () => db,
+            init: ({ connection }) =>
+              connection.query('CREATE TABLE ducks (name VARCHAR)'),
+          }),
+        ],
+      });
+      const duckdb = TestBed.inject(DuckDB);
+      await duckdb.database();
+      const runner = TestBed.runInInjectionContext(() =>
+        sqlRunner({ limit: () => 100, timeout: 200 }),
+      );
+      return { db, duckdb, runner };
+    }
+
+    it('stops a statement, and does not run those after it', async () => {
+      const { db, duckdb, runner } = await createInWorker();
+      runner.run(`
+        INSERT INTO ducks VALUES ('Teal');
+        INSERT INTO ducks SELECT sum(sqrt(i)) FROM range(9000000000000) r(i);
+        INSERT INTO ducks VALUES ('Mallard')`);
+      await settled();
+      expect(runner.rows.error()).toMatchObject({ code: 'query-timeout' });
+      expect(runner.error()).toEqual({
+        message:
+          '[ngx-duckkit] The query took longer than its timeout of 200 ms.',
+      });
+      await expect(duckdb.query(sql`FROM ducks`)).resolves.toEqual([
+        { name: 'Teal' },
+      ]);
+
+      runner.run('SELECT 1 AS n');
+      await settled();
+      expect(runner.rows.value()).toEqual([{ n: 1 }]);
+      await db.terminate();
+    });
+
+    it('has the error at once where DuckDB goes on, and the next run after that', async () => {
+      const { db, duckdb, runner } = await createInWorker();
+      const runQuery = db.runQuery.bind(db);
+      let goOn: () => void = () => undefined;
+      const ran = vi
+        .spyOn(db, 'runQuery')
+        .mockImplementation(async (id, text) => {
+          if (text.includes('slow'))
+            await new Promise<void>((resolve) => (goOn = resolve));
+          return runQuery(id, text);
+        });
+      runner.run(`
+        BEGIN;
+        INSERT INTO ducks VALUES ('slow');
+        COMMIT`);
+      const before = duckdb.schemaVersion();
+      TestBed.tick();
+      await vi.waitFor(
+        () => {
+          TestBed.tick();
+          expect(runner.rows.status()).toBe('error');
+        },
+        { timeout: 10_000 },
+      );
+      expect(runner.rows.error()).toMatchObject({ code: 'query-timeout' });
+      const texts = () => ran.mock.calls.map(([, text]) => text);
+      expect(texts()).not.toContain('ROLLBACK');
+      // It is not known yet whether something has changed.
+      expect(duckdb.schemaVersion()).toBe(before);
+
+      runner.run('FROM ducks');
+      TestBed.tick();
+      goOn();
+      await settled();
+      expect(duckdb.schemaVersion()).toBe(before);
+      expect(runner.rows.value()).toEqual([]);
+      expect(texts()).toContain('ROLLBACK');
+      expect(texts()).not.toContain('COMMIT');
       await db.terminate();
     });
   });

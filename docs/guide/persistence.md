@@ -64,7 +64,7 @@ A new version of your app needs one more column? Add it in `init`: `ALTER TABLE 
 
 ## When a write is kept
 
-A write is safe when the promise of `DuckDB.query()` resolves. If the page closes in the middle of a write, DuckDB keeps all of it or nothing.
+A write is safe when the promise of `DuckDB.exec()` resolves. If the page closes in the middle of a write, DuckDB keeps all of it or nothing.
 
 Each write goes to the file by itself, so many small writes are slow. Put them in one `INSERT`, or in [one transaction](/guide/good-to-know#connection-is-shared).
 
@@ -84,7 +84,7 @@ With `shared`, all tabs of your app use the database at the same time. Press **L
 
 One tab runs DuckDB, and the others send it their queries. When that tab closes, another one opens the file and goes on. You do nothing for this.
 
-- A `refresh()`, or a write with [`changes`](/guide/queries#changes), shows in every tab.
+- A `refresh()`, or a write with [`changes`](/guide/queries#changes) or in the [SQL editor](/components/sql-editor#changes), shows in every tab.
 - Your `tables` load once, and not once for each tab.
 - `init` runs in every tab. So do not use `CREATE OR REPLACE TABLE` in it: that replaces the table for all of them.
 - A transaction, a setting or a temporary table belongs to one tab.
@@ -95,7 +95,7 @@ If the tab that runs DuckDB closes, queries that read start again by themselves.
 
 ```ts
 const save = () =>
-  duckdb.query(
+  duckdb.exec(
     // The second time, it replaces the row with this `id`.
     sql`INSERT OR REPLACE INTO notes VALUES (${id}, ${body})`,
     { changes: ['notes'] },
@@ -125,7 +125,7 @@ DuckDB then fails to start, with the code `storage-unsupported`. It does not go 
 
 - your version of DuckDB-WASM is too old
 - the page is not on HTTPS or `localhost`
-- the browser gives the page no storage, as some do in private windows
+- the browser gives the page no storage, as some do in private windows, or when people block site data
 
 ## It is not a backup
 

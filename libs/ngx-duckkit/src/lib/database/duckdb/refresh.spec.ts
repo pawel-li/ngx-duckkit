@@ -13,7 +13,7 @@ import {
 import { TestBed } from '@angular/core/testing';
 import { nodeDuckDB, startBlockingDuckDB } from '../../../testing/node-duckdb';
 import { DuckkitError } from '../../core/errors/errors';
-import { sql, sqlIdentifier } from '../../core/sql/sql';
+import { sql, sqlIdentifier, toSqlQuery } from '../../core/sql/sql';
 import { SqlQueryError } from '../errors/errors';
 import { DuckDBTableFile } from '../files/types';
 import { fromHttp } from '../from-http/from-http';
@@ -177,7 +177,7 @@ describe('DuckDB.refresh()', () => {
   function failingWorker() {
     const engines = [newEngine(), newEngine()];
     const worker = new AbortController();
-    WORKER_FAILURES.set(engines[0].db, worker.signal);
+    WORKER_FAILURES.set(engines[0].db, worker);
     const failed = new DuckkitError('worker-failed', 'out of memory');
     return { engines, failed, fail: () => worker.abort(failed) };
   }
@@ -255,7 +255,7 @@ describe('DuckDB.refresh()', () => {
       await expect(rows()).resolves.toEqual([{ a: 2 }]);
       expect(calls.files.size).toBe(0);
       // Not a copy that the browser's cache has.
-      expect(fetched).toHaveBeenCalledExactlyOnceWith(
+      expect(fetched).toHaveBeenLastCalledWith(
         url,
         expect.objectContaining({ cache: 'no-cache' }),
       );
@@ -288,6 +288,75 @@ describe('DuckDB.refresh()', () => {
       await duckdb.refresh('ducks');
 
       await expect(rows()).resolves.toEqual([{ b: 7, name: 'Teal' }]);
+    });
+
+    it('and lets whole numbers become fractions, and an empty column numbers', async () => {
+      const { duckdb, rows } = setup({
+        tables: {
+          ducks: startsWith(file('a,b\n1,\n'), async () =>
+            file('a,b\n1.5,2\n'),
+          ),
+        },
+      });
+      await rows();
+      await duckdb.refresh('ducks');
+      await expect(rows()).resolves.toEqual([{ a: 1.5, b: 2 }]);
+    });
+
+    it.each([
+      ['a CSV file with only a header', 'csv', 'a,day,name\n'],
+      ['a column without values', 'csv', 'name,Day,a\nTeal,,\n'],
+      ['an empty JSON list', 'json', ' [ ]\n'],
+      [
+        'a JSON file with only null',
+        'json',
+        '[{"a":null,"day":null,"name":null}]',
+      ],
+    ] as const)('and keeps the types, for %s', async (_, format, text) => {
+      const { duckdb, rows } = setup({
+        tables: {
+          ducks: startsWith(file('a,day,name\n1,2024-01-15,Teal\n'), async () =>
+            file(text, format),
+          ),
+        },
+      });
+      const types = async () =>
+        Object.fromEntries(
+          (await duckdb.query(toSqlQuery('DESCRIBE ducks'))).map((row) => [
+            String(row['column_name']).toLowerCase(),
+            row['column_type'],
+          ]),
+        );
+      await rows();
+      const before = await types();
+      expect(before).toEqual({ a: 'BIGINT', day: 'DATE', name: 'VARCHAR' });
+
+      await duckdb.refresh('ducks');
+
+      await expect(types()).resolves.toMatchObject({
+        a: 'BIGINT',
+        day: 'DATE',
+      });
+      await expect(
+        duckdb.query(sql`SELECT sum(a) AS total FROM ducks`),
+      ).resolves.toEqual([{ total: null }]);
+      expect(duckdb.tableVersion('ducks')).toBe(1);
+    });
+
+    it('and lets a column of text have only digits for once', async () => {
+      const names = ['7', 'Teal', '8', '8a'];
+      const { duckdb, rows } = setup({
+        tables: {
+          ducks: startsWith(file('name\nMallard\n'), async () =>
+            file(`name\n${names.shift()}\n`),
+          ),
+        },
+      });
+      await rows();
+      for (const name of [7, 'Teal', 8, '8a']) {
+        await duckdb.refresh('ducks');
+        await expect(rows()).resolves.toEqual([{ name }]);
+      }
     });
 
     it('with no rows, when the file has only a header', async () => {
@@ -468,6 +537,63 @@ describe('DuckDB.refresh()', () => {
       await expect(rows()).resolves.toEqual([{ a }]);
     });
 
+    it('loads its table once, past any cache, and the others as always', async () => {
+      const load = vi.fn<DuckDBTableLoader>(async () => one(1));
+      const other = vi.fn<DuckDBTableLoader>(async () => one(2));
+      const { duckdb, rows } = setup({ tables: { ducks: load, geese: other } });
+
+      await duckdb.refresh('ducks');
+
+      expect(load.mock.calls.map(([{ refresh }]) => refresh)).toEqual([true]);
+      expect(other.mock.calls.map(([{ refresh }]) => refresh)).toEqual([false]);
+      await expect(rows()).resolves.toEqual([{ a: 1 }]);
+      // From now on it loads the table again.
+      await duckdb.refresh('ducks');
+      expect(load).toHaveBeenCalledTimes(2);
+    });
+
+    it('downloads a URL once, and asks the server for it', async () => {
+      const url = 'https://example.com/first.csv';
+      serve(url, 'a\n1\n');
+      const { duckdb, rows } = setup({ tables: { ducks: url } });
+
+      await duckdb.refresh('ducks');
+
+      expect(fetched.mock.calls).toEqual([
+        [url, expect.objectContaining({ cache: 'no-cache' })],
+      ]);
+      await expect(rows()).resolves.toEqual([{ a: 1 }]);
+    });
+
+    it('loads it again when a query has started DuckDB, whose rows may be older', async () => {
+      let a = 0;
+      const load = vi.fn(async () => one(++a));
+      const { duckdb, rows } = setup({ tables: { ducks: load } });
+
+      const query = rows();
+      await duckdb.refresh('ducks');
+
+      await query;
+      expect(load).toHaveBeenCalledTimes(2);
+      await expect(rows()).resolves.toEqual([{ a: 2 }]);
+    });
+
+    it('has what shows the table follow after a worker failed, with one load', async () => {
+      let a = 0;
+      const load = vi.fn(async () => one(++a));
+      const { engines, fail } = failingWorker();
+      const { duckdb, rows } = setup({ tables: { ducks: load } }, engines);
+      await rows();
+      const before = duckdb.tableVersion('ducks');
+      fail();
+
+      await duckdb.refresh('ducks');
+
+      expect(load).toHaveBeenCalledTimes(2);
+      expect(duckdb.tableVersion('ducks')).toBe(before + 1);
+      await expect(rows()).resolves.toEqual([{ a: 2 }]);
+    });
+
     it('rejects as a query does when DuckDB does not start, and works once it does', async () => {
       let a = 0;
       const load = vi
@@ -609,6 +735,29 @@ describe('DuckDB.refresh()', () => {
       },
     );
 
+    it.each([
+      ['csv', 'a,b\nn/a,2\n3,4\n', /'n\/a'/],
+      ['json', '[{"a": "n/a", "b": 2}, {"a": 3, "b": 4}]', /n\/a/],
+      ['json', '[{"a": "7.5", "b": 2}]', /whole numbers, and now also 7\.5/],
+    ] as const)(
+      'keeps the rows when a value of a %s file does not fit the type: %s',
+      async (format, text, reason) => {
+        const { duckdb, rows } = setup({
+          tables: {
+            ducks: startsWith(file('a,b\n1,2\n'), async () =>
+              file(text, format),
+            ),
+          },
+        });
+        await rows();
+        await expect(duckdb.refresh('ducks')).rejects.toMatchObject({
+          code: 'refresh-failed',
+          message: expect.stringMatching(reason),
+        });
+        await expect(rows()).resolves.toEqual([{ a: 1, b: 2 }]);
+      },
+    );
+
     it('keeps the rows when the file is empty, as when a loader gives the same array twice', async () => {
       const same = one(1);
       TestBed.configureTestingModule({
@@ -646,6 +795,7 @@ describe('DuckDB.refresh()', () => {
       const { duckdb } = setup({
         tables: { ducks: startsWith(one(1), () => Promise.reject(offline)) },
       });
+      await duckdb.database();
       expect((await caught(duckdb.refresh('ducks'))).cause).toBe(offline);
     });
 
@@ -653,6 +803,7 @@ describe('DuckDB.refresh()', () => {
       const { duckdb } = setup({
         tables: { ducks: startsWith(one(1), async () => broken()) },
       });
+      await duckdb.database();
       const { cause, message } = await caught(duckdb.refresh('ducks'));
       expect(cause).toBeInstanceOf(SqlQueryError);
       expect((cause as SqlQueryError).kind).toBeTruthy();
@@ -665,6 +816,7 @@ describe('DuckDB.refresh()', () => {
         tables: { ducks: startsWith(one(1), load) },
       });
       const http = TestBed.inject(HttpTestingController);
+      await duckdb.database();
       const refreshed = caught(duckdb.refresh('ducks'));
       const request = await vi.waitFor(() => http.expectOne('/api/ducks'));
       request.flush(new ArrayBuffer(0), {
@@ -706,6 +858,38 @@ describe('DuckDB.refresh()', () => {
       await expect(rows()).resolves.toEqual([{ a: 2 }]);
     });
 
+    it.each([
+      ['as text/html', 'text/html', '<!-- 1.2 -->\n<!doctype html>\n'],
+      ['without a type', undefined, '<!doctype html>\n<html></html>\n'],
+    ])(
+      'keeps the rows when the server sends a web page %s for the URL, and names both',
+      async (_, type, page) => {
+        const url = 'https://example.com/page-later.csv?key=secret';
+        serve(url, 'a\n1\n');
+        const { duckdb, rows } = setup({ tables: { ducks: url } });
+        await expect(rows()).resolves.toEqual([{ a: 1 }]);
+
+        const headers = { ...(type && { 'content-type': type }) };
+        fetched.mockImplementationOnce(
+          async () => new Response(encode(page), { headers }),
+        );
+        await expect(duckdb.refresh('ducks')).rejects.toMatchObject({
+          code: 'refresh-failed',
+          message:
+            '[ngx-duckkit] The table "ducks" did not refresh: for "https://example.com/page-later.csv", the server answered with a web page (HTML). Many do so for a URL that they do not know, or to have people log in.',
+        });
+        await expect(rows()).resolves.toEqual([{ a: 1 }]);
+        expect(duckdb.tableVersion('ducks')).toBe(0);
+
+        // As PHP sends a CSV file.
+        fetched.mockImplementationOnce(
+          async () => new Response('a\n2\n', { headers }),
+        );
+        await duckdb.refresh('ducks');
+        await expect(rows()).resolves.toEqual([{ a: 2 }]);
+      },
+    );
+
     it('does not hide the error when the file cannot be dropped either', async () => {
       const engine = newEngine();
       const { duckdb } = setup(
@@ -745,6 +929,7 @@ describe('DuckDB.refresh()', () => {
     it('lets them run on the old rows while a loader downloads', async () => {
       const { load, started } = manual(one(1));
       const { duckdb, rows } = setup({ tables: { ducks: load } });
+      await duckdb.database();
       const refreshed = duckdb.refresh('ducks');
       const [download] = await started(1);
 
@@ -760,6 +945,7 @@ describe('DuckDB.refresh()', () => {
     it('gives old rows to those queued before the replacement, and new ones to those after', async () => {
       const { load, started } = manual(one(1));
       const { duckdb, rows, calls, hold } = setup({ tables: { ducks: load } });
+      await duckdb.database();
       const refreshed = duckdb.refresh('ducks');
       const [download] = await started(1);
       const select = hold(/^SELECT/);
@@ -796,11 +982,11 @@ describe('DuckDB.refresh()', () => {
         tables: { ducks: startsWith(one(1), async () => broken()) },
       });
       await rows();
-      const create = hold(CREATE);
+      const read = hold(/FROM read_csv/);
       const refreshed = caught(duckdb.refresh('ducks'));
-      await create.sent;
+      await read.sent;
       const waiting = rows();
-      create.release();
+      read.release();
 
       expect((await refreshed).code).toBe('refresh-failed');
       await expect(waiting).resolves.toEqual([{ a: 1 }]);
@@ -811,6 +997,7 @@ describe('DuckDB.refresh()', () => {
     async function overlap() {
       const { load, started } = manual(one(0));
       const context = setup({ tables: { ducks: load } });
+      await context.duckdb.database();
       const older = context.duckdb.refresh('ducks');
       const newer = context.duckdb.refresh('ducks');
       const [first, second] = await started(2);
@@ -898,6 +1085,7 @@ describe('DuckDB.refresh()', () => {
       first.resolve(one(1));
       await older;
 
+      await duckdb.database();
       const last = duckdb.refresh('ducks');
       (await started(3))[2].resolve(one(3));
       await last;
@@ -910,6 +1098,7 @@ describe('DuckDB.refresh()', () => {
       const { duckdb, rows } = setup({
         tables: { ducks: ducks.load, ponds: ponds.load },
       });
+      await duckdb.database();
       const first = duckdb.refresh('ducks');
       const second = duckdb.refresh('ponds');
       const [duckFile] = await ducks.started(1);
@@ -934,6 +1123,7 @@ describe('DuckDB.refresh()', () => {
           ponds: startsWith(one(10), async () => broken()),
         },
       });
+      await duckdb.database();
       const [ducks, ponds] = await Promise.allSettled([
         duckdb.refresh('ducks'),
         duckdb.refresh('ponds'),
@@ -956,6 +1146,7 @@ describe('DuckDB.refresh()', () => {
       return one(inject(VALUE));
     });
     const { duckdb, rows } = setup({ tables: { ducks: load } });
+    await duckdb.database();
     await duckdb.refresh('ducks');
     await expect(rows()).resolves.toEqual([{ a: 2 }]);
     expect(aborted).toEqual([false]);
@@ -969,6 +1160,7 @@ describe('DuckDB.refresh()', () => {
     it('rejects while the file downloads, and aborts the signal', async () => {
       const { load, started } = manual(one(1));
       const { duckdb, child, calls } = setup({ tables: { ducks: load } });
+      await duckdb.database();
       const refreshed = caught(duckdb.refresh('ducks'));
       const [download] = await started(1);
       expect(download.signal.aborted).toBe(false);
@@ -990,6 +1182,7 @@ describe('DuckDB.refresh()', () => {
       serve(url, 'a\n1\n');
       const { duckdb, child, rows } = setup({ tables: { ducks: url } });
       await rows();
+      fetched.mockClear();
       fetched.mockImplementationOnce(() => new Promise(() => undefined));
       const refreshed = caught(duckdb.refresh('ducks'));
       const signal = await vi.waitFor(() => {
@@ -1011,6 +1204,7 @@ describe('DuckDB.refresh()', () => {
         tables: { ducks: startsWith(one(1), load) },
       });
       const http = TestBed.inject(HttpTestingController);
+      await duckdb.database();
       const refreshed = caught(duckdb.refresh('ducks'));
       const request = await vi.waitFor(() => http.expectOne('/api/ducks'));
 
@@ -1023,6 +1217,7 @@ describe('DuckDB.refresh()', () => {
     it('rejects while DuckDB creates the table, aborts the signal, and drops the file', async () => {
       const { load, started } = manual(one(1));
       const { duckdb, child, calls, hold } = setup({ tables: { ducks: load } });
+      await duckdb.database();
       const refreshed = caught(duckdb.refresh('ducks'));
       const [download] = await started(1);
       const create = hold(CREATE);
@@ -1044,7 +1239,6 @@ describe('DuckDB.refresh()', () => {
         { tables: { ducks: startsWith(one(1), async () => one(2)) } },
         [engine],
       );
-      await duckdb.database();
       const register = engine.db.registerFileBuffer.bind(engine.db);
       const taken = defer<void>();
       engine.db.registerFileBuffer = async (name, data) => {
@@ -1082,6 +1276,7 @@ describe('DuckDB.refresh()', () => {
       const { duckdb, rows, instantiate } = setup({ tables: { ducks: load } }, [
         ...engines,
       ]);
+      await duckdb.database();
       const refreshed = caught(duckdb.refresh('ducks'));
       const [download] = await started(1);
 
@@ -1164,6 +1359,27 @@ describe('DuckDB.refresh()', () => {
       expect(duckdb.tableVersion('__proto__')).toBe(0);
     });
 
+    it('goes up for all tables, and schemaVersion() for any change', async () => {
+      const { duckdb } = setup({ tables: { ducks: async () => one(1) } });
+      const versions = () => [
+        duckdb.tableVersion('ducks'),
+        duckdb.tableVersion('ponds'),
+        duckdb.schemaVersion(),
+      ];
+      expect(versions()).toEqual([0, 0, 0]);
+      await duckdb.refresh('ducks');
+      expect(versions()).toEqual([1, 0, 1]);
+
+      const end = duckdb.beginChange();
+      expect(versions()).toEqual([1, 0, 1]);
+      end(true);
+      end(true);
+      expect(versions()).toEqual([2, 1, 2]);
+      duckdb.beginChange()(false);
+      duckdb.beginChange([])(true);
+      expect(versions()).toEqual([2, 1, 2]);
+    });
+
     it('is a signal read, whose new value comes with the new rows', async () => {
       const { duckdb, rows } = setup({
         tables: { ducks: startsWith(one(1), async () => one(2)) },
@@ -1173,6 +1389,7 @@ describe('DuckDB.refresh()', () => {
       expect(version()).toBe(0);
       expect(duckdb.status()).toBe('idle');
 
+      await duckdb.database();
       await duckdb.refresh('ducks');
 
       expect(version()).toBe(1);

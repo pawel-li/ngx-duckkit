@@ -26,7 +26,7 @@ import { sqlResource } from 'ngx-duckkit';
 })
 export class Types {
   // #region docs
-  readonly rows = sqlResource(
+  readonly row = sqlResource.first(
     ({ sql }) => sql`
       SELECT
         42 AS "INTEGER",
@@ -43,16 +43,14 @@ export class Types {
   // #endregion docs
 
   readonly values = computed(() =>
-    Object.entries(this.rows.value()?.[0] ?? {}).map(
-      ([name, value]) => ({
-        name,
-        value,
-        type: Array.isArray(value)
-          ? 'array'
-          : value === null
-            ? 'null'
-            : typeof value,
-      }),
-    ),
+    Object.entries(this.row.value() ?? {}).map(([name, value]) => ({
+      name,
+      value,
+      type: Array.isArray(value)
+        ? 'array'
+        : value === null
+          ? 'null'
+          : typeof value,
+    })),
   );
 }

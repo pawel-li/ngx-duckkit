@@ -15,5 +15,5 @@ export interface TableTarget {
   readonly db: AsyncDuckDB;
   readonly query: (text: string) => Promise<ArrowTable>;
   /** The database and schema to create it in, when that need not be the current one. */
-  readonly schema?: TableSchema;
+  readonly schema?: TableSchema | undefined;
 }

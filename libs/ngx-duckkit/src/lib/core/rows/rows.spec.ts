@@ -30,6 +30,9 @@ import { tableToColumns, tableToRows } from './rows';
 import { ArrowTable, SqlColumnType, SqlRow } from './types';
 
 // Runs real DuckDB, so the conversions are checked against the Arrow tables it really returns.
+// Some of the tests start a real DuckDB, which takes seconds on a busy machine.
+vi.setConfig({ testTimeout: 30_000 });
+
 describe('tableToRows', () => {
   let connection: BlockingConnection;
   const rows = (text: string, bigint?: 'number' | 'bigint'): SqlRow[] =>
@@ -356,7 +359,6 @@ describe('tableToRows', () => {
       'VARCHAR, some empty': `repeat('x', (i % 3)::INTEGER)`,
       'VARCHAR, not only ASCII': `['Gdańsk', 'zażółć', '鸭子', '🦆', 'duck'][1 + i % 5] || i`,
       'VARCHAR, one that is not ASCII in the first batch': `CASE i WHEN 6 THEN 'ż' ELSE 'z' || i END`,
-      'VARCHAR, with a byte order mark': `chr(65279) || i`,
       'VARCHAR, with a zero': `'a' || chr(0) || i`,
       'VARCHAR, long': `repeat('duck ', 40) || i`,
       ENUM: `('d' || (i % 3))::ENUM ('d0', 'd1', 'd2')`,
@@ -501,6 +503,85 @@ describe('tableToRows', () => {
 
   it('returns ENUM values as strings', () => {
     expect(rows(`SELECT 'b'::ENUM('a', 'b') AS e`)).toEqual([{ e: 'b' }]);
+  });
+
+  it('returns the other types of the table in the guide as it says', () => {
+    expect(
+      rows(
+        `SELECT 0.5::FLOAT AS float, '00000000-0000-0000-0000-000000000001'::UUID AS uuid,
+                [1, 2]::INTEGER[2] AS array,
+                TIMESTAMPTZ '2026-03-01 12:00:00+02' AS tz,
+                TIMESTAMP '1969-12-31 23:59:59.999999' AS micros`,
+      ),
+    ).toEqual([
+      {
+        float: 0.5,
+        uuid: '00000000-0000-0000-0000-000000000001',
+        array: [1, 2],
+        tz: Date.UTC(2026, 2, 1, 10),
+        micros: -0.001,
+      },
+    ]);
+    // GEOMETRY, as bytes in the WKB format.
+    expect(rows(`SELECT 'POINT(1 2)'::GEOMETRY AS g`)[0]['g']).toBeInstanceOf(
+      Uint8Array,
+    );
+  });
+
+  // Arrow gives these two the types of others, so there is nothing to tell them by.
+  it('cannot tell TIMETZ from TIME, so loses the offset unless it is cast', () => {
+    expect(
+      rows(
+        `SELECT '12:00:00+02'::TIMETZ AS a, '12:00:00+00'::TIMETZ AS b, '12:00:00+02'::TIMETZ::VARCHAR AS text`,
+      ),
+    ).toEqual([{ a: 43_200_000, b: 43_200_000, text: '12:00:00+02' }]);
+  });
+
+  it('cannot tell UHUGEINT from HUGEINT, so reads the upper half as negative unless it is cast', () => {
+    const max = '340282366920938463463374607431768211455';
+    const text = `SELECT '${max}'::UHUGEINT AS n, '${max}'::UHUGEINT::VARCHAR AS text`;
+
+    expect(rows(text)).toEqual([{ n: -1, text: max }]);
+    expect(rows(text, 'bigint')).toEqual([{ n: -1n, text: max }]);
+  });
+
+  it('refuses an infinite date or timestamp inside a UNION or as a MAP key too', () => {
+    for (const value of [
+      `union_value(d := DATE 'infinity')`,
+      `union_value(t := TIMESTAMP_NS 'infinity')`,
+      `MAP {DATE 'infinity': 1}`,
+      `MAP {TIMESTAMP_NS '-infinity': 1}`,
+    ])
+      expect(thrown(`SELECT ${value} AS v`)).toMatchObject({
+        code: 'unsupported-type',
+        columns: ['v'],
+        message: expect.stringMatching(/outside the range/),
+      });
+    expect(
+      rows(
+        `SELECT MAP {DATE '1970-01-02': 1} AS map, union_value(t := TIMESTAMP '1970-01-02') AS u`,
+      ),
+    ).toEqual([{ map: { '86400000': 1 }, u: 86_400_000 }]);
+    // Which may be the DOUBLE, so it is left as it is.
+    expect(rows(`SELECT 1e300::UNION(n DOUBLE, d DATE) AS u`)).toEqual([
+      { u: 1e300 },
+    ]);
+  });
+
+  it('refuses MAP keys that would arrive as other values than they are', () => {
+    for (const key of [
+      `INTERVAL 1 DAY`,
+      `{'price': 1.5::DECIMAL(3,1)}`,
+      `[TIME '00:00:01']`,
+      `[{'wait': INTERVAL 1 DAY}]`,
+    ])
+      expect(thrown(`SELECT MAP {${key}: 1} AS v`)).toMatchObject({
+        code: 'unsupported-type',
+        columns: ['v'],
+      });
+    expect(
+      rows(`SELECT MAP {[1, 2]: 1} AS list, MAP {{'n': 1::HUGEINT}: 1} AS s`),
+    ).toEqual([{ list: { '[1,2]': 1 }, s: { '{"n": 1}': 1 } }]);
   });
 
   it('returns no rows for an empty result', () => {

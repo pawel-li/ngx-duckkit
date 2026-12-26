@@ -1,9 +1,15 @@
 import {
   HttpErrorResponse,
+  HttpEventType,
+  HttpFeature,
+  HttpFeatureKind,
+  HttpHeaderResponse,
+  HttpHeaders,
   HttpInterceptorFn,
   HttpResponse,
   provideHttpClient,
   withInterceptors,
+  withXhr,
 } from '@angular/common/http';
 import {
   HttpTestingController,
@@ -16,12 +22,26 @@ import {
   inject,
 } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { IncomingMessage, ServerResponse, createServer } from 'node:http';
+import { AddressInfo } from 'node:net';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { gzipSync } from 'node:zlib';
 import { EMPTY, of } from 'rxjs';
 import { nodeDuckDB, startBlockingDuckDB } from '../../../testing/node-duckdb';
 import { sql } from '../../core/sql/sql';
 import { DuckDB, provideDuckDB } from '../duckdb/duckdb';
+import { DownloadProgress } from '../../core/progress/types';
+import { incremental } from '../incremental/incremental';
 import { DuckDBTables } from '../tables/types';
 import { fromHttp } from './from-http';
+
+/** An `ArrayBuffer` of jsdom, which `flush()` checks for. The encoder's is Node's. */
+const bytes = (text: string) => {
+  const encoded = new TextEncoder().encode(text);
+  const buffer = new ArrayBuffer(encoded.length);
+  new Uint8Array(buffer).set(encoded);
+  return buffer;
+};
 
 describe('fromHttp', () => {
   let blocking: Awaited<ReturnType<typeof startBlockingDuckDB>>;
@@ -47,14 +67,6 @@ describe('fromHttp', () => {
     const request = (url: string) => vi.waitFor(() => http.expectOne(url));
     return { duckdb: child.get(DuckDB), db, child, calls, http, request };
   }
-
-  /** An `ArrayBuffer` of jsdom, which `flush()` checks for. The encoder's is Node's. */
-  const bytes = (text: string) => {
-    const encoded = new TextEncoder().encode(text);
-    const buffer = new ArrayBuffer(encoded.length);
-    new Uint8Array(buffer).set(encoded);
-    return buffer;
-  };
 
   it('downloads the files at the same time, through the interceptors', async () => {
     const TOKEN = new InjectionToken('TOKEN', { factory: () => 'Bearer duck' });
@@ -173,6 +185,51 @@ describe('fromHttp', () => {
     });
   });
 
+  it.each([
+    ['as text/html', 'csv', 'text/html', '<!-- 1.2 -->\n<!doctype html>\n'],
+    ['as text/plain', 'csv', 'text/plain', '<!DOCTYPE html>\n<html></html>\n'],
+    ['without a type', 'json', undefined, '\n<html lang="en"></html>\n'],
+  ] as const)(
+    'refuses a web page sent %s, naming the table and the URL, and sends the request again on the next query',
+    async (_, format, type, page) => {
+      const url = '/api/ducks?key=secret';
+      const { duckdb, calls, request } = setup({
+        ducks: fromHttp(url, { format }),
+      });
+      const failed = duckdb.query(sql`FROM ducks`).catch((e: unknown) => e);
+      (await request(url)).flush(bytes(page), {
+        headers: type ? { 'content-type': type } : {},
+      });
+
+      expect(await failed).toMatchObject({
+        code: 'start-failed',
+        message:
+          '[ngx-duckkit] The table "ducks" did not load: for "/api/ducks", the server answered with a web page (HTML). Many do so for a URL that they do not know, or to have people log in.',
+      });
+      expect(calls.queries).toEqual([]);
+
+      const rows = duckdb.query(sql`FROM ducks`);
+      (await request(url)).flush(
+        bytes(format === 'csv' ? 'id\n1\n' : '[{"id": 1}]'),
+      );
+      await expect(rows).resolves.toEqual([{ id: 1 }]);
+    },
+  );
+
+  it('takes a CSV file sent as text/html, as PHP does', async () => {
+    const { duckdb, request } = setup({ ducks: fromHttp('/ducks.csv') });
+    const rows = duckdb.query(sql`FROM ducks`);
+    (await request('/ducks.csv')).flush(
+      bytes('id,note\n1,<!doctype html>\n2,<html>\n'),
+      { headers: { 'content-type': 'text/html; charset=UTF-8' } },
+    );
+
+    await expect(rows).resolves.toEqual([
+      { id: 1, note: '<!doctype html>' },
+      { id: 2, note: '<html>' },
+    ]);
+  });
+
   it('leaves a response that an interceptor keeps as it was', async () => {
     const kept = new HttpResponse({ body: bytes('id\n1\n') });
     const { duckdb, db } = setup(
@@ -189,5 +246,287 @@ describe('fromHttp', () => {
       duckdb.query(sql`FROM ducks UNION ALL FROM geese`),
     ).resolves.toEqual([{ id: 1 }, { id: 1 }]);
     expect(kept.body?.byteLength).toBe(5);
+  });
+});
+
+describe('fromHttp with onProgress', () => {
+  let blocking: Awaited<ReturnType<typeof startBlockingDuckDB>>;
+  let base: string;
+  /** The requests whose connection the client closed before the answer ended. */
+  const dropped: string[] = [];
+  const CSV = `id\n${Array.from({ length: 30_000 }, (_, i) => i).join('\n')}\n`;
+  const SIZE = CSV.length;
+
+  /**
+   * Answers with a CSV file in three parts. `gzip` compresses it, `chunked` gives no length,
+   * `hidden` does not let another origin see all headers, `stall` never ends.
+   */
+  async function answer(request: IncomingMessage, response: ServerResponse) {
+    const query = new URL(request.url ?? '', base).searchParams;
+    response.on('close', () => {
+      if (!response.writableFinished) dropped.push(request.url ?? '');
+    });
+    const body = query.has('gzip') ? gzipSync(CSV) : Buffer.from(CSV);
+    response.writeHead(Number(query.get('status') ?? 200), {
+      'access-control-allow-origin': '*',
+      // jsdom knows no `*`, so what a browser would show by it is listed too.
+      ...(!query.has('hidden') && {
+        'access-control-expose-headers':
+          '*, content-encoding, access-control-expose-headers',
+      }),
+      'content-type': 'text/csv',
+      ...(query.has('gzip') && { 'content-encoding': 'gzip' }),
+      ...(!query.has('chunked') && { 'content-length': body.length }),
+    });
+    const part = Math.ceil(body.length / 3);
+    for (let start = 0; start < body.length; start += part) {
+      response.write(body.subarray(start, start + part));
+      // jsdom's XHR tells of progress at most every 50 ms.
+      await sleep(60);
+      if (query.has('stall')) return;
+    }
+    response.end();
+  }
+
+  const server = createServer((req, res) => void answer(req, res));
+
+  beforeAll(async () => {
+    blocking = await startBlockingDuckDB();
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  });
+
+  afterAll(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  function setup(
+    tables: DuckDBTables,
+    ...features: HttpFeature<HttpFeatureKind>[]
+  ) {
+    const { db, calls } = nodeDuckDB(blocking);
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(...features)],
+    });
+    const child = createEnvironmentInjector(
+      [provideDuckDB({ instantiate: async () => db, tables })],
+      TestBed.inject(EnvironmentInjector),
+    );
+    return { duckdb: child.get(DuckDB), child, calls };
+  }
+
+  /** A table that keeps what `onProgress` hears. */
+  function listening(path: string) {
+    const heard: DownloadProgress[] = [];
+    const source = fromHttp(`${base}${path}`, {
+      format: 'csv',
+      onProgress: (progress) => heard.push(progress),
+    });
+    return { heard, source };
+  }
+
+  const count = sql`SELECT count(*)::INTEGER AS n FROM ducks`;
+
+  describe.each([
+    ['fetch', []],
+    ['XMLHttpRequest', [withXhr()]],
+  ])('through %s', (_, features) => {
+    it.each([
+      ['with a length', '/ducks', SIZE],
+      ['compressed', '/ducks?gzip', undefined],
+      ['without a length', '/ducks?chunked', undefined],
+    ])('tells how far a file %s is', async (_, path, total) => {
+      const { heard, source } = listening(path);
+      const { duckdb } = setup({ ducks: source }, ...features);
+
+      await expect(duckdb.query(count)).resolves.toEqual([{ n: 30_000 }]);
+
+      const before = heard.slice(0, -1);
+      expect(before.length).toBeGreaterThan(1);
+      expect(before.map((progress) => progress.total)).toEqual(
+        before.map(() => total),
+      );
+      expect(heard.every(({ loaded }) => loaded <= SIZE)).toBe(true);
+      expect(heard.at(-1)).toEqual({ loaded: SIZE, total: SIZE });
+    });
+
+    it('ends the request and fails the table when onProgress throws', async () => {
+      const path = `/throws-${features.length}?stall`;
+      const { duckdb } = setup(
+        {
+          ducks: fromHttp(`${base}${path}`, {
+            format: 'csv',
+            onProgress: () => {
+              throw new Error('no bar to fill');
+            },
+          }),
+        },
+        ...features,
+      );
+
+      await expect(duckdb.query(count)).rejects.toThrow(
+        'The table "ducks" did not load: no bar to fill',
+      );
+      await vi.waitFor(() => expect(dropped).toContain(path));
+    });
+
+    it('ends the request when the injector is destroyed, and says no more', async () => {
+      const path = `/gone-${features.length}?stall`;
+      const { heard, source } = listening(path);
+      const { duckdb, child } = setup({ ducks: source }, ...features);
+      const pending = duckdb.query(count).catch((e: unknown) => e);
+      await vi.waitFor(() => expect(heard.length).toBeGreaterThan(0));
+      const calls = heard.length;
+
+      child.destroy();
+
+      expect(await pending).toMatchObject({ code: 'destroyed' });
+      await vi.waitFor(() => expect(dropped).toContain(path));
+      expect(heard).toHaveLength(calls);
+    });
+
+    it('says nothing about the body of an error', async () => {
+      const { heard, source } = listening('/ducks?status=401');
+      const { duckdb } = setup({ ducks: source }, ...features);
+
+      await expect(duckdb.query(count)).rejects.toThrow('401 Unauthorized');
+      expect(heard).toEqual([]);
+    });
+  });
+
+  it('gives no total for another origin that hides headers, one for the own', async () => {
+    const hidden = listening('/ducks?hidden');
+    await setup({ ducks: hidden.source }).duckdb.query(count);
+    expect(hidden.heard[0].total).toBeUndefined();
+
+    TestBed.resetTestingModule();
+    vi.stubGlobal('location', new URL(base));
+    const own = listening('/ducks?hidden');
+    await setup({ ducks: own.source }).duckdb.query(count);
+    expect(own.heard[0].total).toBe(SIZE);
+  });
+
+  it('calls it in an injection context, also on refresh() and for changes', async () => {
+    const NAME = new InjectionToken('NAME', { factory: () => 'bar' });
+    const heard: string[] = [];
+    const source = (what: string) =>
+      fromHttp(`${base}/${what}`, {
+        format: 'csv',
+        onProgress: ({ loaded, total }) => {
+          if (loaded === total) heard.push(`${inject(NAME)} ${what}`);
+        },
+      });
+    const { duckdb } = setup({
+      ducks: {
+        source: source('all'),
+        incremental: incremental({
+          version: 'id',
+          key: 'id',
+          changes: () => source('changes'),
+        }),
+      },
+    });
+    /** What has been heard since the last time. */
+    const since = () => [...new Set(heard.splice(0))];
+    await duckdb.query(count);
+    expect(since()).toEqual(['bar all']);
+    await duckdb.refresh('ducks');
+    expect(since()).toEqual(['bar changes']);
+    await duckdb.refresh('ducks', { full: true });
+    expect(since()).toEqual(['bar all']);
+  });
+});
+
+describe('fromHttp and the events of HttpClient', () => {
+  let blocking: Awaited<ReturnType<typeof startBlockingDuckDB>>;
+
+  beforeAll(async () => {
+    blocking = await startBlockingDuckDB();
+  });
+
+  function setup(tables: DuckDBTables, interceptors: HttpInterceptorFn[] = []) {
+    const { db } = nodeDuckDB(blocking);
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(withInterceptors(interceptors)),
+        provideHttpClientTesting(),
+      ],
+    });
+    const child = createEnvironmentInjector(
+      [provideDuckDB({ instantiate: async () => db, tables })],
+      TestBed.inject(EnvironmentInjector),
+    );
+    const http = TestBed.inject(HttpTestingController);
+    return {
+      duckdb: child.get(DuckDB),
+      request: (url: string) => vi.waitFor(() => http.expectOne(url)),
+    };
+  }
+
+  it('asks for none without onProgress', async () => {
+    const { duckdb, request } = setup({ ducks: fromHttp('/ducks.csv') });
+    void duckdb.query(sql`FROM ducks`).catch(() => undefined);
+
+    const { request: sent } = await request('/ducks.csv');
+    expect(sent.reportDownloadProgress).toBe(false);
+  });
+
+  it('drops a total once more than that has arrived', async () => {
+    const heard: DownloadProgress[] = [];
+    const { duckdb, request } = setup({
+      ducks: fromHttp('/ducks.csv', {
+        onProgress: (progress) => heard.push(progress),
+      }),
+    });
+    const rows = duckdb.query(sql`FROM ducks`);
+    const sent = await request('/ducks.csv');
+    sent.event(
+      new HttpHeaderResponse({ headers: new HttpHeaders(), url: '/ducks.csv' }),
+    );
+    for (const loaded of [2, 5, 3])
+      sent.event({ type: HttpEventType.DownloadProgress, loaded, total: 4 });
+    sent.flush(bytes('id\n1\n'));
+    await rows.catch(() => undefined);
+
+    expect(heard.slice(0, 3)).toEqual([
+      { loaded: 2, total: 4 },
+      { loaded: 5, total: undefined },
+      { loaded: 3, total: undefined },
+    ]);
+  });
+
+  it('calls it once for an interceptor that answers by itself', async () => {
+    const heard: DownloadProgress[] = [];
+    const { duckdb } = setup(
+      {
+        ducks: fromHttp('ducks.csv', {
+          onProgress: (progress) => heard.push(progress),
+        }),
+      },
+      [() => of(new HttpResponse({ body: new ArrayBuffer(0) }))],
+    );
+
+    await expect(duckdb.query(sql`FROM ducks`)).rejects.toThrow('is empty');
+    expect(heard).toEqual([{ loaded: 0, total: 0 }]);
+  });
+
+  it('fails the table when onProgress throws for such an answer', async () => {
+    const { duckdb } = setup(
+      {
+        ducks: fromHttp('ducks.csv', {
+          onProgress: () => {
+            throw new Error('no bar to fill');
+          },
+        }),
+      },
+      [() => of(new HttpResponse({ body: bytes('id\n1\n') }))],
+    );
+
+    await expect(duckdb.query(sql`FROM ducks`)).rejects.toThrow(
+      'The table "ducks" did not load: no bar to fill',
+    );
   });
 });

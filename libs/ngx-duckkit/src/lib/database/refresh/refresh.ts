@@ -1,14 +1,20 @@
-import { runInInjectionContext } from '@angular/core';
+import { NgZone, runInInjectionContext } from '@angular/core';
 import { DUCKKIT_ERROR_CODE } from '../../core/errors/constants';
 import { DuckkitError, isTabClosed } from '../../core/errors/errors';
 import { toSqlQuery } from '../../core/sql/sql';
 import { abortable, throwIfAborted } from '../../core/tasks/tasks';
 import { tableName } from '../catalog/catalog';
+import { decodeCsv, isCsv, readTelling, tellRejectedRows } from '../csv/csv';
 import { SqlQueryError, reasonOf } from '../errors/errors';
 import { isEmptyArray } from '../files/files';
 import { DuckDBTableFile } from '../files/types';
 import { createTable, download, getFile, optionsOf } from '../tables/tables';
-import { DuckDBIncrementalRefresh, DuckDBTableSource } from '../tables/types';
+import { checkEngine } from '../session/session';
+import {
+  DuckDBIncrementalRefresh,
+  DuckDBTableOptions,
+  DuckDBTableSource,
+} from '../tables/types';
 import { Refresh, RefreshHost, RefreshOptions } from './types';
 
 /**
@@ -20,6 +26,8 @@ export class TableRefresher {
   /** Counts the calls, and notes the last one whose rows each table has. */
   #calls = 0;
   readonly #done = new Map<string, number>();
+  /** The columns of each table that held text before a refresh. */
+  readonly #texts = new Map<string, Set<string>>();
   /** The last load of the whole table that is under way. */
   readonly #loading = new Map<string, Promise<void>>();
 
@@ -29,19 +37,25 @@ export class TableRefresher {
 
   async refresh(
     name: string,
-    { full, ifOld }: RefreshOptions & { readonly ifOld?: boolean },
+    { full, ifOld }: RefreshOptions & { readonly ifOld?: boolean | undefined },
   ): Promise<void> {
     const { tables, tabs, start, destroyed } = this.#host;
-    if (!Object.hasOwn(tables, name)) {
+    const table = Object.hasOwn(tables, name) ? tables[name] : undefined;
+    if (!table) {
       throw new DuckkitError(
         DUCKKIT_ERROR_CODE.UNKNOWN_TABLE,
         `[ngx-duckkit] There is no table "${name}" in the tables of provideDuckDB().`,
       );
     }
     const call = ++this.#calls;
-    const options = optionsOf(tables[name]);
+    const options = optionsOf(table);
     for (;;) {
-      const session = await start();
+      const { session, refreshed } = await start(name);
+      if (refreshed) {
+        // What still shows the rows from before a restart follows.
+        this.#host.begin([name])(true);
+        return;
+      }
       const { queue, loads, failure } = session;
       const signals = [failure, destroyed];
       const run = async () => {
@@ -55,7 +69,7 @@ export class TableRefresher {
         return;
       } catch (cause) {
         // The next tab that runs DuckDB can do it all the same.
-        if (isTabClosed(failure?.reason)) continue;
+        if (isTabClosed(failure.reason)) continue;
         throwIfAborted(signals);
         throw new DuckkitError(
           DUCKKIT_ERROR_CODE.REFRESH_FAILED,
@@ -112,9 +126,11 @@ export class TableRefresher {
             since = await createTable(
               name,
               file,
+              options,
               target,
               signals,
-              options.incremental,
+              this.#host.injector,
+              this.#textsOf(name, options),
               replaced,
             );
           }
@@ -142,7 +158,13 @@ export class TableRefresher {
     return session.queue.run(async () => {
       if (this.#isLate(refresh)) return true;
       return this.#write(refresh, async (end) => {
-        const merged = await incremental.merge(name, file, target, signals);
+        // The changes may be in JSON, also of a table from a CSV file.
+        const changes = decodeCsv(file, options.csv);
+        const { result: merged, rejected } = await readTelling(
+          { ...options, csv: isCsv(file.format) ? changes.csv : undefined },
+          target.query,
+          (csv) => incremental.merge(name, changes.file, target, signals, csv),
+        );
         if (!merged) return false;
         this.#done.set(name, call);
         end(merged.changed);
@@ -151,6 +173,7 @@ export class TableRefresher {
           // Changes without a version leave it where it was.
           since: merged.since ?? since,
         });
+        tellRejectedRows(options, rejected, this.#host.injector, signals);
         return true;
       });
     }, signals);
@@ -165,9 +188,12 @@ export class TableRefresher {
     try {
       // DuckDB-WASM leaves it open when the worker fails.
       return await abortable(write(end), signals);
+    } catch (error) {
+      await checkEngine(session, error, signals);
+      throw error;
     } finally {
       // DuckDB may have done it, and ended before it said so.
-      end(session.failure?.aborted === true);
+      end(session.failure.aborted);
     }
   }
 
@@ -176,9 +202,10 @@ export class TableRefresher {
     { changes }: DuckDBIncrementalRefresh,
     since: string,
   ): Promise<DuckDBTableFile> {
-    const source = runInInjectionContext(this.#host.injector, () =>
-      changes(since),
-    );
+    const { injector } = this.#host;
+    const source = injector
+      .get(NgZone)
+      .run(() => runInInjectionContext(injector, () => changes(since)));
     return this.#getFile(refresh, source);
   }
 
@@ -191,6 +218,20 @@ export class TableRefresher {
         ? download(source, stop)
         : getFile(source, { signal: stop, refresh: true }, this.#host.injector);
     return abortable(file, signals);
+  }
+
+  /**
+   * For a table whose columns keep their types. Not with `incremental`: it loads the whole table
+   * just to get new types, once a change does not fit the old ones.
+   */
+  #textsOf(
+    name: string,
+    { incremental }: DuckDBTableOptions,
+  ): Set<string> | undefined {
+    if (incremental) return undefined;
+    const texts = this.#texts.get(name) ?? new Set();
+    this.#texts.set(name, texts);
+    return texts;
   }
 
   /** Whether one that was called later was faster, so that the table has newer rows. */

@@ -35,8 +35,8 @@ export class SharedChanges {
     );
   }
 
-  /** Says that a write is about to change tables. What it gives says whether it has. */
-  begin(tables: readonly string[]): (changed: boolean) => void {
+  /** Says that a write is about to change tables, or any when it does not name them. What it gives says whether it has. */
+  begin(tables?: readonly string[]): (changed: boolean) => void {
     const message = { from: this.#id, write: ++this.#count, tables };
     const shown = this.#shown.signal;
     const channel = this.#channel;

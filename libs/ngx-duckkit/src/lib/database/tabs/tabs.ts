@@ -33,6 +33,17 @@ export class DatabaseTabs {
 
   /** Takes part, as the host if there is none. `version` is that of DuckDB-WASM. */
   async join(version: string): Promise<DatabaseTab> {
+    try {
+      return await this.#join(version);
+    } catch (error) {
+      // The browser has the APIs, and refuses them to a page that may not keep data.
+      throw (error as Error | undefined)?.name === 'SecurityError'
+        ? unsupported(error)
+        : error;
+    }
+  }
+
+  async #join(version: string): Promise<DatabaseTab> {
     const browser = this.#browser();
     await this.#away;
     const tab = new DatabaseTab(
@@ -78,10 +89,7 @@ export class DatabaseTabs {
   #browser(): TabBrowser {
     if (this.#given) return this.#given;
     if (!navigator.locks || typeof BroadcastChannel === 'undefined') {
-      throw new DuckDBStartError(
-        DUCKKIT_ERROR_CODE.STORAGE_UNSUPPORTED,
-        '[ngx-duckkit] This browser gives the page no Web Locks or BroadcastChannel, which tabs need to share a database. It needs HTTPS or localhost.',
-      );
+      throw unsupported();
     }
     return {
       locks: navigator.locks,
@@ -93,7 +101,8 @@ export class DatabaseTabs {
 
 /** One start of DuckDB in a tab that shares its database: here, or in another tab. */
 export class DatabaseTab {
-  readonly #leaving = new AbortController();
+  /** Aborts `left`. Who finds out that DuckDB is broken aborts it with that, and the other tabs hear of it. */
+  readonly leaving = new AbortController();
   readonly #tab: TabContext;
   readonly #lobby: BroadcastChannel;
   #host: TabHost | undefined;
@@ -108,6 +117,7 @@ export class DatabaseTab {
     const id = Math.random().toString(36).slice(2);
     this.#tab = { id, file, name, version, browser, left: this.left };
     this.#lobby = browser.channel(name);
+    this.left.addEventListener('abort', () => this.#lobby.close());
   }
 
   /**
@@ -115,7 +125,7 @@ export class DatabaseTab {
    * or this tab has left.
    */
   get left(): AbortSignal {
-    return this.#leaving.signal;
+    return this.leaving.signal;
   }
 
   /** Stands in for DuckDB's worker when another tab runs it. */
@@ -143,7 +153,7 @@ export class DatabaseTab {
       ]);
       if (isHost) {
         guest.end();
-        this.#host = new TabHost(this.#tab);
+        this.#host = new TabHost(this.#tab, (reason) => this.leave(reason));
         this.#lobby.postMessage({
           type: 'host',
           from: id,
@@ -195,9 +205,7 @@ export class DatabaseTab {
       `[ngx-duckkit] The tab that ran the database "${this.#tab.file}" closed before it answered. A write may be done, or not.`,
     ),
   ): void {
-    if (this.left.aborted) return;
-    this.#leaving.abort(reason);
-    this.#lobby.close();
+    this.leaving.abort(reason);
   }
 
   /** Waits for a lock, and keeps it until this tab leaves. */
@@ -211,4 +219,12 @@ export class DatabaseTab {
       browser.locks.request(name, { signal: left }, keep).catch(reject);
     });
   }
+}
+
+function unsupported(cause?: unknown): DuckDBStartError {
+  return new DuckDBStartError(
+    DUCKKIT_ERROR_CODE.STORAGE_UNSUPPORTED,
+    '[ngx-duckkit] This browser gives the page no Web Locks or BroadcastChannel, which tabs need to share a database. It needs HTTPS or localhost, and may be off when site data is blocked.',
+    { cause },
+  );
 }

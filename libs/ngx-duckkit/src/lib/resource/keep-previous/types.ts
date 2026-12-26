@@ -4,12 +4,12 @@ import { PromiseResourceOptions, ResourceParamsContext } from '@angular/core';
 export interface KeepPreviousOptions<T, R>
   extends PromiseResourceOptions<T, R> {
   params: (context: ResourceParamsContext) => R;
-  debugName?: string;
+  debugName: string;
 }
 
 /** What the params function gave: params, `undefined` for idle, or what it threw. */
 export interface RequestResult<R> {
-  readonly params?: R;
+  readonly params?: R | undefined;
   readonly thrown?: unknown;
 }
 

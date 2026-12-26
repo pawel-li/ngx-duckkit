@@ -1,12 +1,14 @@
 import type { AsyncDuckDB, DuckDBBundles } from '@duckdb/duckdb-wasm';
 import { DUCKKIT_ERROR_CODE } from '../../core/errors/constants';
-import { DuckkitError } from '../../core/errors/errors';
 import { sqlString } from '../../core/sql/sql';
 import { abortable } from '../../core/tasks/tasks';
-import { DuckDBStartError, toStartError } from '../errors/errors';
+import { DuckDBStartError, toStartError, workerFailed } from '../errors/errors';
 import { runStatements } from '../statements/statements';
 import { WORKER_FAILURES } from './constants';
-import { InstantiateDuckDBOptions } from './types';
+import { DownloadReport, DownloadWatch } from './download';
+import { refuseAfter } from './refuse';
+import { SilenceWatch } from './silence';
+import { DownloadListener, InstantiateDuckDBOptions } from './types';
 
 /**
  * Starts DuckDB-WASM in a Web Worker and returns the database.
@@ -16,19 +18,35 @@ import { InstantiateDuckDBOptions } from './types';
  * fastest build the browser supports.
  *
  * Rejects with a {@link DuckDBStartError}: `not-in-browser` on the server, `bad-bundle`, or
- * `start-failed` with DuckDB-WASM's error as its `cause`.
+ * `start-failed`, with the error of DuckDB-WASM or of the browser as its `cause` if there was one.
  */
 export async function instantiateDuckDB(
   options: InstantiateDuckDBOptions = {},
 ): Promise<AsyncDuckDB> {
+  return startDuckDB(options);
+}
+
+/**
+ * Does what {@link instantiateDuckDB} does, for the service: it also tells how far the download is,
+ * and gives it up when `destroyed` aborts.
+ */
+export async function startDuckDB(
+  options: InstantiateDuckDBOptions,
+  tell?: DownloadListener,
+  destroyed?: AbortSignal,
+): Promise<AsyncDuckDB> {
   try {
-    return await start(options);
+    return await start(options, tell, destroyed);
   } catch (error) {
     throw toStartError(error);
   }
 }
 
-async function start(options: InstantiateDuckDBOptions): Promise<AsyncDuckDB> {
+async function start(
+  options: InstantiateDuckDBOptions,
+  tell: DownloadListener | undefined,
+  destroyed: AbortSignal | undefined,
+): Promise<AsyncDuckDB> {
   if (typeof Worker === 'undefined' || typeof document === 'undefined') {
     throw new DuckDBStartError(
       DUCKKIT_ERROR_CODE.NOT_IN_BROWSER,
@@ -51,13 +69,14 @@ async function start(options: InstantiateDuckDBOptions): Promise<AsyncDuckDB> {
   if (tab?.worker) {
     // Another tab runs DuckDB, and has the database open.
     const db = new duckdb.AsyncDuckDB(logger, tab.worker);
-    WORKER_FAILURES.set(db, tab.left);
+    WORKER_FAILURES.set(db, tab.leaving);
     return db;
   }
 
   // Every URL is made absolute, as the worker resolves relative ones against its own URL.
   const absolute = (url: string) => new URL(url, document.baseURI).href;
   const script = absolute(bundle.mainWorker);
+  const wasm = absolute(bundle.mainModule);
 
   // A browser starts a worker only from the page's own origin. Self-hosted files are, so the
   // worker starts from them directly, which a Content Security Policy of 'self' allows. Files
@@ -74,16 +93,30 @@ async function start(options: InstantiateDuckDBOptions): Promise<AsyncDuckDB> {
   let db: AsyncDuckDB | undefined;
   try {
     const worker = new Worker(blobUrl ?? script);
+    const silence = new SilenceWatch(worker);
+    const failing = tab?.leaving ?? new AbortController();
+    const failure = failing.signal;
+    refuseAfter(failure, worker);
     tab?.attach(worker);
-    const failure = failureOf(worker, tab?.left);
+    watchErrors(worker, failing);
     db = new duckdb.AsyncDuckDB(logger, worker);
+    const watch = new DownloadWatch(wasm);
+    const report = tell && new DownloadReport(wasm, tell);
     await abortable(
       db.instantiate(
-        absolute(bundle.mainModule),
+        wasm,
         bundle.pthreadWorker ? absolute(bundle.pthreadWorker) : null,
+        // All that is known of how far the download is comes through here.
+        (progress) => {
+          watch.moved(progress);
+          report?.moved(progress);
+        },
       ),
-      [failure],
-    );
+      [failure, watch.failed, destroyed],
+    ).finally(() => {
+      watch.end();
+      report?.end();
+    });
     if (options.storage) {
       const opened = options.storage.open(db, options.config ?? {});
       await abortable(opened, [failure]);
@@ -94,7 +127,8 @@ async function start(options: InstantiateDuckDBOptions): Promise<AsyncDuckDB> {
       const folder = absolute(options.extensions);
       await abortable(useExtensions(db, folder), [failure]);
     }
-    WORKER_FAILURES.set(db, failure);
+    WORKER_FAILURES.set(db, failing);
+    silence.start(db, failing);
     tab?.open();
     return db;
   } catch (error) {
@@ -114,26 +148,22 @@ function useExtensions(db: AsyncDuckDB, folder: string): Promise<void> {
 }
 
 /**
- * A signal that aborts when `worker` cannot load its script, or fails later. Also when `left`
- * does, as a tab that shares the database then ends its worker.
+ * Aborts `failing` when `worker` cannot load its script, or fails later, and ends the worker when
+ * that aborts for any reason. That of a tab that shares the database also aborts when it takes part
+ * no more.
  */
-function failureOf(worker: Worker, left?: AbortSignal): AbortSignal {
-  const failure = new AbortController();
-  left?.addEventListener('abort', () => failure.abort(left.reason));
-  worker.addEventListener('error', (event) => {
-    // A script that does not load, as for a 404 or a Content Security Policy, gives no message.
-    const reason = event.message || 'its script did not load';
-    failure.abort(
-      new DuckkitError(
-        DUCKKIT_ERROR_CODE.WORKER_FAILED,
-        `[ngx-duckkit] The DuckDB worker failed: ${reason}`,
-        { cause: event.error ?? event },
+function watchErrors(worker: Worker, failing: AbortController): void {
+  // DuckDB-WASM has dropped its requests, so it is of no more use: free its memory.
+  failing.signal.addEventListener('abort', () => worker.terminate());
+  worker.addEventListener('error', (event) =>
+    failing.abort(
+      // A script that does not load, as for a 404 or a Content Security Policy, gives no message.
+      workerFailed(
+        event.message || 'its script did not load',
+        event.error ?? event,
       ),
-    );
-    // DuckDB-WASM has dropped its requests, so it is of no more use: free its memory.
-    worker.terminate();
-  });
-  return failure.signal;
+    ),
+  );
 }
 
 /**

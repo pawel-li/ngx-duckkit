@@ -22,13 +22,17 @@ interface Order {
       </select>
     </label>
 
-    <ul>
-      @for (order of orders.value(); track order.id) {
-        <li>
-          {{ order.product }} <b>{{ order.amount | currency }}</b>
-        </li>
-      }
-    </ul>
+    @if (orders.hasValue()) {
+      <ul>
+        @for (order of orders.value(); track order.id) {
+          <li>
+            {{ order.product }} <b>{{ order.amount | currency }}</b>
+          </li>
+        }
+      </ul>
+    } @else if (orders.error(); as error) {
+      <p role="alert">{{ error.message }}</p>
+    }
   `,
 })
 export class ByRegion {

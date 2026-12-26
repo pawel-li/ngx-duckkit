@@ -13,7 +13,7 @@ hero:
       link: /demo/
 features:
   - title: A normal Angular resource
-    details: sqlResource() runs your query again when a signal in it changes. You get value(), error() and isLoading().
+    details: For Angular 22. sqlResource() runs your query again when a signal in it changes. You get value(), error() and isLoading().
     link: /guide/queries
   - title: Safe values
     details: The sql tag sends every value apart from the text. Nobody can change your query with what they type.

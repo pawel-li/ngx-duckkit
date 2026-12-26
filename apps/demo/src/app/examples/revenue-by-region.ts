@@ -22,16 +22,22 @@ interface Revenue {
       />
     </label>
 
-    <p>
-      <b>{{ total.value()[0]?.orders | number }}</b> orders match
-    </p>
-    <ul>
-      @for (row of revenue.value(); track row.region) {
-        <li>
-          {{ row.region }} <b>{{ row.revenue | currency }}</b>
-        </li>
-      }
-    </ul>
+    @if (total.hasValue()) {
+      <p>
+        <b>{{ total.value() | number }}</b> orders match
+      </p>
+    }
+    @if (revenue.hasValue()) {
+      <ul>
+        @for (row of revenue.value(); track row.region) {
+          <li>
+            {{ row.region }} <b>{{ row.revenue | currency }}</b>
+          </li>
+        }
+      </ul>
+    } @else if (revenue.error(); as error) {
+      <p role="alert">{{ error.message }}</p>
+    }
   `,
 })
 export class RevenueByRegion {
@@ -51,11 +57,11 @@ export class RevenueByRegion {
     { defaultValue: [], keepPrevious: true },
   );
 
-  readonly total = sqlResource<{ orders: number }>(
+  readonly total = sqlResource.scalar<number>(
     ({ sql }) => sql`
-      SELECT count(*) AS orders
+      SELECT count(*)
       FROM orders ${this.#where(sql)}`,
-    { defaultValue: [], keepPrevious: true },
+    { defaultValue: 0, keepPrevious: true },
   );
   // #endregion docs
 }

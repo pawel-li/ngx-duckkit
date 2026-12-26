@@ -1,16 +1,19 @@
-import { SQL_QUERY } from './constants';
+import { SQL_PLACES, SQL_QUERY } from './constants';
 
 /**
- * A value that can be bound to a `?` placeholder in a query.
+ * A value for a query, in the place of a `?`.
  *
- * `Date` is sent as its instant in UTC (`toISOString()`), which DuckDB casts to the column's
- * type: right for a `TIMESTAMPTZ`, and for a `Date` made from a value read from a row. A date
- * picked in the browser's time zone is not midnight UTC, and east of UTC it lands on the day
- * before in a `DATE` column; pass `'YYYY-MM-DD'` text for those, and wall-clock text such as
- * `'2024-01-15 10:00:00'` for a `TIMESTAMP`. `bigint` is sent as a number when it fits,
- * otherwise as a string.
- * `undefined` and `NaN` are bound as `NULL`. `Infinity` works with `FLOAT` and `DOUBLE`; for
- * other types DuckDB rejects the query, as they have no infinity.
+ * - A whole number or a `bigint` is an `INTEGER` for DuckDB, or a `BIGINT` or `HUGEINT` if it is
+ *   too large for one. Any other number is a `DOUBLE`, also a whole one from 2^53 on, as
+ *   JavaScript no longer has those exactly. In a query written by hand, each number is a `DOUBLE`.
+ * - `null`, `undefined` and `NaN` are `NULL`. `Infinity` works with `FLOAT` and `DOUBLE`; for
+ *   other types DuckDB rejects the query, as they have no infinity.
+ * - A `Date` is sent as its instant in UTC (`toISOString()`), which DuckDB casts to the column's
+ *   type: right for a `TIMESTAMPTZ`, and for a `Date` made from a value read from a row. A date
+ *   picked in the browser's time zone is not midnight UTC, and east of UTC it lands on the day
+ *   before in a `DATE` column; pass `'YYYY-MM-DD'` text for those, and wall-clock text such as
+ *   `'2024-01-15 10:00:00'` for a `TIMESTAMP`.
+ * - A `Uint8Array` is a `BLOB`. A query written by hand cannot have one.
  */
 export type SqlParam =
   | string
@@ -18,6 +21,7 @@ export type SqlParam =
   | boolean
   | bigint
   | Date
+  | Uint8Array
   | null
   | undefined;
 
@@ -56,3 +60,34 @@ export type SqlTag = (
   strings: TemplateStringsArray,
   ...values: readonly SqlValue[]
 ) => SqlQuery;
+
+/** A query that may know where its values are, as those from the {@link sql} tag do. */
+export interface PlacedQuery extends SqlQuery {
+  /**
+   * Where the `?` of each value is in `text`, or -1 for one from a part written by hand. A copy
+   * of the query may have another text, for which this is worth nothing.
+   */
+  readonly [SQL_PLACES]?:
+    | {
+        readonly text: string;
+        readonly at: readonly number[];
+      }
+    | undefined;
+}
+
+/** A value as SQL and JSON have it, which know no `Date`, `NaN` or `undefined`. */
+export type PlainValue = string | number | bigint | boolean | Uint8Array | null;
+
+/** A value, with where its `?` is in the text, or -1 if nobody knows. */
+export interface PlacedValue {
+  readonly value: PlainValue;
+  readonly at: number;
+}
+
+/** What DuckDB gets for a query. */
+export interface SentQuery {
+  readonly text: string;
+  readonly params: readonly (string | number | boolean | null)[];
+  /** Where in the text of the query an index in this text is. */
+  indexInQuery(index: number): number;
+}

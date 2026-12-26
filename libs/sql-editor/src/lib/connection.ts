@@ -1,11 +1,13 @@
 import {
   ArrowTable,
+  DUCKKIT_ERROR_CODE,
   DuckDB,
   DuckkitError,
   SqlColumn,
   SqlQuery,
   SqlQueryError,
   SqlRow,
+  isDuckkitError,
   sqlIdentifier,
   tableToColumns,
   tableToRows,
@@ -31,6 +33,18 @@ export interface StatementResult {
 /** A started DuckDB, with the connection that the queries of the app run on. */
 type Session = Parameters<Parameters<DuckDB['withSession']>[2]>[0];
 type Connection = Session['connection'];
+
+/** How to run a statement. */
+export interface RunOptions {
+  /** Stops it, where that is possible. */
+  readonly signal?: AbortSignal | undefined;
+  /** How long DuckDB may take for it, in milliseconds. Then it is stopped too, with an error. */
+  readonly timeout?: number | undefined;
+  /** Called when DuckDB has started and is about to get the statement. */
+  readonly onStart?: (() => void) | undefined;
+  /** Called with the error at the end of the `timeout`, as DuckDB may need longer to stop. */
+  readonly onTimeout?: ((error: Error) => void) | undefined;
+}
 
 interface Opened {
   readonly session: Session;
@@ -61,18 +75,42 @@ export class SeparateConnection {
    * Runs `query`, which is the statement as it is or with a limit around it. One at a time: it
    * settles once DuckDB is done, and the next has to wait for that.
    *
-   * The signal also stops the query in the worker, except one that cannot run in steps, such as
-   * with `RETURNING`, with an ENUM inside a list, or in a transaction.
+   * The signal and the timeout also stop the query in the worker, except one that cannot run in
+   * steps, such as with `RETURNING`, with an ENUM inside a list, or in a transaction.
    */
   run(
     statement: SqlStatement,
     query: SqlQuery,
-    signal?: AbortSignal,
+    { signal, timeout, onStart, onTimeout }: RunOptions = {},
   ): Promise<StatementResult> {
-    return this.#duckdb.withSession(query, signal, (session, begun) => {
-      const result = this.#run(session, begun, statement, query, signal);
-      this.#last = result.catch(() => undefined);
-      return result;
+    let ran: Session | undefined;
+    const running = this.#duckdb.withSession<StatementResult>(
+      query,
+      signal,
+      (session, begin, _, limit) => {
+        ran = session;
+        const begun = () => {
+          begin();
+          onStart?.();
+        };
+        const stop = limit ? firstOf(signal, limit.signal) : signal;
+        const result = this.#run(session, begun, statement, query, stop);
+        this.#last = result.catch(() => undefined);
+        return result;
+      },
+      timeout,
+    );
+    return running.catch(async (error: unknown) => {
+      if (
+        isDuckkitError(error) &&
+        error.code === DUCKKIT_ERROR_CODE.QUERY_TIMEOUT
+      ) {
+        onTimeout?.(error);
+        // Without its worker, DuckDB may never say that it is done.
+        const ends = ran ? [ran.failure, ran.destroyed].map(untilAborted) : [];
+        await Promise.race([this.#last, ...ends]);
+      }
+      throw error;
     });
   }
 
@@ -103,10 +141,11 @@ export class SeparateConnection {
     );
     signal?.throwIfAborted();
     const { bigint } = session;
+    const [first] = tables;
     return {
       rows: tables.flatMap((table) => tableToRows(table, bigint)),
       // Each batch has the same ones.
-      columns: tableToColumns(tables[0], bigint),
+      columns: first ? tableToColumns(first, bigint) : [],
     };
   }
 
@@ -129,6 +168,23 @@ export class SeparateConnection {
     session.failure?.throwIfAborted();
     return (this.#opened = { session, connection, mayHaveBegun: false });
   }
+}
+
+/** Aborts with the first of two signals that does, for its reason. */
+function firstOf(a: AbortSignal | undefined, b: AbortSignal): AbortSignal {
+  const first = new AbortController();
+  for (const signal of [a, b]) {
+    if (signal?.aborted) first.abort(signal.reason);
+    signal?.addEventListener('abort', () => first.abort(signal.reason));
+  }
+  return first.signal;
+}
+
+function untilAborted(signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted) resolve();
+    signal.addEventListener('abort', () => resolve());
+  });
 }
 
 /** Opens a connection with the settings of the app's, such as the time zone or `USE` in `init`. */
@@ -214,7 +270,7 @@ async function inTransaction(opened: Opened): Promise<boolean> {
   const id = async () =>
     tableToRows(
       await opened.connection.query('SELECT txid_current() AS id'),
-    )[0]['id'];
+    )[0]?.['id'];
   try {
     if ((await id()) === (await id())) return true;
   } catch {

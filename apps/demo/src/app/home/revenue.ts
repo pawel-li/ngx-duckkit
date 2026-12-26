@@ -17,19 +17,23 @@ interface Revenue {
       <input type="range" max="490" [(ngModel)]="minAmount" />
     </label>
 
-    <ul>
-      @for (row of revenue.value(); track row.region) {
-        <li>
-          {{ row.region }}
-          <meter
-            aria-hidden="true"
-            max="1e7"
-            [value]="row.revenue"
-          ></meter>
-          <b>{{ row.revenue | currency }}</b>
-        </li>
-      }
-    </ul>
+    @if (revenue.hasValue()) {
+      <ul>
+        @for (row of revenue.value(); track row.region) {
+          <li>
+            {{ row.region }}
+            <meter
+              aria-hidden="true"
+              max="1e7"
+              [value]="row.revenue"
+            ></meter>
+            <b>{{ row.revenue | currency }}</b>
+          </li>
+        }
+      </ul>
+    } @else if (revenue.error(); as error) {
+      <p role="alert">{{ error.message }}</p>
+    }
     <p>
       Each step reads 100,000 orders again, here in your browser.
     </p>

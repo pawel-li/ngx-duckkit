@@ -20,5 +20,5 @@ export interface IncrementalOptions {
    * The column that marks a row as deleted on the server, with `true`, `1` or a time. Without it,
    * a row that is gone from the server stays until the whole table is loaded again.
    */
-  readonly deleted?: string;
+  readonly deleted?: string | undefined;
 }

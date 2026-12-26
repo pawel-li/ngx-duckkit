@@ -1,7 +1,7 @@
 import { DUCKKIT_ERROR_CODE } from '../../core/errors/constants';
 import { DuckkitError } from '../../core/errors/errors';
 import { DuckDBStartError } from '../errors/errors';
-import { HELLO_INTERVAL, HOST_ONLY, MAX_SILENCE } from './constants';
+import { FAILED, HELLO_INTERVAL, HOST_ONLY, MAX_SILENCE } from './constants';
 import {
   HostMessage,
   LobbyMessage,
@@ -84,6 +84,17 @@ export class GuestWorker extends EventTarget {
   /** Listens no more, and answers what still waits with why. */
   end(): void {
     clearTimeout(this.#timer);
+    const reason: DuckkitError | undefined = this.#tab.left.reason;
+    // The host has to replace the worker. It may have said so itself, and then it is gone.
+    if (
+      this.#host !== undefined &&
+      reason?.code === DUCKKIT_ERROR_CODE.WORKER_FAILED
+    )
+      this.#channel.postMessage({
+        messageId: -1,
+        type: FAILED,
+        data: reason.message,
+      } satisfies WorkerRequest);
     this.#channel.close();
     for (const id of this.#waiting) this.#refuse(id, this.#tab.left.reason);
   }
@@ -99,10 +110,7 @@ export class GuestWorker extends EventTarget {
         );
       case 'failed':
         return this.#leave(
-          new DuckkitError(
-            DUCKKIT_ERROR_CODE.WORKER_FAILED,
-            `[ngx-duckkit] The DuckDB worker failed: ${message.message}`,
-          ),
+          new DuckkitError(DUCKKIT_ERROR_CODE.WORKER_FAILED, message.message),
         );
       case 'welcome':
       case 'wait':

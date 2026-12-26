@@ -1,7 +1,13 @@
 import { ApplicationRef, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { nodeDuckDB, startBlockingDuckDB } from '@ngx-duckkit/testing';
-import { DuckDB, provideDuckDB, sql, sqlIdentifier } from 'ngx-duckkit';
+import {
+  DuckDB,
+  provideDuckDB,
+  sql,
+  sqlIdentifier,
+  tableResource,
+} from 'ngx-duckkit';
 import { databaseSchema } from './database-schema';
 import { SchemaNode } from './types';
 
@@ -24,6 +30,13 @@ describe('databaseSchema', () => {
   const run = async (text: string) =>
     (await TestBed.inject(DuckDB).connection()).query(text);
   const create = () => TestBed.runInInjectionContext(() => databaseSchema());
+
+  /** Stands in for a `DuckDB` whose status the test sets. */
+  const fake = (status: unknown, query: unknown) => ({
+    status,
+    query,
+    schemaVersion: () => 0,
+  });
 
   it('is empty for an empty database', async () => {
     const schema = create();
@@ -94,6 +107,25 @@ describe('databaseSchema', () => {
     ]);
   });
 
+  it('leaves out the tables of components, which have no name to write', async () => {
+    await run('CREATE TEMP TABLE ducks AS SELECT 1 AS id');
+    const [table, view] = [false, true].map((view) =>
+      TestBed.runInInjectionContext(() =>
+        tableResource(({ sql }) => sql`FROM ducks`, { view }),
+      ),
+    );
+    await settled();
+    expect([table.hasValue(), view.hasValue()]).toEqual([true, true]);
+    const schema = create();
+    await settled();
+    expect(outline(schema.nodes())).toEqual([
+      'database temp',
+      '  schema main',
+      '    table ducks',
+      '      column id INTEGER',
+    ]);
+  });
+
   it('sees changes after reload(), and keeps what it had until then', async () => {
     await run('CREATE TABLE a (i INTEGER)');
     const schema = create();
@@ -103,6 +135,120 @@ describe('databaseSchema', () => {
     expect(schema.nodes()[0].children[0].children).toHaveLength(1);
     await settled();
     expect(schema.nodes()[0].children[0].children).toHaveLength(2);
+  });
+
+  describe('follows by itself', () => {
+    /** The names of the tables, and how often it has read them. */
+    async function follow() {
+      const { db, calls } = nodeDuckDB(await startBlockingDuckDB());
+      const holds: Promise<void>[] = [];
+      const connect = db.connect.bind(db);
+      db.connect = async () => {
+        const connection = await connect();
+        const query = connection.query.bind(connection);
+        connection.query = async (text: string) => {
+          const result = await query(text);
+          // It has read the tables, but nobody knows yet.
+          if (text.includes('duckdb_tables()')) await holds.shift();
+          return result;
+        };
+        return connection;
+      };
+      const source = async () => ({
+        data: new TextEncoder().encode('a\n1\n2'),
+        format: 'csv' as const,
+      });
+      TestBed.resetTestingModule().configureTestingModule({
+        providers: [
+          provideDuckDB({
+            instantiate: async () => db,
+            tables: { ponds: source },
+          }),
+        ],
+      });
+      const schema = create();
+      const tables = () =>
+        schema.nodes()[0]?.children[0].children.map(({ name }) => name) ?? [];
+      const reads = () =>
+        calls.queries.filter((it) => it.includes('duckdb_tables()')).length;
+      return {
+        ...{ schema, tables, reads, holds },
+        duckdb: TestBed.inject(DuckDB),
+      };
+    }
+
+    it('queries with changes, also those that create and drop a table', async () => {
+      const { duckdb, tables, reads } = await follow();
+      await settled();
+      expect(tables()).toEqual(['ponds']);
+      expect(reads()).toBe(1);
+
+      await duckdb.exec(sql`CREATE TABLE ducks (i INTEGER)`, {
+        changes: ['ducks'],
+      });
+      await settled();
+      expect(tables()).toEqual(['ducks', 'ponds']);
+      await duckdb.exec(sql`DROP TABLE ducks`, { changes: ['ducks'] });
+      await settled();
+      expect(tables()).toEqual(['ponds']);
+      // Its own query is no change.
+      expect(reads()).toBe(3);
+    });
+
+    it('refresh(), for the number of rows', async () => {
+      const { duckdb, schema, reads } = await follow();
+      await duckdb.exec(sql`DELETE FROM ponds`);
+      await settled();
+      await duckdb.refresh('ponds');
+      await settled();
+      expect(schema.nodes()[0].children[0].children[0].rowCount).toBe(2);
+      expect(reads()).toBe(2);
+    });
+
+    it('a change of which nobody knows the tables', async () => {
+      const { duckdb, tables, reads } = await follow();
+      await settled();
+      const end = duckdb.beginChange();
+      await duckdb.exec(sql`CREATE TABLE ducks (i INTEGER)`);
+      await settled();
+      expect(reads()).toBe(1);
+      end(true);
+      await settled();
+      expect(tables()).toEqual(['ducks', 'ponds']);
+    });
+
+    it('not a write without changes, nor one that fails', async () => {
+      const { duckdb, tables, reads } = await follow();
+      await settled();
+      await duckdb.exec(sql`CREATE TABLE ducks (i INTEGER)`);
+      await expect(
+        duckdb.exec(sql`DROP TABLE nowhere`, { changes: ['nowhere'] }),
+      ).rejects.toThrow('nowhere');
+      await settled();
+      expect(tables()).toEqual(['ponds']);
+      expect(reads()).toBe(1);
+    });
+
+    it('with one more read, all that changes during a read', async () => {
+      const { duckdb, tables, reads, holds } = await follow();
+      let release!: () => void;
+      holds.push(new Promise((resolve) => (release = resolve)));
+      TestBed.tick();
+      await vi.waitFor(() => expect(reads()).toBe(1), 20_000);
+      // On another connection, as the SQL editor does, so these need not wait for it.
+      const connection = await (await duckdb.database()).connect();
+      for (const name of ['a', 'b', 'c']) {
+        const end = duckdb.beginChange();
+        await connection.query(`CREATE TABLE ${name} (i INTEGER)`);
+        end(true);
+        TestBed.tick();
+      }
+      release();
+      await settled();
+      expect(tables()).toEqual(['a', 'b', 'c', 'ponds']);
+      expect(reads()).toBe(2);
+      await connection.close();
+    });
   });
 
   it('gives paths that name the node in SQL, however it is called', async () => {
@@ -135,7 +281,7 @@ describe('databaseSchema', () => {
     const query = vi.fn(async () => []);
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({
-      providers: [{ provide: DuckDB, useValue: { status, query } }],
+      providers: [{ provide: DuckDB, useValue: fake(status, query) }],
     });
     create();
     await settled();
@@ -165,7 +311,7 @@ describe('databaseSchema', () => {
       }
       TestBed.resetTestingModule();
       TestBed.configureTestingModule({
-        providers: [{ provide: DuckDB, useValue: { status, query } }],
+        providers: [{ provide: DuckDB, useValue: fake(status, query) }],
       });
       const schema = create();
       await settled();
@@ -188,7 +334,7 @@ describe('databaseSchema', () => {
     const query = vi.fn(async () => []);
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({
-      providers: [{ provide: DuckDB, useValue: { status, query } }],
+      providers: [{ provide: DuckDB, useValue: fake(status, query) }],
     });
     create();
     for (const next of ['loading', 'ready']) {
@@ -204,7 +350,9 @@ describe('databaseSchema', () => {
     const query = vi.fn(async () => []);
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({
-      providers: [{ provide: DuckDB, useValue: { status, sessions, query } }],
+      providers: [
+        { provide: DuckDB, useValue: { ...fake(status, query), sessions } },
+      ],
     });
     create();
     await settled();
@@ -221,7 +369,9 @@ describe('databaseSchema', () => {
     const query = vi.fn(async () => []);
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({
-      providers: [{ provide: DuckDB, useValue: { status, sessions, query } }],
+      providers: [
+        { provide: DuckDB, useValue: { ...fake(status, query), sessions } },
+      ],
     });
     create();
     sessions.set(2);
@@ -235,7 +385,9 @@ describe('databaseSchema', () => {
     const query = vi.fn(async () => []);
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({
-      providers: [{ provide: DuckDB, useValue: { status, sessions, query } }],
+      providers: [
+        { provide: DuckDB, useValue: { ...fake(status, query), sessions } },
+      ],
     });
     create();
     await settled();

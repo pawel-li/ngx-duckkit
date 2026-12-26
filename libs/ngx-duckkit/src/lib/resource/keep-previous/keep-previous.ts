@@ -78,11 +78,16 @@ export function keepPreviousResource<T, R>(
       const loading =
         status === 'loading' || (status === 'reloading' && inner.error());
       if (loading && kept?.idles === request().idles) {
-        return kept.value !== undefined ? kept.value : inner.value();
+        // `null` is a value too: the NULL of sqlResource.scalar().
+        return kept.value === undefined ? inner.value() : kept.value;
       }
       return inner.value();
     },
-    { equal: options.equal, debugName: options.debugName },
+    {
+      // Angular's own type does not take `undefined` here.
+      ...(options.equal && { equal: options.equal }),
+      debugName: options.debugName,
+    },
   );
   const set = (next: T | undefined) => {
     if (destroyed) return;

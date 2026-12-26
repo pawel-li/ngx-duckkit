@@ -1,5 +1,5 @@
 import nx from '@nx/eslint-plugin';
-import baseConfig from './eslint.config.mjs';
+import baseConfig, { optionalWithoutUndefined } from './eslint.config.mjs';
 
 /** The lint rules every component library shares: libs/sql-editor, libs/schema-tree, libs/upload. */
 export async function componentLibrary() {
@@ -39,6 +39,11 @@ export async function componentLibrary() {
           { type: 'element', prefix: 'dk', style: 'kebab-case' },
         ],
       },
+    },
+    {
+      files: ['**/*.ts'],
+      ignores: ['**/*.spec.ts'],
+      rules: { 'no-restricted-syntax': ['error', ...optionalWithoutUndefined] },
     },
     {
       // The styled components are copied into apps as they are, so they may use only what the

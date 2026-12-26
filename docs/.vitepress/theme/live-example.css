@@ -140,6 +140,10 @@
       accent-color: var(--vp-c-brand-1);
     }
 
+    &:where(progress) {
+      accent-color: var(--vp-c-brand-1);
+    }
+
     &:where([type='range']) {
       width: 220px;
       height: 20px;

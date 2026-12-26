@@ -3,12 +3,10 @@ import { DuckDBTableFormat } from '../files/types';
 /** Has DuckDB look at every row before it says what the types are, not only at the first ones. */
 const EVERY_ROW = 'sample_size = -1';
 
-/** How to read a file with changes. A CSV file of a few rows may not show that the first has the names. */
+/** How to read a file with changes, other than CSV. */
 export const CHANGES_READER_OPTIONS: Readonly<
-  Record<DuckDBTableFormat, readonly string[]>
+  Record<Exclude<DuckDBTableFormat, 'csv' | 'tsv'>, readonly string[]>
 > = {
-  csv: [EVERY_ROW, 'header = true'],
-  tsv: [EVERY_ROW, 'header = true'],
   parquet: [],
   json: [EVERY_ROW],
   jsonl: [EVERY_ROW],

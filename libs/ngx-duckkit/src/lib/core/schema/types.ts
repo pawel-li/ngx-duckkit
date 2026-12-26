@@ -57,3 +57,19 @@ export type SqlRowParser<T> =
   | StandardSchemaV1<unknown, T>
   | SqlRowSchema<T>
   | ((row: SqlRow) => T);
+
+/** What comes with a {@link SqlRowParser} in `sqlResource()`, `DuckDB.query()` and `parseRows()`. */
+export interface SqlRowParserOptions {
+  /**
+   * Which rows the parser gets. Defaults to `'all'`.
+   *
+   * With `'first'` it checks only the first row, and the others are passed on as they are, unchecked.
+   * That saves time on a large result, and still finds a column that is missing or has another type.
+   *
+   * As the others are passed on, the parser must not change a row. When it changes the first one, as
+   * `z.coerce.date()`, a default or a key that the schema does not have do, you get a `DuckkitError`
+   * with the code `row-changed`. It cannot see a change that this row does not need, such as that of a
+   * date that is `NULL` there.
+   */
+  readonly validate?: 'all' | 'first' | undefined;
+}

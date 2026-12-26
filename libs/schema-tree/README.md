@@ -8,7 +8,7 @@ A tree of the databases, tables and columns in [DuckDB-WASM](https://duckdb.org/
 npm install ngx-duckkit-schema-tree ngx-duckkit @duckdb/duckdb-wasm
 ```
 
-Requires Angular 22, and [`provideDuckDB()`](https://pawel-li.github.io/ngx-duckkit/guide/getting-started) from ngx-duckkit.
+Requires Angular 22 (`^22.0.0`), and [`provideDuckDB()`](https://pawel-li.github.io/ngx-duckkit/guide/getting-started) from ngx-duckkit.
 
 ## Usage
 
@@ -22,13 +22,16 @@ import { SchemaTree } from 'ngx-duckkit-schema-tree/ui';
   template: `<dk-schema-tree filterable [nodes]="schema.nodes()" />`,
 })
 export class Tables {
-  readonly schema = databaseSchema(); // schema.reload() after the tables change
+  readonly schema = databaseSchema();
 }
 ```
+
+The tree follows by itself what the SQL editor, an upload, `refresh()` and a query with `changes` do. Call `schema.reload()` after any other change.
 
 ## Make it yours
 
 - **Styled:** `ngx-duckkit-schema-tree/ui` has the component above. It uses your [Tailwind CSS 4 theme](https://pawel-li.github.io/ngx-duckkit/components/#styles) and takes `class` and `classes`.
+- **In your language:** `provideSchemaTreeLabels()` [replaces the English words](https://pawel-li.github.io/ngx-duckkit/components/#labels).
 - **Copied:** `ng generate ngx-duckkit:copy schema-tree` puts its source in your app, to change as you like.
 - **Headless:** `ngx-duckkit-schema-tree` itself has no styles: the `dkTree` directives and `databaseSchema()`.
 

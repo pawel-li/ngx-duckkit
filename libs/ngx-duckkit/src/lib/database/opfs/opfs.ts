@@ -74,7 +74,7 @@ async function checkSupport(db: AsyncDuckDB): Promise<void> {
   } catch (cause) {
     // Some browsers refuse it in private windows, and all of them without HTTPS.
     throw unsupported(
-      'This browser gives the page no private storage (OPFS). It needs HTTPS or localhost, and may be off in private windows.',
+      'This browser gives the page no private storage (OPFS). It needs HTTPS or localhost, and may be off in private windows or when site data is blocked.',
       cause,
     );
   }

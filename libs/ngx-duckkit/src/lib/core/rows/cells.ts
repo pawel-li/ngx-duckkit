@@ -67,7 +67,10 @@ function valueReader(
 
     case ARROW_PLAIN_TYPE_ID.DICTIONARY: {
       const texts: unknown[] = [];
-      return (i) => (texts[numbers[i]] ??= part.dictionary?.get(numbers[i]));
+      return (i) => {
+        const at = numberAt(numbers, i);
+        return (texts[at] ??= part.dictionary?.get(at));
+      };
     }
 
     case ARROW_TYPE_ID.DECIMAL:
@@ -78,7 +81,7 @@ function valueReader(
 
     case ARROW_TYPE_ID.DATE:
       return unit === ARROW_DATE_UNIT.DAY
-        ? (i) => dateOf(numbers[i] * DAY)
+        ? (i) => dateOf(numberAt(numbers, i) * DAY)
         : undefined;
 
     case ARROW_TYPE_ID.TIMESTAMP:
@@ -102,9 +105,17 @@ function valueReader(
   }
 }
 
+/**
+ * A number in one of Arrow's buffers, which has one for each index that is asked for. Were it
+ * missing, `NaN` makes the readers leave the value to `Vector.get()`.
+ */
+function numberAt(buffer: ArrayLike<number>, index: number): number {
+  return buffer[index] ?? NaN;
+}
+
 /** Whether the bit at an index is set, in one of Arrow's bitmaps. */
 function bitAt(bitmap: ArrayLike<number>, index: number): boolean {
-  return (bitmap[index >> 3] & (1 << (index & 7))) !== 0;
+  return (numberAt(bitmap, index >> 3) & (1 << (index & 7))) !== 0;
 }
 
 /**
@@ -116,15 +127,20 @@ function textReader({
   values,
   valueOffsets: offsets = [0],
 }: ArrowData): CellReader {
-  const decoder = new TextDecoder();
+  // `ignoreBOM` keeps a U+FEFF at the start of a text, which is a part of the value.
+  const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
   const bytes = values as Uint8Array;
-  const start = offsets[0];
-  const size = offsets[length] - start;
+  const start = numberAt(offsets, 0);
+  const size = numberAt(offsets, length) - start;
   // A long text is worth a call, and a part of a string keeps all of it in memory.
   if (size <= length * SHORT_TEXT) {
     const texts = decoder.decode(bytes.subarray(start, start + size));
     if (texts.length === size)
-      return (i) => texts.slice(offsets[i] - start, offsets[i + 1] - start);
+      return (i) =>
+        texts.slice(
+          numberAt(offsets, i) - start,
+          numberAt(offsets, i + 1) - start,
+        );
   }
   return (i) => decoder.decode(bytes.subarray(offsets[i], offsets[i + 1]));
 }
@@ -141,12 +157,15 @@ function decimalReader(
   const divisor = Number(`1e${scale}`);
   return (i) => {
     const at = 4 * i;
-    const high = parts[at + 1] | 0;
+    const high = numberAt(parts, at + 1) | 0;
     // The upper half only repeats the sign, unless the number is larger than 64 bits.
     const sign = high >> 31;
-    if ((parts[at + 2] | 0) !== sign || (parts[at + 3] | 0) !== sign)
+    if (
+      (numberAt(parts, at + 2) | 0) !== sign ||
+      (numberAt(parts, at + 3) | 0) !== sign
+    )
       return undefined;
-    const whole = high * 0x1_0000_0000 + parts[at];
+    const whole = high * 0x1_0000_0000 + numberAt(parts, at);
     return Number.isSafeInteger(whole) ? whole / divisor : undefined;
   };
 }
@@ -162,7 +181,8 @@ function listReader(
   if (!read) return undefined;
   return (i) => {
     const items: unknown[] = [];
-    for (let at = offsets[i]; at < offsets[i + 1]; at++) {
+    const end = numberAt(offsets, i + 1);
+    for (let at = numberAt(offsets, i); at < end; at++) {
       const item = read(at);
       if (item === undefined) return undefined;
       items.push(item);
@@ -210,7 +230,7 @@ export function setOwn(row: SqlRow, key: string, value: unknown): void {
   }
 }
 
-function exact(value: bigint): number | undefined {
+function exact(value: bigint | undefined): number | undefined {
   const number = Number(value);
   return Number.isSafeInteger(number) ? number : undefined;
 }

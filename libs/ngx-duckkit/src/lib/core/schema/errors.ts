@@ -1,5 +1,6 @@
 import { DUCKKIT_ERROR_CODE } from '../errors/constants';
 import { DuckkitError } from '../errors/errors';
+import { SqlQuery } from '../sql/types';
 import { StandardSchemaV1Issue } from './types';
 
 /**
@@ -17,6 +18,8 @@ export class SqlRowValidationError extends DuckkitError<
     readonly issues: readonly StandardSchemaV1Issue[],
     /** The position of the row in the result, counting from 0. */
     readonly index: number,
+    /** The query that gave the row, unless the rows went to `parseRows()` without it. */
+    readonly query?: SqlQuery,
   ) {
     super(
       DUCKKIT_ERROR_CODE.ROW_INVALID,

@@ -3,6 +3,11 @@ import {
   ChangeDetectionStrategy,
   Component,
   Directive,
+  InjectionToken,
+  Injector,
+  LOCALE_ID,
+  Provider,
+  Signal,
   TemplateRef,
   booleanAttribute,
   computed,
@@ -11,6 +16,7 @@ import {
   input,
   model,
   output,
+  runInInjectionContext,
   signal,
 } from '@angular/core';
 import {
@@ -31,6 +37,49 @@ export type SchemaTreePart =
   | 'detail'
   | 'actions'
   | 'empty';
+
+/** The words of the component. */
+export interface SchemaTreeLabels {
+  /** The name of the tree for screen readers. The `label` input wins over it. */
+  readonly label: string;
+  /** In the empty filter field, and its name for screen readers. */
+  readonly filter: string;
+  /** When the filter finds nothing. */
+  readonly noMatch: (filter: string) => string;
+  /** When there are no tables. Content of the component wins over it. */
+  readonly empty: string;
+  /**
+   * How many rows a table has: as a number, and as text, written for Angular's `LOCALE_ID`. In
+   * English it is the text alone.
+   */
+  readonly rowCount: (count: number, text: string) => string;
+}
+
+/**
+ * Gives `<dk-schema-tree>` words in another language. Labels that you leave out stay English. A function can
+ * read signals and use `inject()`: the text on the page follows the signals.
+ *
+ * @example
+ * ```ts
+ * provideSchemaTreeLabels(() => (inject(Language).current() === 'pl' ? POLISH : {}));
+ * ```
+ */
+export function provideSchemaTreeLabels(
+  labels: Partial<SchemaTreeLabels> | (() => Partial<SchemaTreeLabels>),
+): Provider {
+  return {
+    provide: LABELS,
+    useFactory: () => {
+      const injector = inject(Injector);
+      return computed(() => ({
+        ...ENGLISH,
+        ...(typeof labels === 'function'
+          ? runInInjectionContext(injector, labels)
+          : labels),
+      }));
+    },
+  };
+}
 
 /**
  * Buttons at the end of each row, shown when it is hovered, focused or selected.
@@ -71,8 +120,8 @@ export class DkSchemaTreeActions {
         #filter
         type="search"
         data-slot="filter"
-        placeholder="Filter tables and columns"
-        aria-label="Filter tables and columns"
+        [placeholder]="labels().filter"
+        [attr.aria-label]="labels().filter"
         [class]="part('filter')"
         [value]="filterText()"
         (input)="filterText.set(filter.value)"
@@ -82,7 +131,7 @@ export class DkSchemaTreeActions {
       [dkTree]="shown()"
       #tree="dkTree"
       class="min-h-0 flex-1 overflow-auto"
-      [attr.aria-label]="label()"
+      [attr.aria-label]="label() ?? labels().label"
       [filter]="filterText()"
       [(selected)]="selected"
       [(expansion)]="expansion"
@@ -97,7 +146,7 @@ export class DkSchemaTreeActions {
         >
           <svg
             class="size-3 shrink-0 text-muted-foreground transition-transform"
-            [class.rotate-90]="item.expanded"
+            [class]="item.expanded ? 'rotate-90' : 'rtl:rotate-180'"
             [class.invisible]="item.expanded === undefined"
             viewBox="0 0 12 12"
             fill="none"
@@ -121,10 +170,7 @@ export class DkSchemaTreeActions {
           <span data-slot="name" [class]="part('name')">
             {{ item.node.name }}
           </span>
-          @if (
-            item.node.dataType ?? item.node.rowCount?.toLocaleString();
-            as detail
-          ) {
+          @if (detail(item.node); as detail) {
             <span data-slot="detail" [class]="part('detail')">{{
               detail
             }}</span>
@@ -148,15 +194,18 @@ export class DkSchemaTreeActions {
         </div>
       }
     </div>
-    @if (tree.items().length === 0) {
-      <div data-slot="empty" [class]="part('empty')">
-        @if (filterText().trim(); as query) {
-          Nothing matches “{{ query }}”.
-        } @else {
-          <ng-content>No tables yet.</ng-content>
-        }
-      </div>
-    }
+    <!-- Always there, or a screen reader would not say what comes into it. -->
+    <div class="contents" aria-live="polite">
+      @if (tree.items().length === 0) {
+        <div data-slot="empty" [class]="part('empty')">
+          @if (filterText().trim(); as query) {
+            {{ labels().noMatch(query) }}
+          } @else {
+            <ng-content>{{ labels().empty }}</ng-content>
+          }
+        </div>
+      }
+    </div>
   `,
   host: { 'data-slot': 'schema-tree', '[class]': 'root()' },
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -169,7 +218,8 @@ export class SchemaTree {
   readonly filterable = input(false, { transform: booleanAttribute });
   /** Leaves out the database and the schema when there is only one. */
   readonly skipSingle = input(false, { transform: booleanAttribute });
-  readonly label = input('Tables');
+  /** The name for screen readers, in place of the one in the labels. */
+  readonly label = input<string>();
   /** Classes for the component itself. They win over the ones here. */
   readonly userClass = input('', { alias: 'class' });
   /** Classes for its parts, which win over the ones here. */
@@ -178,6 +228,8 @@ export class SchemaTree {
   /** Enter or a double click on a node. */
   readonly activated = output<SchemaNode>();
 
+  readonly #locale = inject(LOCALE_ID).replaceAll('_', '-');
+  protected readonly labels = inject(LABELS);
   protected readonly actions = contentChild(DkSchemaTreeActions);
   protected readonly filterText = signal('');
   protected readonly shown = computed(() =>
@@ -187,6 +239,14 @@ export class SchemaTree {
     twMerge('flex min-h-0 flex-col text-sm text-foreground', this.userClass()),
   );
   protected readonly ICONS = ICONS;
+
+  protected detail({ dataType, rowCount }: SchemaNode): string | undefined {
+    if (dataType !== undefined || rowCount === undefined) return dataType;
+    return this.labels().rowCount(
+      rowCount,
+      rowCount.toLocaleString(this.#locale),
+    );
+  }
 
   protected part(part: SchemaTreePart): string {
     return twMerge(STYLES[part], this.classes()[part]);
@@ -204,6 +264,21 @@ const STYLES: Record<SchemaTreePart, string> = {
     'hidden shrink-0 items-center gap-0.5 group-focus-within:flex group-hover:flex group-aria-selected:flex',
   empty: 'px-2 py-3 text-muted-foreground',
 };
+
+const ENGLISH: SchemaTreeLabels = {
+  label: 'Tables',
+  filter: 'Filter tables and columns',
+  noMatch: (filter) => `Nothing matches “${filter}”.`,
+  empty: 'No tables yet.',
+  rowCount: (_, text) => text,
+};
+
+const LABELS = new InjectionToken<Signal<SchemaTreeLabels>>(
+  'SchemaTreeLabels',
+  {
+    factory: () => signal(ENGLISH),
+  },
+);
 
 /** 16 × 16 outlines, drawn as strokes. */
 const ICONS: Record<SchemaNodeKind, string> = {

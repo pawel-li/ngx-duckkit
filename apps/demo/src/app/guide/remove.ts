@@ -33,7 +33,7 @@ export class Remove {
   );
 
   remove(id: number) {
-    return this.#duckdb.query(
+    return this.#duckdb.exec(
       sql`DELETE FROM tasks WHERE id = ${id}`,
       // The query above names this table, so it runs again.
       { changes: ['tasks'] },

@@ -7,7 +7,7 @@ import { DuckkitErrorCode } from './types';
  * `SqlQueryError`. Messages are for people and may change: check `code` or the class instead.
  *
  * It is thrown as it is only for `no-provider`, `destroyed`, `worker-failed`, `tab-closed`,
- * `unknown-table` and `refresh-failed`.
+ * `query-timeout`, `unknown-table`, `refresh-failed` and `row-changed`.
  */
 export class DuckkitError<
   C extends DuckkitErrorCode = DuckkitErrorCode,

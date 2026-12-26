@@ -9,5 +9,5 @@ export interface OpfsOptions {
    * `tab-closed`: it may be done or not. What `refresh()` and queries with `changes` change shows
    * in every tab. `init` runs in each tab, one at a time.
    */
-  readonly shared?: boolean;
+  readonly shared?: boolean | undefined;
 }
