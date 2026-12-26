@@ -1,3 +1,21 @@
+## 0.5.0 (2026-12-26)
+
+### 🚀 Features
+
+- **components:** add sqlRunner toFile/query/keepPrevious, SqlEditor extensions/methods, SchemaTree filter model, and runner schema ([4e3d273](https://github.com/pawel-li/ngx-duckkit/commit/4e3d273))
+- **ngx-duckkit:** add transactions, notifyChanged, error guards, table metadata, fromHttp options, and testing helpers ([736baa7](https://github.com/pawel-li/ngx-duckkit/commit/736baa7))
+
+### 🩹 Fixes
+
+- harden refresh, tableResource, row-csv, sql-editor, upload, and testing; expand tests and docs ([0f6f91c](https://github.com/pawel-li/ngx-duckkit/commit/0f6f91c))
+- resolve runtime, SQL classification, schema-qualified table, and component bugs ([0e52a45](https://github.com/pawel-li/ngx-duckkit/commit/0e52a45))
+- **schematics:** support wasm_mvp extensions, idempotent ng-add, and tailwind-merge in copy ([2c1d049](https://github.com/pawel-li/ngx-duckkit/commit/2c1d049))
+- **testing:** align stub query error positions, guard handle reads on terminate, and add edge-case tests ([d7c024b](https://github.com/pawel-li/ngx-duckkit/commit/d7c024b))
+
+### ❤️ Thank You
+
+- pawel-li @pawel-li
+
 ## 0.4.0 (2026-12-26)
 
 ### 🚀 Features
