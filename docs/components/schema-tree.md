@@ -44,13 +44,13 @@ Call it in a class field or a constructor, or give it an `injector`.
 
 ### What is in a node
 
-| Field                  | What it is                                                  |
-| ---------------------- | ----------------------------------------------------------- |
-| `kind`                 | `'database'`, `'schema'`, `'table'`, `'view'` or `'column'` |
-| `name`, `children`     | Its name, and what is under it                              |
-| `path`                 | Its full name in parts, for `sqlIdentifier(...node.path)`   |
-| `dataType`, `nullable` | For a column                                                |
-| `rowCount`             | For a table: about how many rows it has                     |
+| Field                    | What it is                                                  |
+| ------------------------ | ----------------------------------------------------------- |
+| `kind`                   | `'database'`, `'schema'`, `'table'`, `'view'` or `'column'` |
+| `id`, `name`, `children` | Its unique id, its name, and what is under it               |
+| `path`                   | Its full name in parts, for `sqlIdentifier(...node.path)`   |
+| `dataType`, `nullable`   | For a column                                                |
+| `rowCount`               | For a table: about how many rows it has                     |
 
 `toSchemaTree(rows)` makes such a tree from rows of your own, one for each column. Their type is `SchemaRow`, ordered by database, schema, table, and column (as `databaseSchema()` queries them).
 
