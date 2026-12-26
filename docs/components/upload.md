@@ -91,13 +91,13 @@ It takes the files and checks them. The rest is yours:
 
 <Example name="components/dropzone" live />
 
-| Input or output | What it is for                                                                         |
-| --------------- | -------------------------------------------------------------------------------------- |
-| `(dropped)`     | The files that it takes                                                                |
-| `(rejected)`    | The files that it does not take, each with a `reason`: `'type'`, `'size'` or `'count'` |
-| `[accept]`      | The file types                                                                         |
-| `[maxSize]`     | The largest file, in bytes                                                             |
-| `[multiple]`    | `false` for one file at a time                                                         |
-| `[disabled]`    | Takes no files                                                                         |
+| Input or output | What it is for                                                                                                       |
+| --------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `(dropped)`     | The files that it takes                                                                                              |
+| `(rejected)`    | The files that it does not take, each with a `reason`: `'type'`, `'size'` or `'count'`                               |
+| `[accept]`      | The file types (dotfiles without a base name, such as `.csv`, have no extension and are rejected by extension rules) |
+| `[maxSize]`     | The largest file, in bytes                                                                                           |
+| `[multiple]`    | `false` for one file at a time                                                                                       |
+| `[disabled]`    | Stops drops, clears `data-dragging`, and ignores files chosen in a picker that was already open                      |
 
 `open()` opens the file picker of the browser. While files are over it, the element has a `data-dragging` attribute for your CSS.

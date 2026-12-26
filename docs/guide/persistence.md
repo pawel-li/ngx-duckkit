@@ -110,6 +110,8 @@ await save().catch((error) => {
 
 What `DuckDB.database()` and `DuckDB.connection()` gave you ends with that tab too. So ask for it each time, and do not keep it.
 
+If the host tab's worker crashes instead of closing, other tabs get `worker-failed` rather than `tab-closed`. Cross-tab change notifications wait until a write finishes, or until the writing tab closes.
+
 ### When a tab cannot get in {#storage-in-use}
 
 Queries can still fail with `storage-in-use`:

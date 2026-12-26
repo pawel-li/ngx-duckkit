@@ -12,6 +12,12 @@ Run SQL in the browser from Angular: [DuckDB-WASM](https://duckdb.org/docs/stabl
 ## Installation
 
 ```bash
+ng add ngx-duckkit
+```
+
+This also installs DuckDB-WASM and adds `provideDuckDB()` to your app. Without the Angular CLI, install both yourself:
+
+```bash
 npm install ngx-duckkit @duckdb/duckdb-wasm
 ```
 
