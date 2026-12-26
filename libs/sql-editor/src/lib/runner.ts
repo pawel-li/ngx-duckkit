@@ -12,14 +12,16 @@ import {
 } from '@angular/core';
 import {
   DuckDB,
+  QueryOptions,
   SqlColumn,
   SqlQuery,
-  SqlQueryError,
   SqlRow,
+  isSqlQueryError,
   toSqlQuery,
 } from 'ngx-duckkit';
 import { ChangeTracker } from './change-tracker';
 import { RunOptions, SeparateConnection, StatementResult } from './connection';
+import { keepPreviousResource } from './keep-previous';
 import {
   SqlStatement,
   assertLimit,
@@ -43,6 +45,11 @@ export interface SqlRunnerOptions {
    * where `cancel()` could stop it. Otherwise it goes on to its end, and the next run waits for that.
    */
   readonly timeout?: number | undefined;
+  /**
+   * Keeps the previous `rows`, `columns` and `limited` values on show while a new query loads,
+   * instead of clearing them. Going idle (for example via `cancel()` while loading) clears them.
+   */
+  readonly keepPrevious?: boolean | undefined;
   /** Needed only outside an injection context. */
   readonly injector?: Injector | undefined;
 }
@@ -63,14 +70,33 @@ export interface SqlRunner {
   readonly error: Signal<SqlEditorError | undefined>;
   /** Whether there were more rows than the limit, which `rows` does not have. */
   readonly limited: Signal<boolean>;
+  /** The last statement text executed (or currently executing), or `undefined` before any run. */
+  readonly query: Signal<string | undefined>;
   /** Runs SQL, also when it is the same as before. Blank text does nothing. */
   run(request: SqlRunRequest | string): void;
+  /**
+   * Writes the full (unlimited) rows of the last read statement to a file using this runner's own
+   * connection, so temporary tables created earlier in the session are visible.
+   */
+  toFile(
+    name: string,
+    options?: Pick<QueryOptions, 'signal' | 'timeout'>,
+  ): Promise<File>;
   /**
    * Stops the last run while it is under way, if it only reads: `rows` is idle then, without an
    * error. One that writes goes on, as it would be left half done. When nothing runs, it does
    * nothing, and `rows` keeps its result.
    */
   cancel(): void;
+  /**
+   * Runs a read-only schema query on this runner's connection once it is open.
+   *
+   * @internal For `ngx-duckkit-schema-tree`; it may change in any release.
+   */
+  readSchema(
+    query: SqlQuery,
+    signal: AbortSignal,
+  ): Promise<readonly SqlRow[] | undefined>;
 }
 
 /** A statement as it goes to DuckDB. */
@@ -207,9 +233,15 @@ export function sqlRunner(options: SqlRunnerOptions = {}): SqlRunner {
    */
   const writing = new WeakMap<Plan, Promise<SqlRow[]>>();
 
-  const rows = resource({
+  const resourceOptions = {
     params: () => plan(),
-    loader: ({ params, abortSignal }) => {
+    loader: ({
+      params,
+      abortSignal,
+    }: {
+      params: Plan;
+      abortSignal: AbortSignal;
+    }) => {
       const started = writing.get(params);
       // Once only, as reload() runs it again.
       writing.delete(params);
@@ -217,14 +249,17 @@ export function sqlRunner(options: SqlRunnerOptions = {}): SqlRunner {
     },
     injector,
     debugName: 'sqlRunner',
-  });
+  };
+  const rows = options.keepPrevious
+    ? keepPreviousResource(resourceOptions)
+    : resource(resourceOptions);
 
   const error = computed<SqlEditorError | undefined>(() => {
     const thrown = rows.error();
     if (!thrown) return undefined;
     // The message ends with the line of the SQL that ran, which may have a limit around it.
     const [message = ''] = thrown.message.split('\n\nLINE ');
-    if (!(thrown instanceof SqlQueryError) || thrown.position === undefined) {
+    if (!isSqlQueryError(thrown) || thrown.position === undefined) {
       return { message };
     }
     const current = plan();
@@ -247,12 +282,14 @@ export function sqlRunner(options: SqlRunnerOptions = {}): SqlRunner {
   );
   const columns = computed(() => shown()?.columns ?? NO_COLUMNS);
   const limited = computed(() => shown()?.limited ?? false);
+  const query = computed(() => plan()?.steps.at(-1)?.statement.text);
 
   return {
     rows,
     columns,
     error,
     limited,
+    query,
     run(input) {
       const { text, from } =
         typeof input === 'string' ? { text: input, from: 0 } : input;
@@ -267,13 +304,73 @@ export function sqlRunner(options: SqlRunnerOptions = {}): SqlRunner {
         // The limit is not valid. The resource reads plan() too, and holds the error.
       }
     },
+    toFile(name, exportOptions) {
+      const statement = untracked(plan)?.steps.at(-1)?.statement;
+      if (!statement) {
+        return Promise.reject(
+          new Error(
+            '[ngx-duckkit-sql-editor] There is no query to write to a file. Run a query first.',
+          ),
+        );
+      }
+      if (!statement.reads) {
+        return Promise.reject(
+          new Error(
+            '[ngx-duckkit-sql-editor] Only a query that returns rows can be written to a file.',
+          ),
+        );
+      }
+      const signal = exportOptions?.signal;
+      if (signal?.aborted) return Promise.reject(signal.reason);
+      const exported = last.then(() => {
+        signal?.throwIfAborted();
+        return connection.toFile(toSqlQuery(statement.text), name, {
+          signal,
+          timeout: exportOptions?.timeout,
+        });
+      });
+      last = exported.catch(() => undefined);
+      return raceAbort(exported, signal);
+    },
     cancel() {
       untracked(() => {
         // Without a request the resource is idle, and aborts what it loads.
         if (rows.isLoading() && plan()?.reads) request.set(undefined);
       });
     },
+    readSchema(schemaQuery, signal) {
+      if (!connection.hasConnection) return Promise.resolve(undefined);
+      if (signal.aborted) return Promise.reject(signal.reason);
+      const reading = last.then(() => {
+        signal.throwIfAborted();
+        return connection.readSchema(schemaQuery, signal);
+      });
+      last = reading.catch(() => undefined);
+      return raceAbort(reading, signal);
+    },
   };
+}
+
+function raceAbort<T>(
+  promise: Promise<T>,
+  signal: AbortSignal | undefined,
+): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason);
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      (error: unknown) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(error);
+      },
+    );
+  });
 }
 
 const NO_COLUMNS: readonly SqlColumn[] = [];

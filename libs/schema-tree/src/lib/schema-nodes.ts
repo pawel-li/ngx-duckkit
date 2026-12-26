@@ -44,16 +44,20 @@ export function skipSingleParents(
 }
 
 /**
- * The names to suggest in an editor, as SQL needs them. Tables in a `main` schema go by their own
- * name, others are under their schema's, and those outside the current database under its name.
+ * The names to suggest in an editor, as SQL needs them. Tables in `temp.main` and the current
+ * database's `main` schema go by their own name (`temp` wins, matching DuckDB), others are under
+ * their schema's, and those outside the current database under its name.
  */
 export function toCompletion(
   nodes: readonly SchemaNode[],
   current: string | undefined,
 ): SchemaCompletion {
   const here = nodes.find(({ name }) => name === current);
+  const temp =
+    current === 'temp' ? undefined : nodes.find(({ name }) => name === 'temp');
   const others = nodes.filter((node) => node !== here);
   return toNames([
+    ...(temp ? databaseNames(temp) : []),
     ...(here ? databaseNames(here) : []),
     ...others.map((node) => [node.name, toNames(databaseNames(node))] as const),
   ]);

@@ -399,6 +399,56 @@ describe('databaseSchema', () => {
     expect(query).toHaveBeenCalledTimes(2);
   });
 
+  it('reads from runner when open, falls back to DuckDB before, and keeps previous nodes while reloading', async () => {
+    const duckdb = TestBed.inject(DuckDB);
+    await run('CREATE TABLE base (id INTEGER)');
+    const tempRow = {
+      database: 'temp',
+      current_database: 'memory',
+      schema: 'main',
+      table: 'scratch',
+      kind: 'table' as const,
+      row_count: 1,
+      column: 'v',
+      data_type: 'INTEGER',
+      nullable: true,
+    };
+    let open = false;
+    const readSchema = vi.fn(async () => (open ? [tempRow] : undefined));
+    const schema = TestBed.runInInjectionContext(() =>
+      databaseSchema({ runner: { readSchema } }),
+    );
+    await settled();
+    expect(readSchema).toHaveBeenCalledTimes(1);
+    expect(outline(schema.nodes())).toContain('    table base');
+
+    open = true;
+    duckdb.notifyChanged();
+    await settled();
+    expect(readSchema).toHaveBeenCalledTimes(2);
+    expect(outline(schema.nodes())).toContain('    table scratch');
+    expect(schema.completion()).toEqual({
+      scratch: ['v'],
+      temp: { scratch: ['v'] },
+    });
+
+    // Previous nodes stay while reloading.
+    let done!: () => void;
+    readSchema.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          done = () => resolve([tempRow]);
+        }),
+    );
+    schema.reload();
+    TestBed.tick();
+    expect(schema.isLoading()).toBe(true);
+    expect(outline(schema.nodes())).toContain('    table scratch');
+    done();
+    await settled();
+    expect(schema.isLoading()).toBe(false);
+  });
+
   it('needs an injection context, or an injector', () => {
     expect(() => databaseSchema()).toThrow(/injection context/);
   });

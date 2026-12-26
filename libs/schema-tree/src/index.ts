@@ -3,6 +3,7 @@ export { databaseSchema } from './lib/database-schema';
 export type {
   DatabaseSchema,
   DatabaseSchemaOptions,
+  SchemaRunner,
 } from './lib/database-schema';
 export { skipSingleParents, toSchemaTree } from './lib/schema-nodes';
 export { DkTree, DkTreeItem } from './lib/tree';

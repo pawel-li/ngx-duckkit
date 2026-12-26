@@ -4,7 +4,6 @@ import {
   Component,
   computed,
   inject,
-  linkedSignal,
   signal,
   viewChild,
 } from '@angular/core';
@@ -44,10 +43,13 @@ export class Workbench {
   protected readonly LIMITS = [100, 1000, 10_000];
 
   protected readonly duckdb = inject(DuckDB);
-  protected readonly schema = databaseSchema();
   protected readonly tabs = new QueryTabs();
   protected readonly limit = signal(100);
-  protected readonly runner = sqlRunner({ limit: this.limit });
+  protected readonly runner = sqlRunner({
+    limit: this.limit,
+    keepPrevious: true,
+  });
+  protected readonly schema = databaseSchema({ runner: this.runner });
   /** Whether a query may have changed which database short names are in. */
   #moved = false;
   /** The tab whose query ran last. */
@@ -65,20 +67,12 @@ export class Workbench {
     () => LOOKS.find(({ id }) => id === this.lookId()) ?? LOOKS[0],
   );
 
-  /** The result on show: the last one stays while the next query runs. */
-  protected readonly result = linkedSignal<
-    { result: Result | undefined; loading: boolean },
-    Result | undefined
-  >({
-    source: () => ({
-      result: this.runner.rows.hasValue()
-        ? { rows: this.runner.rows.value(), columns: this.runner.columns() }
-        : undefined,
-      loading: this.runner.rows.isLoading(),
-    }),
-    computation: ({ result, loading }, previous) =>
-      result ?? (loading ? previous?.value : undefined),
-  });
+  /** The result on show: `keepPrevious` keeps the last one while the next query runs. */
+  protected readonly result = computed<Result | undefined>(() =>
+    this.runner.rows.hasValue()
+      ? { rows: this.runner.rows.value(), columns: this.runner.columns() }
+      : undefined,
+  );
 
   protected query(node: SchemaNode): void {
     const table = node.kind === 'column' ? node.path.slice(0, -1) : node.path;
@@ -95,7 +89,7 @@ export class Workbench {
   }
 
   protected insert(node: SchemaNode): void {
-    this.editor().editor().insert(sqlIdentifier(node.name).text);
+    this.editor().insert(sqlIdentifier(node.name).text);
   }
 
   protected async drop(node: SchemaNode): Promise<void> {

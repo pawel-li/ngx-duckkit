@@ -99,6 +99,21 @@ describe('toCompletion', () => {
       'a\\.b': { 'c\\.d': ['e'] },
     });
   });
+
+  it('exposes temp.main tables at top level with precedence over current.main and under temp', () => {
+    const tree = toSchemaTree([
+      row('memory', 'main', 'shared', 'mem_col'),
+      row('memory', 'main', 'perm', 'id'),
+      row('temp', 'main', 'shared', 'tmp_col'),
+      row('temp', 'main', 'scratch', 'val'),
+    ]);
+    expect(toCompletion(tree, 'memory')).toEqual({
+      shared: ['tmp_col'],
+      scratch: ['val'],
+      perm: ['id'],
+      temp: { shared: ['tmp_col'], scratch: ['val'] },
+    });
+  });
 });
 
 describe('filterNodes', () => {

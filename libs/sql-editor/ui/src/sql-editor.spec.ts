@@ -282,4 +282,35 @@ describe('SqlEditor with labels', () => {
     await fixture.whenStable();
     expect(fixture.componentInstance.value()).toBe('SELECT 42');
   });
+
+  it('forwards [extensions] alongside labels phrases and delegates insert(), focus(), submit()', async () => {
+    const { fixture, view } = await show();
+    const { keymap } = await import('@codemirror/view');
+    const customRun = vi.fn();
+    fixture.componentInstance.run.subscribe(customRun);
+
+    const tabHandler = vi.fn(() => true);
+    fixture.componentRef.setInput('extensions', [
+      keymap.of([{ key: 'Tab', run: tabHandler }]),
+    ]);
+    await fixture.whenStable();
+
+    expect(view.state.phrase('Completions')).toBe('Completions');
+    view.contentDOM.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'Tab',
+        keyCode: 9,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    expect(tabHandler).toHaveBeenCalledTimes(1);
+
+    fixture.componentInstance.insert('SELECT 7');
+    fixture.componentInstance.focus();
+    fixture.componentInstance.submit();
+    await fixture.whenStable();
+    expect(fixture.componentInstance.value()).toBe('SELECT 7');
+    expect(customRun).toHaveBeenCalledWith({ text: 'SELECT 7', from: 0 });
+  });
 });
