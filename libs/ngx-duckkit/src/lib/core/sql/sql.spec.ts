@@ -225,6 +225,16 @@ describe('sqlJoin', () => {
     // @ts-expect-error Plain text could come from anywhere.
     expect(sqlJoin([1, 2], '; DROP TABLE orders; ').text).toBe('???');
   });
+
+  it('is also available as sql.join()', () => {
+    expect(sql.join).toBe(sqlJoin);
+    expect(
+      sql.join([sql`a = ${1}`, sql`b = ${'x'}`], sql` AND `),
+    ).toMatchObject({
+      text: 'a = ? AND b = ?',
+      params: [1, 'x'],
+    });
+  });
 });
 
 describe('sameQuery', () => {

@@ -193,4 +193,83 @@ describe('provideDuckDBTesting', () => {
       expect(init).not.toHaveBeenCalled();
     });
   });
+
+  describe('helpers and offline extensions', () => {
+    it('exports jsdom-safe textBytes() and jsonBytes() helpers', async () => {
+      const { textBytes, jsonBytes } = await import('./bytes');
+      const text = textBytes('id\n1');
+      const json = jsonBytes([{ id: 1 }]);
+      expect(text).toBeInstanceOf(ArrayBuffer);
+      expect(json).toBeInstanceOf(ArrayBuffer);
+      expect(new TextDecoder().decode(text)).toBe('id\n1');
+      expect(JSON.parse(new TextDecoder().decode(json))).toEqual([{ id: 1 }]);
+    });
+
+    it('accepts full DuckDBOptions literals and loads extensions from a local folder without spawning downloads', async () => {
+      const fs = await import('node:fs');
+      const os = await import('node:os');
+      const path = await import('node:path');
+      const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'duckkit-ext-'));
+      const emptyHome = fs.mkdtempSync(path.join(os.tmpdir(), 'duckkit-home-'));
+      const proc = globalThis.process as unknown as {
+        getBuiltinModule: (id: string) => Record<string, unknown>;
+      };
+      const origGetBuiltinModule = proc.getBuiltinModule.bind(proc);
+      const spawnMock = vi.fn(() => {
+        throw new Error('unexpected network download');
+      });
+      let spy: ReturnType<typeof vi.spyOn> | undefined;
+      try {
+        const probe = setup();
+        const [{ version, platform }] = await probe.query<{
+          version: string;
+          platform: string;
+        }>(
+          sql`SELECT library_version AS version, platform FROM pragma_version(), pragma_platform()`,
+        );
+        const cached = path.join(
+          os.homedir(),
+          '.duckdb/extensions/extensions.duckdb.org',
+          version,
+          platform,
+          'json.duckdb_extension.wasm',
+        );
+        if (!fs.existsSync(cached)) {
+          await probe.query(sql`SELECT json_array(1, 2)::VARCHAR AS j`);
+        }
+        const targetDir = path.join(tempDir, version, platform);
+        fs.mkdirSync(targetDir, { recursive: true });
+        fs.copyFileSync(
+          cached,
+          path.join(targetDir, 'json.duckdb_extension.wasm'),
+        );
+        spy = vi.spyOn(proc, 'getBuiltinModule').mockImplementation((id) => {
+          if (id === 'os') {
+            return { ...origGetBuiltinModule('os'), homedir: () => emptyHome };
+          }
+          if (id === 'child_process') {
+            return {
+              ...origGetBuiltinModule('child_process'),
+              spawnSync: spawnMock,
+            };
+          }
+          return origGetBuiltinModule(id);
+        });
+        TestBed.resetTestingModule();
+        const offline = setup({
+          extensions: tempDir,
+          bundles: undefined,
+          storage: undefined,
+        });
+        await expect(
+          offline.query(sql`SELECT json_array(1, 2)::VARCHAR AS j`),
+        ).resolves.toEqual([{ j: '[1,2]' }]);
+        expect(spawnMock).not.toHaveBeenCalled();
+      } finally {
+        spy?.mockRestore();
+        fs.rmSync(tempDir, { recursive: true, force: true });
+        fs.rmSync(emptyHome, { recursive: true, force: true });
+      }
+    });
+  });
 });

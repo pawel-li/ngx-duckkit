@@ -1,8 +1,8 @@
 import {
   Injector,
   PLATFORM_ID,
-  ResourceRef,
   assertInInjectionContext,
+  computed,
   inject,
   resource,
 } from '@angular/core';
@@ -17,9 +17,11 @@ import { SqlQuery } from '../../core/sql/types';
 import { keepPreviousResource } from '../keep-previous/keep-previous';
 import { KeepPreviousOptions } from '../keep-previous/types';
 import {
+  SqlResource,
   SqlResourceFn,
   SqlResourceOptions,
   SqlResourceQuery,
+  SqlResourceRef,
   SqlResourceValueOptions,
 } from './types';
 
@@ -128,7 +130,7 @@ function createResource<V>(
     rows: SqlRow[],
     query: SqlQuery,
   ) => V | undefined | Promise<V | undefined>,
-): ResourceRef<V | undefined> {
+): SqlResourceRef<V | undefined> {
   // Angular takes only the name of the function, for its message.
   if (!options.injector) assertInInjectionContext({ name } as () => void);
   const injector = options.injector ?? inject(Injector);
@@ -184,9 +186,45 @@ function createResource<V>(
       options.debugName ??
       (fixed ? `${name}: ${fixed.text.slice(0, 80)}` : name),
   };
-  return options.keepPrevious
+  const base = options.keepPrevious
     ? keepPreviousResource(resourceOptions)
     : resource(resourceOptions);
+  const safeValue = computed(() =>
+    base.status() === 'error' ? options.defaultValue : base.value(),
+  );
+  let readonlyView: SqlResource<V | undefined> | undefined;
+  return {
+    value: base.value,
+    status: base.status,
+    error: base.error,
+    isLoading: base.isLoading,
+    snapshot: base.snapshot,
+    hasValue: (() => base.hasValue()) as unknown as SqlResourceRef<
+      V | undefined
+    >['hasValue'],
+    safeValue,
+    set: (next) => base.set(next),
+    update: (updater) => base.update(updater),
+    reload: () => base.reload(),
+    destroy: () => base.destroy(),
+    asReadonly: () => {
+      if (!readonlyView) {
+        const inner = base.asReadonly();
+        readonlyView = {
+          value: inner.value,
+          status: inner.status,
+          error: inner.error,
+          isLoading: inner.isLoading,
+          snapshot: inner.snapshot,
+          hasValue: (() => inner.hasValue()) as unknown as SqlResource<
+            V | undefined
+          >['hasValue'],
+          safeValue,
+        };
+      }
+      return readonlyView;
+    },
+  };
 }
 
 /** The value of a row with one column. */

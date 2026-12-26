@@ -1,5 +1,11 @@
 import type { AsyncDuckDB, AsyncDuckDBConnection } from '@duckdb/duckdb-wasm';
-import { BigIntMode } from '../../core/rows/types';
+import { BigIntMode, SqlRow } from '../../core/rows/types';
+import {
+  SqlRowParser,
+  SqlRowParserOptions,
+  StandardSchemaV1,
+} from '../../core/schema/types';
+import { SqlQueryInit } from '../../core/sql/types';
 import {
   DuckDBInitContext,
   InstantiateDuckDBOptions,
@@ -108,4 +114,46 @@ export interface QueryOptions {
     | undefined;
   /** Names the query in the `log` of `provideDuckDB()`. */
   readonly debugName?: string | undefined;
+}
+
+/** Options for individual queries run inside {@link DuckDB.transaction}. */
+export type TransactionQueryOptions = Pick<
+  QueryOptions,
+  'signal' | 'timeout' | 'debugName'
+>;
+
+/** Options for {@link DuckDB.transaction}. */
+export interface TransactionOptions {
+  /** Tables to notify once `COMMIT` succeeds (locally and across shared OPFS tabs). */
+  readonly changes?: QueryOptions['changes'] | undefined;
+  /** Aborts the transaction, rolling back uncommitted writes. */
+  readonly signal?: AbortSignal | undefined;
+}
+
+/**
+ * Helper passed to the callback of {@link DuckDB.transaction}, running statements on a dedicated
+ * connection with `sql` parameter binding, `SqlQueryError` parsing and optional query logging.
+ */
+export interface DuckDBTransaction {
+  /** The dedicated DuckDB-WASM connection for this transaction. Do not close it or call COMMIT/ROLLBACK on it directly. */
+  readonly connection: AsyncDuckDBConnection;
+  query<T>(
+    input: SqlQueryInit,
+    schema: StandardSchemaV1<unknown, T>,
+    options?: TransactionQueryOptions & SqlRowParserOptions,
+  ): Promise<T[]>;
+  query<T>(
+    input: SqlQueryInit,
+    parse: SqlRowParser<T>,
+    options?: TransactionQueryOptions & SqlRowParserOptions,
+  ): Promise<T[]>;
+  query<T = SqlRow>(
+    input: SqlQueryInit,
+    options?: TransactionQueryOptions,
+  ): Promise<T[]>;
+  queryArrow(
+    input: SqlQueryInit,
+    options?: TransactionQueryOptions,
+  ): Promise<DuckDBArrowTable>;
+  exec(input: SqlQueryInit, options?: TransactionQueryOptions): Promise<void>;
 }

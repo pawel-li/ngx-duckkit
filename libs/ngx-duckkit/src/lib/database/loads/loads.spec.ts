@@ -503,5 +503,20 @@ describe('tables that storage keeps', () => {
       await new Promise((resolve) => setTimeout(resolve, 20));
       expect(errors).toEqual([]);
     });
+
+    it('restores lastLoadedAt() from persisted load metadata on a later visit', async () => {
+      const load = source(csv('a', '1'));
+      const tables = { orders: { source: load, maxAge: 10 * MINUTE } };
+      const first = visit(tables);
+      await first.rows();
+      expect(first.duckdb.lastLoadedAt('orders')()).toBe(NOON);
+      first.close();
+
+      vi.setSystemTime(NOON + 2 * MINUTE);
+      const second = visit(tables);
+      await second.rows();
+      expect(second.duckdb.lastLoadedAt('orders')()).toBe(NOON);
+      expect(second.duckdb.isRefreshing('orders')()).toBe(false);
+    });
   });
 });

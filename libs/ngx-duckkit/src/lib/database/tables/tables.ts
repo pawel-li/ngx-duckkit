@@ -35,6 +35,7 @@ import {
 import { DuckDBTableFile, DuckDBTableFormat } from '../files/types';
 import type { DuckDBInitContext } from '../instantiate/types';
 import { TableLoads, readLoads } from '../loads/loads';
+import { LoadListener } from '../loads/types';
 import { INTEGER_TYPE, LOOK_LIMIT, TEXT_TYPE, WIDE_NUMBER } from './constants';
 import {
   DuckDBTableContext,
@@ -63,12 +64,13 @@ export async function startTables(
   signals: AbortSignals,
   kept: boolean,
   newest?: string,
+  onLoad?: LoadListener,
 ): Promise<StartedTables> {
   const all = new Map(
     Object.entries(tables).map(([name, table]) => [name, optionsOf(table)]),
   );
   let missing: ReadonlyMap<string, DuckDBTableOptions> = all;
-  let loads = new TableLoads();
+  let loads = new TableLoads(all, undefined, onLoad);
   let old: string[] = [];
   if (all.size === 0) return { loads, old };
 
@@ -76,7 +78,7 @@ export async function startTables(
   if (kept) {
     // The others are from an earlier visit, with what people changed since.
     missing = await abortable(missingTables(all, target), signals);
-    loads = await abortable(readLoads(all, target), signals);
+    loads = await abortable(readLoads(all, target, onLoad), signals);
     old = [...all]
       .filter(
         ([name, options]) => !missing.has(name) && loads.isOld(name, options),

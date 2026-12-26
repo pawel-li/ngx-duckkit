@@ -1,5 +1,12 @@
 import { EMPTY_LIST, SQL_PLACES, SQL_QUERY } from './constants';
-import { PlacedQuery, SqlInput, SqlParam, SqlQuery, SqlValue } from './types';
+import {
+  PlacedQuery,
+  SqlInput,
+  SqlParam,
+  SqlQuery,
+  SqlTag,
+  SqlValue,
+} from './types';
 
 /**
  * Tagged template that keeps interpolated values apart from the SQL, so user input can never
@@ -31,13 +38,14 @@ import { PlacedQuery, SqlInput, SqlParam, SqlQuery, SqlValue } from './types';
  * Inside `sqlResource()` the tag is handed to the query function, so it needs no import:
  * ``sqlResource(({ sql }) => sql`…`)``.
  */
-export function sql(
-  strings: TemplateStringsArray,
-  ...values: readonly SqlValue[]
-): SqlQuery {
-  // The raw strings, not the cooked ones, which drop or mangle backslashes.
-  return compose(values, strings.raw);
-}
+// eslint-disable-next-line no-restricted-syntax -- Tagged template function with `.join` attached.
+export const sql: SqlTag = /* @__PURE__ */ (() => {
+  const tag = (
+    strings: TemplateStringsArray,
+    ...values: readonly SqlValue[]
+  ): SqlQuery => compose(values, strings.raw);
+  return Object.assign(tag, { join: sqlJoin });
+})();
 
 /**
  * Joins parts of a query with a comma, or with a `separator` such as `` sql` AND ` ``. A part is

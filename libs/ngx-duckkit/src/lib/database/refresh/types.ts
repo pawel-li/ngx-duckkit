@@ -34,6 +34,10 @@ export interface RefreshHost {
   readonly begin: (tables: readonly string[]) => (changed: boolean) => void;
   /** Those that share the database, of which one at a time refreshes a table. */
   readonly tabs?: DatabaseTabs | undefined;
+  /** Called when a refresh of `table` starts (`true`) and settles (`false`). */
+  readonly onRefresh?:
+    | ((table: string, refreshing: boolean) => void)
+    | undefined;
 }
 
 /** One call to `DuckDB.refresh()`. */

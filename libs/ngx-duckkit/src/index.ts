@@ -3,10 +3,12 @@
 // resource: what components call.
 export { sqlResource } from './lib/resource/sql-resource/sql-resource';
 export type {
+  SqlResource,
   SqlResourceContext,
   SqlResourceFn,
   SqlResourceOptions,
   SqlResourceQuery,
+  SqlResourceRef,
   SqlResourceValueOptions,
 } from './lib/resource/sql-resource/types';
 export { tableResource } from './lib/resource/table-resource/table-resource';
@@ -19,8 +21,18 @@ export type {
 
 // database: DuckDB-WASM inside Angular.
 export { DuckDB, provideDuckDB } from './lib/database/duckdb/duckdb';
-export { DuckDBStartError, SqlQueryError } from './lib/database/errors/errors';
-export type { DuckDBStartErrorCode } from './lib/database/errors/types';
+export {
+  DuckDBStartError,
+  SqlQueryError,
+  isDuckDBStartError,
+  isDuckkitError,
+  isSqlQueryError,
+} from './lib/database/errors/errors';
+export type {
+  AnyDuckkitError,
+  DuckDBStartErrorCode,
+  PlainDuckkitErrorCode,
+} from './lib/database/errors/types';
 export type {
   DuckDBInitContext,
   DuckDBStorage,
@@ -30,7 +42,10 @@ export type {
   DuckDBArrowTable,
   DuckDBOptions,
   DuckDBStatus,
+  DuckDBTransaction,
   QueryOptions,
+  TransactionOptions,
+  TransactionQueryOptions,
 } from './lib/database/duckdb/types';
 export { logQueries } from './lib/database/log/log';
 export type { QueryLogEntry } from './lib/database/log/types';
@@ -67,7 +82,7 @@ export type { OpfsOptions } from './lib/database/opfs/types';
 
 // core: plain TypeScript, no Angular or DuckDB-WASM.
 export { DUCKKIT_ERROR_CODE } from './lib/core/errors/constants';
-export { DuckkitError, isDuckkitError } from './lib/core/errors/errors';
+export { DuckkitError } from './lib/core/errors/errors';
 export type { DuckkitErrorCode } from './lib/core/errors/types';
 export { sqlLiteral } from './lib/core/sql/literals';
 export {
@@ -94,9 +109,12 @@ export type {
   SqlResultErrorCode,
   SqlRow,
 } from './lib/core/rows/types';
-export { SqlResultError } from './lib/core/rows/errors';
+export { SqlResultError, isSqlResultError } from './lib/core/rows/errors';
 export { parseRows } from './lib/core/schema/schema';
-export { SqlRowValidationError } from './lib/core/schema/errors';
+export {
+  SqlRowValidationError,
+  isSqlRowValidationError,
+} from './lib/core/schema/errors';
 export type {
   SqlRowParser,
   SqlRowParserOptions,

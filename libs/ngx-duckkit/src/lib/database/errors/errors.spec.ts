@@ -1,5 +1,19 @@
+import { DUCKKIT_ERROR_CODE } from '../../core/errors/constants';
+import { DuckkitError } from '../../core/errors/errors';
+import { SqlResultError, isSqlResultError } from '../../core/rows/errors';
+import {
+  SqlRowValidationError,
+  isSqlRowValidationError,
+} from '../../core/schema/errors';
 import { sql, toSqlQuery } from '../../core/sql/sql';
-import { SqlQueryError, reasonOf } from './errors';
+import {
+  DuckDBStartError,
+  SqlQueryError,
+  isDuckDBStartError,
+  isDuckkitError,
+  isSqlQueryError,
+  reasonOf,
+} from './errors';
 
 describe('reasonOf', () => {
   it('leaves a message that DuckDB wrote as it is', () => {
@@ -91,5 +105,71 @@ describe('SqlQueryError', () => {
     expect(error.message).toBe(
       'Parser Error: syntax error\n\nLINE 1: SELECT 1\n                ^',
     );
+  });
+});
+
+describe('cross-realm error guards and discriminated union narrowing', () => {
+  it('identifies each subclass and narrows isDuckkitError() by code', () => {
+    const queryErr = new SqlQueryError(
+      toSqlQuery('SELECT bad'),
+      new Error('Parser Error: bad'),
+    );
+    const resultErr = new SqlResultError(
+      DUCKKIT_ERROR_CODE.DUPLICATE_COLUMNS,
+      ['a'],
+      'dup',
+    );
+    const validationErr = new SqlRowValidationError(
+      [{ message: 'bad' }],
+      0,
+      toSqlQuery('SELECT 1'),
+    );
+    const startErr = new DuckDBStartError(
+      DUCKKIT_ERROR_CODE.START_FAILED,
+      'boom',
+    );
+    const plainErr = new DuckkitError(DUCKKIT_ERROR_CODE.DESTROYED, 'gone');
+
+    expect(isSqlQueryError(queryErr)).toBe(true);
+    expect(isSqlQueryError(resultErr)).toBe(false);
+    expect(isSqlResultError(resultErr)).toBe(true);
+    expect(isSqlResultError(queryErr)).toBe(false);
+    expect(isSqlRowValidationError(validationErr)).toBe(true);
+    expect(isSqlRowValidationError(plainErr)).toBe(false);
+    expect(isDuckDBStartError(startErr)).toBe(true);
+    expect(isDuckDBStartError(plainErr)).toBe(false);
+
+    const unknownErr: unknown = queryErr;
+    if (isDuckkitError(unknownErr)) {
+      if (unknownErr.code === DUCKKIT_ERROR_CODE.QUERY_FAILED) {
+        expectTypeOf(unknownErr).toEqualTypeOf<SqlQueryError>();
+        expect(unknownErr.candidates).toEqual([]);
+      } else if (unknownErr.code === DUCKKIT_ERROR_CODE.ROW_INVALID) {
+        expectTypeOf(unknownErr).toEqualTypeOf<SqlRowValidationError>();
+      } else if (unknownErr.code === DUCKKIT_ERROR_CODE.DUPLICATE_COLUMNS) {
+        expectTypeOf(unknownErr).toEqualTypeOf<SqlResultError>();
+      } else if (unknownErr.code === DUCKKIT_ERROR_CODE.START_FAILED) {
+        expectTypeOf(unknownErr).toEqualTypeOf<DuckDBStartError>();
+      }
+    }
+  });
+
+  it('recognizes errors from another copy of the library via Symbol.for()', () => {
+    const cases: readonly [string, (value: unknown) => boolean][] = [
+      ['ngx-duckkit.sql-query-error', isSqlQueryError],
+      ['ngx-duckkit.sql-result-error', isSqlResultError],
+      ['ngx-duckkit.sql-row-validation-error', isSqlRowValidationError],
+      ['ngx-duckkit.duckdb-start-error', isDuckDBStartError],
+    ];
+    for (const [key, guard] of cases) {
+      class Foreign extends Error {}
+      Object.defineProperty(Foreign.prototype, Symbol.for(key), {
+        value: true,
+      });
+      const err = new Foreign('other copy');
+      expect(guard(err)).toBe(true);
+      expect(guard(new Error('plain'))).toBe(false);
+      expect(guard(null)).toBe(false);
+    }
   });
 });

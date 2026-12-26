@@ -43,14 +43,21 @@ export function provideDuckDBTesting(
  * Creates the service in an injector of its own, as `instantiate` cannot tell which injector it
  * starts a database for: the same providers may be used by many tests.
  */
-function createDuckDB({ tables, init, bigint }: DuckDBTestingOptions): DuckDB {
-  const database = new TestDatabase();
+function createDuckDB({
+  tables,
+  init,
+  bigint,
+  log,
+  extensions,
+}: DuckDBTestingOptions): DuckDB {
+  const database = new TestDatabase(extensions);
   const injector = createEnvironmentInjector(
     [
       provideDuckDB({
         tables,
         init,
         bigint,
+        log,
         instantiate: () => database.start(),
       }),
     ],
@@ -65,14 +72,19 @@ function createDuckDB({ tables, init, bigint }: DuckDBTestingOptions): DuckDB {
 
 /** The engine behind one `DuckDB` service, held from its first query until it is destroyed. */
 class TestDatabase {
+  readonly #extensions: string | undefined;
   #running: { db: AsyncDuckDB; engine: BlockingDuckDB } | undefined;
   #stopped = false;
+
+  constructor(extensions?: string) {
+    this.#extensions = extensions;
+  }
 
   /** Called again when starting failed, as when `init` threw: it then starts from an empty database. */
   async start(): Promise<AsyncDuckDB> {
     this.#release();
     const engine = await takeEngine();
-    const db = asyncDuckDB(engine);
+    const db = asyncDuckDB(engine, this.#extensions);
     this.#running = { db, engine };
     // The test ended while the engine started.
     if (this.#stopped) this.#release();

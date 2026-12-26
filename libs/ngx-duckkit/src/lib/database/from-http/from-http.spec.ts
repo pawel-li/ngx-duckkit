@@ -1,4 +1,6 @@
 import {
+  HttpContext,
+  HttpContextToken,
   HttpErrorResponse,
   HttpEventType,
   HttpFeature,
@@ -6,6 +8,7 @@ import {
   HttpHeaderResponse,
   HttpHeaders,
   HttpInterceptorFn,
+  HttpParams,
   HttpResponse,
   provideHttpClient,
   withInterceptors,
@@ -576,5 +579,38 @@ describe('fromHttp and the events of HttpClient', () => {
     await expect(duckdb.query(sql`FROM ducks`)).rejects.toThrow(
       'The table "ducks" did not load: no bar to fill',
     );
+  });
+
+  it('forwards headers, params, context, withCredentials, and transferCache to HttpClient', async () => {
+    const SKIP = new HttpContextToken<boolean>(() => false);
+    const context = new HttpContext().set(SKIP, true);
+    let seenContext: boolean | undefined;
+    const { duckdb, request } = setup(
+      {
+        ducks: fromHttp('/api/ducks', {
+          format: 'json',
+          headers: new HttpHeaders({ 'X-Custom': '1' }),
+          params: new HttpParams().set('since', '2026-01-01'),
+          context,
+          withCredentials: true,
+          transferCache: { includeHeaders: ['X-Custom'] },
+        }),
+      },
+      [
+        (req, next) => {
+          seenContext = req.context.get(SKIP);
+          return next(req);
+        },
+      ],
+    );
+
+    const rows = duckdb.query(sql`FROM ducks`);
+    const req = await request('/api/ducks?since=2026-01-01');
+    expect(req.request.headers.get('X-Custom')).toBe('1');
+    expect(req.request.withCredentials).toBe(true);
+    expect(req.request.transferCache).toEqual({ includeHeaders: ['X-Custom'] });
+    expect(seenContext).toBe(true);
+    req.flush(bytes('[{"id": 1}]'));
+    await expect(rows).resolves.toEqual([{ id: 1 }]);
   });
 });

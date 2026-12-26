@@ -77,7 +77,10 @@ type Call = <T>(task: () => T | Promise<T>) => Promise<T>;
  * `terminate()` closes the connections opened through the wrapper, and any later call rejects.
  * The blocking database itself goes on, for whoever started it.
  */
-export function asyncDuckDB(blocking: BlockingDuckDB): AsyncDuckDB {
+export function asyncDuckDB(
+  blocking: BlockingDuckDB,
+  extensions?: string,
+): AsyncDuckDB {
   const connections = new Set<() => void>();
   let terminated = false;
   /** Until the files given to `registerFileHandle()` are read. */
@@ -91,7 +94,7 @@ export function asyncDuckDB(blocking: BlockingDuckDB): AsyncDuckDB {
         '[ngx-duckkit] This test database was shut down, with its injector or by terminate().',
       );
     try {
-      return await withExtensions(task);
+      return await withExtensions(task, extensions);
     } catch (error) {
       if (error instanceof WebAssembly.RuntimeError) discardEngine(blocking);
       throw error;

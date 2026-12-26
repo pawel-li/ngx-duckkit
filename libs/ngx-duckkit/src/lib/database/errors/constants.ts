@@ -19,3 +19,9 @@ export const HINTS: readonly (readonly [message: RegExp, hint: string])[] = [
     'DuckDB could not download a file: one that it reads, or its extension for Parquet, JSON or time zones.',
   ],
 ];
+
+/** Marks `DuckDBStartError` across copies of the library so {@link isDuckDBStartError} works without `instanceof`. */
+export const DUCKDB_START_ERROR = Symbol.for('ngx-duckkit.duckdb-start-error');
+
+/** Marks `SqlQueryError` across copies of the library so {@link isSqlQueryError} works without `instanceof`. */
+export const SQL_QUERY_ERROR = Symbol.for('ngx-duckkit.sql-query-error');
