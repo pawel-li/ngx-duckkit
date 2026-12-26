@@ -68,6 +68,8 @@ provideDuckDB({
 ```
 
 - Take only the ones that you need. Without names, you get `parquet` and `json`.
+- On DuckDB 1, both `wasm_eh` and `wasm_mvp` are downloaded; on DuckDB 2, only `wasm_eh`.
+- Existing files for the installed DuckDB version are kept unless you pass `--force`.
 - To use another folder, add `--path`.
 - People download an extension only when one of your queries needs it.
 

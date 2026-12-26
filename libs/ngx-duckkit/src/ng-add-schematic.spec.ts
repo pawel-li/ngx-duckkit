@@ -102,6 +102,7 @@ describe('ng add ngx-duckkit', () => {
 
     expect((await ngAdd()).readText(CONFIG)).toBe(config);
     expect(said).toContain('shop has provideDuckDB() already.');
+    expect(runner.tasks).toEqual([]);
   });
 
   it('does not take the word in a spec for the provider', async () => {
@@ -208,6 +209,28 @@ describe('ng add ngx-duckkit', () => {
         { glob: '**/*', input: 'public' },
         FILES,
       ]);
+    });
+
+    it('omits the reminder and skips npm install when re-run on a self-hosted app', async () => {
+      app = await ngAdd({ selfHost: true });
+      runner = new SchematicTestRunner('ngx-duckkit', COLLECTION);
+      const said = messages();
+
+      await ngAdd({ selfHost: true });
+
+      expect(said).toContain('shop has provideDuckDB() already.');
+      expect(said.some((msg) => msg.includes('Give it { bundles:'))).toBe(
+        false,
+      );
+      expect(runner.tasks).toHaveLength(1);
+      expect(runner.tasks[0]).toEqual({
+        name: 'run-schematic',
+        options: {
+          collection: 'ngx-duckkit',
+          name: 'extensions',
+          options: { path: 'public/duckdb/extensions' },
+        },
+      });
     });
   });
 });
