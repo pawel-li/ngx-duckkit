@@ -21,6 +21,11 @@ describe('splitStatements', () => {
       'SELECT $$;$$, $a$;$$;$a$',
       ['SELECT $$;$$, $a$;$$;$a$'],
     ],
+    [
+      'in tagged dollar quotes with comment syntax',
+      'SELECT $tag$a; /* not comment */ b$tag$; SELECT 2',
+      ['SELECT $tag$a; /* not comment */ b$tag$', 'SELECT 2'],
+    ],
     ['in a line comment', '-- a; b\nSELECT 1 -- c;', ['SELECT 1']],
     ['in a block comment', '/* a; */ SELECT /* ; */ 1', ['SELECT /* ; */ 1']],
     [

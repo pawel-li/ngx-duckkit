@@ -5,6 +5,7 @@ import {
   DuckDBOptions,
   DuckkitError,
   provideDuckDB,
+  sql,
   SqlQuery,
   SqlQueryError,
   SqlRow,
@@ -148,6 +149,29 @@ describe('the stub and a real DuckDB', () => {
       .error({
         ...{ kind: kind ?? '', subtype, position, identifier, candidates },
         // As DuckDB reports it, which is without the kind and the line of SQL.
+        message: message
+          .replace(`${kind} Error: `, '')
+          .replace(/\n\nLINE \d+: .*$/s, ''),
+      });
+    const error = await failed;
+    expect(error).toBeInstanceOf(SqlQueryError);
+    expect(fieldsOf(error)).toEqual(fieldsOf(real));
+  });
+
+  it('reject a parameterized sql query with the same SqlQueryError and position', async () => {
+    const query = sql`SELECT 'zażółć 🦆' AS label, ${12345} AS n, ${'EMEA'} AS r,
+  regio FROM orders`;
+    const real = await caught(setup(provideDuckDBTesting(orders)).query(query));
+    expect(real).toBeInstanceOf(SqlQueryError);
+    const { message, kind, subtype, position, identifier, candidates } =
+      real as SqlQueryError;
+    expect(position).toBe(query.text.indexOf('regio'));
+
+    const failed = caught(setup(provideDuckDBStub()).query(query));
+    TestBed.inject(DuckDBTestingController)
+      .expectOne('regio')
+      .error({
+        ...{ kind: kind ?? '', subtype, position, identifier, candidates },
         message: message
           .replace(`${kind} Error: `, '')
           .replace(/\n\nLINE \d+: .*$/s, ''),

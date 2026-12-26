@@ -492,6 +492,17 @@ describe('sqlRunner', () => {
     expect(runner.limited()).toBe(false);
   });
 
+  it.each([NaN, Infinity, -Infinity])(
+    'refuses a non-finite limit of %s',
+    async (badLimit) => {
+      const runner = create(() => badLimit);
+      runner.run('SELECT 1');
+      await settled();
+      expect(runner.rows.error()).toBeInstanceOf(RangeError);
+      expect(runner.limited()).toBe(false);
+    },
+  );
+
   describe('columns', () => {
     const run = async (
       runner: ReturnType<typeof create>,

@@ -135,6 +135,33 @@ describe('asyncDuckDB', () => {
     expect(await after).toEqual([{ one: 1 }]);
   });
 
+  it('does not register a file into a returned engine when terminated while reading', async () => {
+    let finishRead!: (buffer: ArrayBuffer) => void;
+    const slowFile = Object.assign(new File(['id\n9'], 'late.csv'), {
+      arrayBuffer: () =>
+        new Promise<ArrayBuffer>((resolve) => {
+          finishRead = resolve;
+        }),
+    });
+    const pending = db.registerFileHandle('late.csv', slowFile, 2, true);
+    await vi.waitFor(() => expect(finishRead).toBeDefined());
+    await db.terminate();
+    returnEngine(engine);
+
+    finishRead(new TextEncoder().encode('id\n9').buffer);
+    await expect(pending).rejects.toThrow('This test database was shut down');
+
+    const reused = await takeEngine();
+    expect(reused).toBe(engine);
+    const nextDb = asyncDuckDB(reused);
+    const nextConn = await nextDb.connect();
+    await expect(nextConn.query(`FROM 'late.csv'`)).rejects.toThrow(
+      'No files found',
+    );
+    await nextDb.terminate();
+    engine = reused;
+  });
+
   it('inserts Arrow tables and CSV files', async () => {
     const { tableFromArrays, tableToIPC } = await import('apache-arrow');
     const table = tableFromArrays({ id: Int32Array.of(1, 2) });

@@ -157,7 +157,12 @@ export function asyncDuckDB(blocking: BlockingDuckDB): AsyncDuckDB {
           throw new Error(
             '[ngx-duckkit] In ngx-duckkit/testing, registerFileHandle() takes a File or a Blob.',
           );
-        blocking.registerFileBuffer(name, await bytesOf(handle));
+        const bytes = await bytesOf(handle);
+        if (terminated)
+          throw new Error(
+            '[ngx-duckkit] This test database was shut down, with its injector or by terminate().',
+          );
+        blocking.registerFileBuffer(name, bytes);
       });
       const read = registered.catch(() => undefined);
       reading = read;

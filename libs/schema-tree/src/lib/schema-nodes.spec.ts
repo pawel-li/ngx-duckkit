@@ -81,6 +81,24 @@ describe('toCompletion', () => {
       ['constructor', { t: ['id'] }],
     ]);
   });
+
+  it('nests every database under its own name when current is undefined', () => {
+    const tree = toSchemaTree([
+      row('one', 'main', 'a'),
+      row('two', 'raw', 'b'),
+    ]);
+    expect(toCompletion(tree, undefined)).toEqual({
+      one: { a: ['id'] },
+      two: { raw: { b: ['id'] } },
+    });
+  });
+
+  it('escapes dots in schema and table names', () => {
+    const tree = toSchemaTree([row('db', 'a.b', 'c.d', 'e')]);
+    expect(toCompletion(tree, 'db')).toEqual({
+      'a\\.b': { 'c\\.d': ['e'] },
+    });
+  });
 });
 
 describe('filterNodes', () => {

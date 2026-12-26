@@ -603,6 +603,71 @@ describe('an error from the test', () => {
     expect(duckdb.tableVersion('orders')).toBe(0);
     expect(duckdb.status()).toBe('ready');
   });
+
+  it('maps error positions against query.text for parameterized and quoted-param queries', async () => {
+    const { stub, duckdb } = setup();
+    const paramQuery = sql`SELECT ${12345} AS n, ${'EMEA'} AS r,
+  regio FROM orders`;
+    const paramFailed = caught(duckdb.query(paramQuery));
+    stub.expectOne('orders').error({
+      kind: 'Binder',
+      message: 'Referenced column "regio" not found!',
+      position: paramQuery.text.indexOf('regio'),
+    });
+    const paramError = (await paramFailed) as SqlQueryError;
+    expect(paramError.query).toBe(paramQuery);
+    expect(paramError.position).toBe(paramQuery.text.indexOf('regio'));
+    expect(paramError.message).toContain(
+      'LINE 2:   regio FROM orders\n          ^',
+    );
+
+    const quotedQuery = sql`SELECT '${1}' AS s, nope`;
+    const quotedFailed = caught(duckdb.query(quotedQuery));
+    stub.expectOne('nope').error({
+      kind: 'Binder',
+      message: 'bad',
+      position: quotedQuery.text.indexOf('nope'),
+    });
+    const quotedError = (await quotedFailed) as SqlQueryError;
+    expect(quotedError.query).toBe(quotedQuery);
+    expect(quotedError.position).toBe(quotedQuery.text.indexOf('nope'));
+
+    const negFailed = caught(duckdb.query(toSqlQuery('SELECT 1')));
+    stub.expectOne('SELECT 1').error({
+      kind: 'Parser',
+      message: 'start',
+      position: -5,
+    });
+    expect(((await negFailed) as SqlQueryError).position).toBe(0);
+
+    const farFailed = caught(duckdb.query(toSqlQuery('SELECT 1')));
+    stub.expectOne('SELECT 1').error({
+      kind: 'Parser',
+      message: 'end',
+      position: 999,
+    });
+    expect(((await farFailed) as SqlQueryError).position).toBe(
+      'SELECT 1'.length,
+    );
+  });
+
+  it('removes abort listeners from a reused AbortSignal after flush() and error()', async () => {
+    const { stub, duckdb } = setup();
+    const controller = new AbortController();
+    const remove = vi.spyOn(controller.signal, 'removeEventListener');
+
+    const ok = duckdb.query(sql`SELECT 1`, { signal: controller.signal });
+    stub.expectOne('SELECT 1').flush([]);
+    await ok;
+    expect(remove).toHaveBeenCalledTimes(1);
+
+    const bad = caught(
+      duckdb.query(sql`SELECT 2`, { signal: controller.signal }),
+    );
+    stub.expectOne('SELECT 2').error('Binder Error: nope');
+    await bad;
+    expect(remove).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('DuckDB.status() and DuckDB.error()', () => {

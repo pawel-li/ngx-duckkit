@@ -4,6 +4,7 @@ import {
   DuckkitError,
   isDuckkitError,
   SqlQueryError,
+  toSqlQuery,
 } from 'ngx-duckkit';
 import type { RefreshOptions, SqlQuery } from 'ngx-duckkit';
 import { SEVERAL } from './constants';
@@ -177,17 +178,22 @@ function toQueryError(
   if (typeof reason === 'string')
     return new SqlQueryError(query, new Error(reason));
   const { kind, message, subtype, position, identifier, candidates } = reason;
+  const at = position === undefined ? undefined : Math.max(0, position);
   const report = {
     exception_type: kind,
     exception_message: message,
     error_subtype: subtype,
     // DuckDB counts bytes of UTF-8.
     position:
-      position === undefined
+      at === undefined
         ? undefined
-        : new TextEncoder().encode(query.text.slice(0, position)).length,
+        : new TextEncoder().encode(query.text.slice(0, at)).length,
     name: identifier,
     candidates: candidates?.join() || undefined,
   };
-  return new SqlQueryError(query, new Error(JSON.stringify(report)));
+  const error = new SqlQueryError(
+    toSqlQuery(query.text),
+    new Error(JSON.stringify(report)),
+  );
+  return Object.assign(error, { query });
 }
