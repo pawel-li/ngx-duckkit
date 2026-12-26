@@ -2,6 +2,16 @@ import { DUCKKIT_ERROR, DUCKKIT_ERROR_CODE } from './constants';
 import { DuckkitErrorCode } from './types';
 
 /**
+ * Marks an error class prototype on first construction so the symbol stays off instances
+ * while keeping the class tree-shakeable (unlike a `static {}` block).
+ */
+export function markErrorPrototype(prototype: object, mark: symbol): void {
+  if (!(mark in prototype)) {
+    Object.defineProperty(prototype, mark, { value: true });
+  }
+}
+
+/**
  * The base of every error ngx-duckkit throws. Its `code` says what went wrong; the subclasses
  * add what is needed to handle it, such as the query and DuckDB's position for a
  * `SqlQueryError`. Messages are for people and may change: check `code` or the class instead.
@@ -14,11 +24,6 @@ export class DuckkitError<
 > extends Error {
   override readonly name: string = 'DuckkitError';
 
-  static {
-    // On the prototype, so it is not an own property that shows in logs and comparisons.
-    Object.defineProperty(this.prototype, DUCKKIT_ERROR, { value: true });
-  }
-
   constructor(
     /** What went wrong: see {@link DuckkitErrorCode}. */
     readonly code: C,
@@ -26,6 +31,8 @@ export class DuckkitError<
     options?: ErrorOptions,
   ) {
     super(message, options);
+    // On the prototype, so it is not an own property that shows in logs and comparisons.
+    markErrorPrototype(DuckkitError.prototype, DUCKKIT_ERROR);
   }
 }
 

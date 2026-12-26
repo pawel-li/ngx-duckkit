@@ -1,6 +1,7 @@
 import { DUCKKIT_ERROR_CODE } from '../errors/constants';
-import { DuckkitError } from '../errors/errors';
+import { DuckkitError, markErrorPrototype } from '../errors/errors';
 import { SqlQuery } from '../sql/types';
+import { SQL_ROW_VALIDATION_ERROR } from './constants';
 import { StandardSchemaV1Issue } from './types';
 
 /**
@@ -25,7 +26,27 @@ export class SqlRowValidationError extends DuckkitError<
       DUCKKIT_ERROR_CODE.ROW_INVALID,
       `rows[${index}] does not match the schema: ${issues.map(describeIssue).join('; ')}`,
     );
+    markErrorPrototype(
+      SqlRowValidationError.prototype,
+      SQL_ROW_VALIDATION_ERROR,
+    );
   }
+}
+
+/**
+ * Whether a value is a {@link SqlRowValidationError}, including errors from another copy of the
+ * library where `instanceof` fails.
+ */
+export function isSqlRowValidationError(
+  value: unknown,
+): value is SqlRowValidationError {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    (value as { [SQL_ROW_VALIDATION_ERROR]?: unknown })[
+      SQL_ROW_VALIDATION_ERROR
+    ] === true
+  );
 }
 
 /** `region: Expected a string`, or only the message when the issue has no path. */

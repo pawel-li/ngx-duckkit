@@ -42,10 +42,30 @@ export function fromHttp(
     const report =
       options.onProgress && reporter(url, options.onProgress, inject(Injector));
     const format = options.format ?? formatOf(url);
+    const transferCache =
+      typeof options.transferCache === 'object'
+        ? options.transferCache.includeHeaders !== undefined
+          ? { includeHeaders: [...options.transferCache.includeHeaders] }
+          : {}
+        : options.transferCache;
     const get = {
       responseType: 'arraybuffer' as const,
       // Asks the server whether the browser's copy is still the newest.
       ...(refresh && { cache: 'no-cache' as const }),
+      ...(options.headers !== undefined && {
+        headers: options.headers as Record<string, string | string[]>,
+      }),
+      ...(options.params !== undefined && {
+        params: options.params as Record<
+          string,
+          string | number | boolean | readonly (string | number | boolean)[]
+        >,
+      }),
+      ...(options.context !== undefined && { context: options.context }),
+      ...(options.withCredentials !== undefined && {
+        withCredentials: options.withCredentials,
+      }),
+      ...(transferCache !== undefined && { transferCache }),
     };
     const { body, headers } = await new Promise<HttpResponse<ArrayBuffer>>(
       (resolve, reject) => {

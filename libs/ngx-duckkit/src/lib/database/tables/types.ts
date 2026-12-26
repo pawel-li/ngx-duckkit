@@ -21,7 +21,7 @@ export interface DuckDBTableContext {
  */
 export type DuckDBTableLoader = (
   context: DuckDBTableContext,
-) => Promise<DuckDBTableFile>;
+) => DuckDBTableFile | Promise<DuckDBTableFile>;
 
 /**
  * Where a table comes from: the URL of a file that DuckDB downloads, whose extension gives the

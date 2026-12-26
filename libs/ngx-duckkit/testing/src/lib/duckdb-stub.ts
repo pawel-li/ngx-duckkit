@@ -2,6 +2,7 @@ import {
   DestroyRef,
   inject,
   Injectable,
+  Signal,
   signal,
   untracked,
   WritableSignal,
@@ -11,6 +12,7 @@ import {
   DUCKKIT_ERROR_CODE,
   DuckDBStartError,
   DuckkitError,
+  isDuckDBStartError,
   parseRows,
   sqlIdentifier,
   toSqlQuery,
@@ -54,6 +56,9 @@ export class DuckDBStub
   readonly #error = signal<DuckkitError | undefined>(undefined);
   readonly #download = signal<DownloadProgress | undefined>(undefined);
   readonly #versions = new Map<string, WritableSignal<number>>();
+  readonly #loadedAt = new Map<string, WritableSignal<number | undefined>>();
+  readonly #refreshing = new Map<string, WritableSignal<boolean>>();
+  readonly #refreshCounts = new Map<string, number>();
   readonly #schemaVersion = signal(0);
   /** All calls, in order, also those that have an answer. */
   readonly #calls: TestCall[] = [];
@@ -117,8 +122,35 @@ export class DuckDBStub
     return new File([(await this.#wait(request, signal)) as BlobPart], name);
   }
 
+  async writeToFile(): Promise<never> {
+    throw noDuckDB();
+  }
+
+  async transaction(): Promise<never> {
+    throw noDuckDB();
+  }
+
   async refresh(table: string, options: RefreshOptions = {}): Promise<void> {
-    await this.#wait(new TestRefresh(this, table, options));
+    const key = foldCase(table);
+    const next = (this.#refreshCounts.get(key) ?? 0) + 1;
+    this.#refreshCounts.set(key, next);
+    this.#refreshingSignal(key).set(true);
+    try {
+      await this.#wait(new TestRefresh(this, table, options));
+      this.#loadedAtSignal(key).set(Date.now());
+    } finally {
+      const remaining = (this.#refreshCounts.get(key) ?? 1) - 1;
+      this.#refreshCounts.set(key, remaining);
+      if (remaining === 0) this.#refreshingSignal(key).set(false);
+    }
+  }
+
+  lastLoadedAt(table: string): Signal<number | undefined> {
+    return this.#loadedAtSignal(foldCase(table)).asReadonly();
+  }
+
+  isRefreshing(table: string): Signal<boolean> {
+    return this.#refreshingSignal(foldCase(table)).asReadonly();
   }
 
   restart(): void {
@@ -138,6 +170,12 @@ export class DuckDBStub
 
   schemaVersion(): number {
     return this.#schemaVersion();
+  }
+
+  notifyChanged(
+    tables?: readonly (string | readonly [string, ...string[]])[],
+  ): void {
+    this.beginChange(tables)(true);
   }
 
   beginChange(
@@ -230,7 +268,7 @@ export class DuckDBStub
     this.#assertStatus('failStart()', 'loading');
     const cause = toError(reason);
     this.#fail(
-      cause instanceof DuckDBStartError
+      isDuckDBStartError(cause)
         ? cause
         : new DuckDBStartError(DUCKKIT_ERROR_CODE.START_FAILED, cause.message, {
             cause,
@@ -304,6 +342,18 @@ export class DuckDBStub
     let version = this.#versions.get(key);
     if (!version) this.#versions.set(key, (version = signal(0)));
     return version;
+  }
+
+  #loadedAtSignal(key: string): WritableSignal<number | undefined> {
+    let loaded = this.#loadedAt.get(key);
+    if (!loaded) this.#loadedAt.set(key, (loaded = signal(undefined)));
+    return loaded;
+  }
+
+  #refreshingSignal(key: string): WritableSignal<boolean> {
+    let active = this.#refreshing.get(key);
+    if (!active) this.#refreshing.set(key, (active = signal(false)));
+    return active;
   }
 
   #assertStatus(method: string, ...allowed: DuckDBStatus[]): void {

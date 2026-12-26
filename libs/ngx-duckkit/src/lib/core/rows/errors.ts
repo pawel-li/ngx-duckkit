@@ -1,5 +1,6 @@
-import { DuckkitError } from '../errors/errors';
+import { DuckkitError, markErrorPrototype } from '../errors/errors';
 import { SqlQuery } from '../sql/types';
+import { SQL_RESULT_ERROR } from './constants';
 import { SqlResultErrorCode } from './types';
 
 /**
@@ -20,6 +21,19 @@ export class SqlResultError extends DuckkitError<SqlResultErrorCode> {
     options?: ErrorOptions & { readonly query?: SqlQuery | undefined },
   ) {
     super(code, message, options);
+    markErrorPrototype(SqlResultError.prototype, SQL_RESULT_ERROR);
     this.query = options?.query;
   }
+}
+
+/**
+ * Whether a value is a {@link SqlResultError}, including errors from another copy of the library
+ * where `instanceof` fails.
+ */
+export function isSqlResultError(value: unknown): value is SqlResultError {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    (value as { [SQL_RESULT_ERROR]?: unknown })[SQL_RESULT_ERROR] === true
+  );
 }

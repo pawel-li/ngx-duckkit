@@ -49,34 +49,39 @@ export class TableRefresher {
     }
     const call = ++this.#calls;
     const options = optionsOf(table);
-    for (;;) {
-      const { session, refreshed } = await start(name);
-      if (refreshed) {
-        // What still shows the rows from before a restart follows.
-        this.#host.begin([name])(true);
-        return;
+    this.#host.onRefresh?.(name, true);
+    try {
+      for (;;) {
+        const { session, refreshed } = await start(name);
+        if (refreshed) {
+          // What still shows the rows from before a restart follows.
+          this.#host.begin([name])(true);
+          return;
+        }
+        const { queue, loads, failure } = session;
+        const signals = [failure, destroyed];
+        const run = async () => {
+          // Another tab may have refreshed the table while this one waited.
+          if (tabs) await queue.run(() => loads.read(), signals);
+          if (ifOld && !loads.isOld(name, options)) return;
+          await this.#run({ name, call, options, session, signals }, full);
+        };
+        try {
+          await (tabs ? tabs.alone(`refresh:${name}`, run, signals) : run());
+          return;
+        } catch (cause) {
+          // The next tab that runs DuckDB can do it all the same.
+          if (isTabClosed(failure.reason)) continue;
+          throwIfAborted(signals);
+          throw new DuckkitError(
+            DUCKKIT_ERROR_CODE.REFRESH_FAILED,
+            `[ngx-duckkit] The table "${name}" did not refresh: ${reasonOf(cause)}`,
+            { cause },
+          );
+        }
       }
-      const { queue, loads, failure } = session;
-      const signals = [failure, destroyed];
-      const run = async () => {
-        // Another tab may have refreshed the table while this one waited.
-        if (tabs) await queue.run(() => loads.read(), signals);
-        if (ifOld && !loads.isOld(name, options)) return;
-        await this.#run({ name, call, options, session, signals }, full);
-      };
-      try {
-        await (tabs ? tabs.alone(`refresh:${name}`, run, signals) : run());
-        return;
-      } catch (cause) {
-        // The next tab that runs DuckDB can do it all the same.
-        if (isTabClosed(failure.reason)) continue;
-        throwIfAborted(signals);
-        throw new DuckkitError(
-          DUCKKIT_ERROR_CODE.REFRESH_FAILED,
-          `[ngx-duckkit] The table "${name}" did not refresh: ${reasonOf(cause)}`,
-          { cause },
-        );
-      }
+    } finally {
+      this.#host.onRefresh?.(name, false);
     }
   }
 

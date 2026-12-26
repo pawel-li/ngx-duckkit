@@ -274,6 +274,17 @@ describe('provideDuckDB({ tables })', () => {
     expect(aborted).toHaveBeenCalledTimes(1);
   });
 
+  it('supports synchronous DuckDBTableLoader functions', async () => {
+    const { duckdb } = setup({
+      tables: {
+        sync_ducks: () => file('id\n7\n', 'csv'),
+      },
+    });
+    await expect(duckdb.query(sql`FROM sync_ducks`)).resolves.toEqual([
+      { id: 7 },
+    ]);
+  });
+
   it('stops when its injector is destroyed while the tables load', async () => {
     const aborted = vi.fn();
     const init = vi.fn();

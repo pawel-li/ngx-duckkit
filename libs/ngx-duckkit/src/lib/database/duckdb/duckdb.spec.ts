@@ -731,4 +731,180 @@ describe('DuckDB', () => {
       message: expect.stringMatching(/Add provideDuckDB\(\)/),
     });
   });
+
+  describe('transaction() and notifyChanged()', () => {
+    it('commits parameterized writes on a dedicated connection and notifies changes after COMMIT', async () => {
+      const { duckdb, calls } = setup({
+        init: ({ connection }) =>
+          connection.query(
+            'CREATE OR REPLACE TABLE accounts (id INTEGER, balance INTEGER)',
+          ),
+      });
+      await duckdb.exec(sql`INSERT INTO accounts VALUES (1, 100), (2, 50)`);
+      const before = duckdb.tableVersion('accounts');
+
+      const total = await duckdb.transaction(
+        async (tx) => {
+          await tx.exec(
+            sql`UPDATE accounts SET balance = balance - ${25} WHERE id = ${1}`,
+          );
+          await tx.exec(
+            sql`UPDATE accounts SET balance = balance + ${25} WHERE id = ${2}`,
+          );
+          // Not yet notified before COMMIT.
+          expect(duckdb.tableVersion('accounts')).toBe(before);
+          const rows = await tx.query<{ balance: number }>(
+            sql`SELECT sum(balance)::INTEGER AS balance FROM accounts`,
+          );
+          return rows[0]?.balance;
+        },
+        { changes: ['accounts'] },
+      );
+
+      expect(total).toBe(150);
+      expect(duckdb.tableVersion('accounts')).toBe(before + 1);
+      expect(await duckdb.query(sql`FROM accounts ORDER BY id`)).toEqual([
+        { id: 1, balance: 75 },
+        { id: 2, balance: 75 },
+      ]);
+      expect(calls.connects).toBe(2);
+      await vi.waitFor(() => expect(calls.closedConnections).toBe(1));
+    });
+
+    it('rolls back without notifying changes when the callback throws, and rejects late tx calls', async () => {
+      const { duckdb, calls } = setup({
+        init: ({ connection }) =>
+          connection.query(
+            'CREATE OR REPLACE TABLE accounts (id INTEGER, balance INTEGER)',
+          ),
+      });
+      await duckdb.exec(sql`INSERT INTO accounts VALUES (1, 100)`);
+      const before = duckdb.tableVersion('accounts');
+      let leaked!: Parameters<Parameters<DuckDB['transaction']>[0]>[0];
+
+      await expect(
+        duckdb.transaction(
+          async (tx) => {
+            leaked = tx;
+            await tx.exec(
+              sql`UPDATE accounts SET balance = ${0} WHERE id = ${1}`,
+            );
+            throw new Error('stop');
+          },
+          { changes: ['accounts'] },
+        ),
+      ).rejects.toThrow('stop');
+
+      expect(duckdb.tableVersion('accounts')).toBe(before);
+      expect(await duckdb.query(sql`FROM accounts`)).toEqual([
+        { id: 1, balance: 100 },
+      ]);
+      await expect(leaked.exec(sql`SELECT 1`)).rejects.toThrow('already ended');
+      await vi.waitFor(() => expect(calls.closedConnections).toBe(1));
+    });
+
+    it('wraps failed statements in SqlQueryError and rolls back', async () => {
+      const { duckdb } = setup({
+        init: ({ connection }) =>
+          connection.query('CREATE OR REPLACE TABLE items (id INTEGER)'),
+      });
+      await expect(
+        duckdb.transaction(async (tx) => {
+          await tx.exec(sql`INSERT INTO items VALUES (1)`);
+          await tx.query(sql`SELECT missing_col FROM items`);
+        }),
+      ).rejects.toBeInstanceOf(SqlQueryError);
+      expect(await duckdb.query(sql`FROM items`)).toEqual([]);
+    });
+
+    it('supports notifyChanged() for named and all tables', () => {
+      const { duckdb } = setup();
+      const orders = duckdb.tableVersion('orders');
+      const schema = duckdb.schemaVersion();
+      duckdb.notifyChanged(['orders']);
+      expect(duckdb.tableVersion('orders')).toBe(orders + 1);
+      expect(duckdb.schemaVersion()).toBe(schema + 1);
+      duckdb.notifyChanged();
+      expect(duckdb.tableVersion('orders')).toBe(orders + 2);
+      expect(duckdb.schemaVersion()).toBe(schema + 2);
+    });
+  });
+
+  describe('lastLoadedAt() and isRefreshing()', () => {
+    it('tracks initial load time and overlapping refreshes', async () => {
+      let releaseFirst!: () => void;
+      let releaseSecond!: () => void;
+      let calls = 0;
+      const csv = (v: number) => ({
+        data: new TextEncoder().encode(`v\n${v}\n`),
+        format: 'csv' as const,
+      });
+      const { duckdb } = setup({
+        tables: {
+          metrics: () => {
+            calls += 1;
+            if (calls === 1) return csv(1);
+            if (calls === 2)
+              return new Promise((resolve) => {
+                releaseFirst = () => resolve(csv(2));
+              });
+            return new Promise((resolve) => {
+              releaseSecond = () => resolve(csv(3));
+            });
+          },
+        },
+      });
+
+      const loadedAt = duckdb.lastLoadedAt('metrics');
+      const refreshing = duckdb.isRefreshing('metrics');
+      expect(duckdb.lastLoadedAt('METRICS')).toBe(loadedAt);
+      expect(loadedAt()).toBeUndefined();
+      expect(refreshing()).toBe(false);
+
+      await duckdb.query(sql`FROM metrics`);
+      const firstTime = loadedAt();
+      expect(typeof firstTime).toBe('number');
+      expect(refreshing()).toBe(false);
+
+      const r1 = duckdb.refresh('metrics');
+      expect(refreshing()).toBe(true);
+      await vi.waitFor(() => expect(releaseFirst).toBeDefined());
+
+      const r2 = duckdb.refresh('metrics');
+      expect(refreshing()).toBe(true);
+      await vi.waitFor(() => expect(releaseSecond).toBeDefined());
+
+      releaseFirst();
+      await r1;
+      expect(refreshing()).toBe(true);
+
+      releaseSecond();
+      await r2;
+      expect(refreshing()).toBe(false);
+      expect(loadedAt()! >= firstTime!).toBe(true);
+      expect(await duckdb.query(sql`FROM metrics`)).toEqual([{ v: 3 }]);
+    });
+
+    it('clears isRefreshing() and keeps lastLoadedAt() when a refresh fails', async () => {
+      let n = 0;
+      const { duckdb } = setup({
+        tables: {
+          items: () => {
+            if (++n > 1) throw new Error('offline');
+            return {
+              data: new TextEncoder().encode('a\n1\n'),
+              format: 'csv' as const,
+            };
+          },
+        },
+      });
+      await duckdb.query(sql`FROM items`);
+      const before = duckdb.lastLoadedAt('items')();
+      await expect(duckdb.refresh('items')).rejects.toMatchObject({
+        code: 'refresh-failed',
+      });
+      expect(duckdb.isRefreshing('items')()).toBe(false);
+      expect(duckdb.lastLoadedAt('items')()).toBe(before);
+    });
+  });
 });

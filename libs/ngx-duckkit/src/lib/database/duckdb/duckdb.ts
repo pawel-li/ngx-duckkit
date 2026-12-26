@@ -5,6 +5,7 @@ import {
   Injectable,
   Injector,
   NgZone,
+  Signal,
   WritableSignal,
   computed,
   inject,
@@ -21,7 +22,7 @@ import {
   isTabClosed,
 } from '../../core/errors/errors';
 import { DownloadProgress } from '../../core/progress/types';
-import { SqlResultError } from '../../core/rows/errors';
+import { SqlResultError, isSqlResultError } from '../../core/rows/errors';
 import { tableToRows } from '../../core/rows/rows';
 import { BigIntMode, SqlRow } from '../../core/rows/types';
 import { isParser, parseRows } from '../../core/schema/schema';
@@ -66,7 +67,10 @@ import {
   DuckDBArrowTable,
   DuckDBOptions,
   DuckDBStatus,
+  DuckDBTransaction,
   QueryOptions,
+  TransactionOptions,
+  TransactionQueryOptions,
 } from './types';
 
 /**
@@ -138,6 +142,12 @@ export class DuckDB {
   #failing: AbortController | undefined;
   /** How often each table changed, by its name in lower case, as DuckDB compares names. */
   readonly #versions = new Map<string, WritableSignal<number>>();
+  /** When each table was last loaded, by its folded name. */
+  readonly #loadedAt = new Map<string, WritableSignal<number | undefined>>();
+  /** Whether each table is currently refreshing, by its folded name. */
+  readonly #refreshing = new Map<string, WritableSignal<boolean>>();
+  /** Active overlapping refresh count per folded table name. */
+  readonly #refreshCounts = new Map<string, number>();
   /** How often anything changed. */
   readonly #schemaVersion = signal(0);
   /** Tells the other tabs of changes, and hears of theirs, from the first start on. */
@@ -154,6 +164,7 @@ export class DuckDB {
     },
     begin: (tables) => this.beginChange(tables),
     tabs: this.#tabs,
+    onRefresh: (table, active) => this.#setRefreshing(table, active),
   });
 
   /** `idle` until the first query, `loading` while DuckDB downloads, `tables` load and `init` runs, then `ready` or `error`. A worker that fails later gives `error` too. */
@@ -369,6 +380,203 @@ export class DuckDB {
   }
 
   /**
+   * Runs `fn` inside a transaction on a dedicated connection, with `sql` parameter binding,
+   * `SqlQueryError` parsing and optional query logging. Commits when `fn` resolves, rolls back on
+   * error or abort, notifies `changes` only after a successful commit, and always closes the
+   * connection.
+   *
+   * @example
+   * ```ts
+   * await duckdb.transaction(
+   *   async (tx) => {
+   *     await tx.exec(sql`UPDATE accounts SET balance = balance - ${amount} WHERE id = ${from}`);
+   *     await tx.exec(sql`UPDATE accounts SET balance = balance + ${amount} WHERE id = ${to}`);
+   *   },
+   *   { changes: ['accounts'] },
+   * );
+   * ```
+   */
+  async transaction<T>(
+    fn: (tx: DuckDBTransaction) => Promise<T> | T,
+    options: TransactionOptions = {},
+  ): Promise<T> {
+    const outerSignal = options.signal;
+    outerSignal?.throwIfAborted();
+    if (this.#destroyed.signal.aborted) throw this.#destroyed.signal.reason;
+
+    return this.#zone.runOutsideAngular(async () => {
+      const session = await abortable(this.#start(), [outerSignal]);
+      const { db, failure, bigint } = session;
+      const ends = [failure, this.#destroyed.signal];
+      const lifeSignals = [outerSignal, ...ends];
+      const connecting = db.connect();
+      let connection: AsyncDuckDBConnection | undefined;
+      const txQueue = new TaskQueue();
+      let closed = false;
+      let began = false;
+      let committing = false;
+      const end = this.beginChange(options.changes ?? []);
+
+      const runInTx = <R>(
+        query: SqlQuery,
+        read: (table: DuckDBArrowTable, mode?: BigIntMode) => R,
+        queryOptions: TransactionQueryOptions = {},
+        hasRows = true,
+      ): Promise<R> => {
+        if (closed) {
+          return Promise.reject(
+            new Error('[ngx-duckkit] This transaction has already ended.'),
+          );
+        }
+        const { signal, timeout, debugName } = queryOptions;
+        if (timeout !== undefined && !(timeout > 0)) {
+          throw new RangeError(
+            `[ngx-duckkit] \`timeout\` takes milliseconds, more than 0, and not ${timeout}.`,
+          );
+        }
+        signal?.throwIfAborted();
+        const called = this.#options.log ? performance.now() : 0;
+        const watch = session.log && new QueryWatch(session.log, query, called);
+        const limit =
+          timeout === undefined
+            ? undefined
+            : new TimeLimit(timeout, () => queryTimedOut(timeout));
+        const signals = [signal, outerSignal, ...ends];
+        const queued = txQueue.run(async () => {
+          if (closed || !connection) {
+            throw new Error(
+              '[ngx-duckkit] This transaction has already ended.',
+            );
+          }
+          limit?.begin();
+          const running = run(connection, query, signals, watch, limit).catch(
+            (cause: unknown) => {
+              throw toQueryError(query, cause);
+            },
+          );
+          watch?.follow(running, debugName, hasRows);
+          try {
+            const result = await abortable(running, [failure]);
+            return result;
+          } catch (error) {
+            await checkEngine(session, error, ends);
+            throw error;
+          } finally {
+            limit?.end();
+          }
+        }, signals);
+        return abortable(queued, [...signals, limit?.signal])
+          .then((table) => read(table, bigint))
+          .catch((error: unknown) => {
+            if (isSqlResultError(error)) {
+              const { code, columns, message, cause } = error;
+              throw new SqlResultError(code, columns, message, {
+                query,
+                cause,
+              });
+            }
+            throw error;
+          })
+          .finally(() => limit?.end());
+      };
+
+      try {
+        connection = await abortable(connecting, lifeSignals);
+        const activeConnection = connection;
+        const tx: DuckDBTransaction = {
+          connection: activeConnection,
+          async query<R>(
+            input: SqlQueryInit,
+            parserOrOptions?: SqlRowParser<R> | TransactionQueryOptions,
+            parserOptions?: TransactionQueryOptions & SqlRowParserOptions,
+          ): Promise<R[]> {
+            const [parser, queryOptions] = isParser<R>(parserOrOptions)
+              ? [parserOrOptions, parserOptions]
+              : [undefined, parserOrOptions];
+            const query = toSqlQuery(input);
+            const rows = await runInTx(query, tableToRows, queryOptions);
+            if (!parser) return rows as R[];
+            return abortable(
+              Promise.resolve(parseRows(rows, parser, query, parserOptions)),
+              [queryOptions?.signal, outerSignal, ...ends],
+            );
+          },
+          queryArrow(input, queryOptions) {
+            return runInTx(toSqlQuery(input), (table) => table, queryOptions);
+          },
+          async exec(input, queryOptions) {
+            await runInTx(
+              toSqlQuery(input),
+              () => undefined,
+              queryOptions,
+              false,
+            );
+          },
+        };
+
+        await abortable(
+          activeConnection
+            .query('SET errors_as_json = true')
+            .catch(() => undefined),
+          lifeSignals,
+        );
+        try {
+          await abortable(
+            activeConnection.query('BEGIN TRANSACTION'),
+            lifeSignals,
+          );
+        } catch (error) {
+          await checkEngine(session, error, ends);
+          throw error;
+        }
+        began = true;
+        const result = await abortable(
+          Promise.resolve().then(() => this.#zone.run(() => fn(tx))),
+          lifeSignals,
+        );
+        closed = true;
+        await txQueue.run(() => Promise.resolve(), ends).catch(() => undefined);
+        throwIfAborted(lifeSignals);
+        committing = true;
+        const commitQuery = toSqlQuery('COMMIT');
+        try {
+          await abortable(run(activeConnection, commitQuery, ends), ends).catch(
+            (cause: unknown) => {
+              throw toQueryError(commitQuery, cause);
+            },
+          );
+        } catch (error) {
+          await checkEngine(session, error, ends);
+          throw error;
+        }
+        end(true);
+        return result;
+      } catch (error) {
+        closed = true;
+        await txQueue.run(() => Promise.resolve(), ends).catch(() => undefined);
+        if (connection && began && !(committing && failure.aborted)) {
+          await abortable(connection.query('ROLLBACK'), ends).catch(
+            () => undefined,
+          );
+        }
+        end(committing && failure.aborted);
+        throw error;
+      } finally {
+        closed = true;
+        if (!db.isDetached()) {
+          if (connection) {
+            await connection.close().catch(() => undefined);
+          } else {
+            void connecting
+              .then((opened) => (db.isDetached() ? undefined : opened.close()))
+              .catch(() => undefined);
+          }
+        }
+      }
+    });
+  }
+
+  /**
    * Runs a query and gives its rows as a file, for people to save or to send to a server. The
    * extension of `name` gives the format: `csv`, `tsv`, `parquet`, `json`, `jsonl` or `ndjson`.
    *
@@ -395,18 +603,43 @@ export class DuckDB {
       const signals = [signal, failure, this.#destroyed.signal];
       return queue.run(() => {
         begun();
-        return writeFile(db, query, name, (copy) => {
-          const running = run(connection, copy, signals, watch, limit).catch(
-            (cause: unknown) => {
-              throw toQueryError(query, cause, COPY_PREFIX);
-            },
-          );
-          watch?.follow(running, undefined);
-          return running;
-        });
+        return this.writeToFile(
+          db,
+          connection,
+          query,
+          name,
+          signals,
+          watch,
+          limit,
+        );
       }, signals);
     };
     return this.withSession(query, signal, task, timeout);
+  }
+
+  /**
+   * Writes the rows of `query` to a file using the given `connection`.
+   *
+   * @internal For the ngx-duckkit packages; it may change in any release.
+   */
+  writeToFile(
+    db: AsyncDuckDB,
+    connection: AsyncDuckDBConnection,
+    query: SqlQuery,
+    name: string,
+    signals: AbortSignals,
+    watch?: QueryWatch,
+    limit?: TimeLimit,
+  ): Promise<File> {
+    return writeFile(db, query, name, (copy) => {
+      const running = run(connection, copy, signals, watch, limit).catch(
+        (cause: unknown) => {
+          throw toQueryError(query, cause, COPY_PREFIX);
+        },
+      );
+      watch?.follow(running, undefined);
+      return running;
+    });
   }
 
   /**
@@ -463,7 +696,7 @@ export class DuckDB {
           return await abortable(run(), [...ends, limit?.signal]);
         } catch (error) {
           // tableToRows() does not know the query; name it, as SqlQueryError does.
-          if (error instanceof SqlResultError) {
+          if (isSqlResultError(error)) {
             const { code, columns, message, cause } = error;
             throw new SqlResultError(code, columns, message, { query, cause });
           }
@@ -555,6 +788,19 @@ export class DuckDB {
   }
 
   /**
+   * When one of the `tables` of `provideDuckDB()` was last loaded (or refreshed), in epoch
+   * milliseconds, or `undefined` if it has not been loaded yet.
+   */
+  lastLoadedAt(table: string): Signal<number | undefined> {
+    return this.#loadedAtSignal(foldCase(table)).asReadonly();
+  }
+
+  /** Whether one of the `tables` of `provideDuckDB()` is currently refreshing. */
+  isRefreshing(table: string): Signal<boolean> {
+    return this.#refreshingSignal(foldCase(table)).asReadonly();
+  }
+
+  /**
    * How often `refresh()`, or a query with `changes`, has changed a table: a signal read, so what
    * reads it follows the table.
    *
@@ -572,6 +818,17 @@ export class DuckDB {
    */
   schemaVersion(): number {
     return this.#schemaVersion();
+  }
+
+  /**
+   * Notifies `sqlResource()` subscribers using `table()`, the schema tree, and other shared OPFS
+   * tabs that `tables` changed (for example after writes on a custom connection). Without `tables`,
+   * every tracked table is notified.
+   */
+  notifyChanged(
+    tables?: readonly (string | readonly [string, ...string[]])[],
+  ): void {
+    this.beginChange(tables)(true);
   }
 
   /**
@@ -602,10 +859,52 @@ export class DuckDB {
     this.#schemaVersion.update((version) => version + 1);
   }
 
+  #syncLoads(tables?: readonly string[]): void {
+    const started = this.#started;
+    const configured = this.#options.tables;
+    if (!started || !configured) return;
+    const names = Object.keys(configured);
+    if (names.length === 0) return;
+    if (tables) {
+      const changed = new Set(tables.map(foldCase));
+      if (!names.some((name) => changed.has(foldCase(name)))) return;
+    }
+    void started
+      .then((session) =>
+        session.queue.run(
+          () => session.loads.read(),
+          [session.failure, this.#destroyed.signal],
+        ),
+      )
+      .catch(() => undefined);
+  }
+
+  #setRefreshing(table: string, active: boolean): void {
+    const key = foldCase(table);
+    const next = Math.max(
+      0,
+      (this.#refreshCounts.get(key) ?? 0) + (active ? 1 : -1),
+    );
+    this.#refreshCounts.set(key, next);
+    this.#refreshingSignal(key).set(next > 0);
+  }
+
   #version(key: string): WritableSignal<number> {
     let version = this.#versions.get(key);
     if (!version) this.#versions.set(key, (version = signal(0)));
     return version;
+  }
+
+  #loadedAtSignal(key: string): WritableSignal<number | undefined> {
+    let loaded = this.#loadedAt.get(key);
+    if (!loaded) this.#loadedAt.set(key, (loaded = signal(undefined)));
+    return loaded;
+  }
+
+  #refreshingSignal(key: string): WritableSignal<boolean> {
+    let active = this.#refreshing.get(key);
+    if (!active) this.#refreshing.set(key, (active = signal(false)));
+    return active;
   }
 
   /**
@@ -685,7 +984,10 @@ export class DuckDB {
       throwIfAborted(signals);
       this.#failing = own;
       // Before anything is read that another tab may change.
-      this.#changes ??= this.#tabs?.changes((tables) => this.#changed(tables));
+      this.#changes ??= this.#tabs?.changes((tables) => {
+        this.#changed(tables);
+        this.#syncLoads(tables);
+      });
 
       connecting = db.connect();
       const connection = await abortable(connecting, signals);
@@ -774,6 +1076,7 @@ export class DuckDB {
       signals,
       storage !== undefined && !instantiate,
       newest,
+      (name, loadedAt) => this.#loadedAtSignal(foldCase(name)).set(loadedAt),
     );
     if (init) {
       const done = this.#zone.run(() =>

@@ -56,10 +56,11 @@ export type SqlInput = string | SqlQueryInit;
  * The type of the {@link sql} tag, for code that is handed the tag rather than importing it,
  * such as a helper that builds a shared `WHERE` clause.
  */
-export type SqlTag = (
-  strings: TemplateStringsArray,
-  ...values: readonly SqlValue[]
-) => SqlQuery;
+export interface SqlTag {
+  (strings: TemplateStringsArray, ...values: readonly SqlValue[]): SqlQuery;
+  /** Joins fragments or values with a separator (defaults to `', '`). Alias for {@link sqlJoin}. */
+  readonly join: (parts: readonly SqlValue[], separator?: SqlQuery) => SqlQuery;
+}
 
 /** A query that may know where its values are, as those from the {@link sql} tag do. */
 export interface PlacedQuery extends SqlQuery {

@@ -20,3 +20,6 @@ export interface LoadsTable {
   readonly name: string;
   readonly query: (text: string) => Promise<ArrowTable>;
 }
+
+/** Called when a table's recorded load time changes (or is cleared after replacement failed). */
+export type LoadListener = (name: string, loadedAt: number | undefined) => void;

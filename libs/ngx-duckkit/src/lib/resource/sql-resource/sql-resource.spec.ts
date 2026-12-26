@@ -735,4 +735,77 @@ describe('sqlResource with a slow database', () => {
     expect(duck.value()).toEqual([{ id: 2 }]);
     expect(pending.map((p) => p.query.params)).toEqual([[1], [2]]);
   });
+
+  it('exposes non-throwing safeValue on sqlResource(), first(), scalar(), and asReadonly()', async () => {
+    const query = vi.fn<
+      (q: SqlQuery, options?: QueryOptions) => Promise<SqlRow[]>
+    >(async (q) => {
+      if (q.text.includes('FAIL')) throw new Error('boom');
+      return [{ n: 42 }];
+    });
+    TestBed.configureTestingModule({
+      providers: [{ provide: DuckDB, useValue: { query } }],
+    });
+    const mode = signal<'ok' | 'fail'>('ok');
+    const all = create(() =>
+      sqlResource<{ n: number }>(
+        ({ sql }) =>
+          mode() === 'fail' ? sql`SELECT FAIL` : sql`SELECT ${1} AS n`,
+        { defaultValue: [] },
+      ),
+    );
+    const first = create(() =>
+      sqlResource.first<{ n: number }>(
+        ({ sql }) =>
+          mode() === 'fail' ? sql`SELECT FAIL` : sql`SELECT ${1} AS n`,
+        { defaultValue: { n: 0 } },
+      ),
+    );
+    const scalar = create(() =>
+      sqlResource.scalar<number>(
+        ({ sql }) =>
+          mode() === 'fail' ? sql`SELECT FAIL` : sql`SELECT ${1} AS n`,
+        { defaultValue: -1 },
+      ),
+    );
+    const ro = all.asReadonly();
+    expect(all.asReadonly()).toBe(ro);
+
+    await settle();
+    expect(all.safeValue()).toEqual([{ n: 42 }]);
+    expect(ro.safeValue()).toEqual([{ n: 42 }]);
+    expect(first.safeValue()).toEqual({ n: 42 });
+    expect(scalar.safeValue()).toBe(42);
+
+    mode.set('fail');
+    await settle();
+    expect(all.status()).toBe('error');
+    expect(() => all.value()).toThrow('boom');
+    expect(all.safeValue()).toEqual([]);
+    expect(ro.safeValue()).toEqual([]);
+    expect(first.safeValue()).toEqual({ n: 0 });
+    expect(scalar.safeValue()).toBe(-1);
+  });
+
+  it('supports sql.join() inside the sqlResource query callback', async () => {
+    const seen: SqlQuery[] = [];
+    const query = async (q: SqlQuery) => {
+      seen.push(q);
+      return [];
+    };
+    TestBed.configureTestingModule({
+      providers: [{ provide: DuckDB, useValue: { query } }],
+    });
+    create(() =>
+      sqlResource(({ sql }) => {
+        const filters = [sql`a = ${1}`, sql`b = ${'x'}`];
+        return sql`SELECT * FROM t WHERE ${sql.join(filters, sql` AND `)}`;
+      }),
+    );
+    await settle();
+    expect(seen[0]).toMatchObject({
+      text: 'SELECT * FROM t WHERE a = ? AND b = ?',
+      params: [1, 'x'],
+    });
+  });
 });

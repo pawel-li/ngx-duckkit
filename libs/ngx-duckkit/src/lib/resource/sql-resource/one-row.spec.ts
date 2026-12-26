@@ -20,7 +20,7 @@ import { sql } from '../../core/sql/sql';
 import { DuckDB, provideDuckDB } from '../../database/duckdb/duckdb';
 import { SqlQueryError } from '../../database/errors/errors';
 import { sqlResource } from './sql-resource';
-import { SqlResourceQuery } from './types';
+import { SqlResourceQuery, SqlResourceRef } from './types';
 
 // The tests start a real DuckDB, which takes seconds on a busy machine.
 vi.setConfig({ testTimeout: 30_000 });
@@ -80,7 +80,7 @@ describe('one row or one value', () => {
       expect(duck.value()).toBeUndefined();
       await settle();
 
-      expectTypeOf(duck).toEqualTypeOf<ResourceRef<Duck | undefined>>();
+      expectTypeOf(duck).toEqualTypeOf<SqlResourceRef<Duck | undefined>>();
       expect(duck.value()).toEqual({ id: 1, name: 'Mallard' });
       expect(calls.queries).toContain('SELECT id, name FROM ducks ORDER BY id');
     });
@@ -104,8 +104,8 @@ describe('one row or one value', () => {
       ]);
       await settle();
 
-      expectTypeOf(orNone).toEqualTypeOf<ResourceRef<Duck>>();
-      expectTypeOf(label).toEqualTypeOf<ResourceRef<string>>();
+      expectTypeOf(orNone).toEqualTypeOf<SqlResourceRef<Duck>>();
+      expectTypeOf(label).toEqualTypeOf<SqlResourceRef<string>>();
       expect(duck.status()).toBe('resolved');
       expect(duck.value()).toBeUndefined();
       expect(duck.hasValue()).toBe(false);
@@ -135,7 +135,7 @@ describe('one row or one value', () => {
       ]);
       await settle();
 
-      expectTypeOf(good).toEqualTypeOf<ResourceRef<string | undefined>>();
+      expectTypeOf(good).toEqualTypeOf<SqlResourceRef<string | undefined>>();
       expect(good.value()).toBe('Duck: Teal');
       expect(teal).toHaveBeenCalledTimes(2);
       expect(bad.error()).toBeInstanceOf(SqlRowValidationError);
@@ -209,7 +209,7 @@ describe('one row or one value', () => {
       );
       expect(count.value()).toBe(0);
       await settle();
-      expectTypeOf(count).toEqualTypeOf<ResourceRef<number>>();
+      expectTypeOf(count).toEqualTypeOf<SqlResourceRef<number>>();
       expect(count.value()).toBe(3);
 
       from.set(3);
@@ -226,7 +226,7 @@ describe('one row or one value', () => {
       ]);
       await settle();
 
-      expectTypeOf(name).toEqualTypeOf<ResourceRef<string | undefined>>();
+      expectTypeOf(name).toEqualTypeOf<SqlResourceRef<string | undefined>>();
       expect(name.status()).toBe('resolved');
       expect(name.value()).toBeUndefined();
       expect(orNobody.value()).toBe('nobody');
@@ -278,7 +278,7 @@ describe('one row or one value', () => {
       const value = create(() => sqlResource.scalar(query));
       await settle();
 
-      expectTypeOf(value).toEqualTypeOf<ResourceRef<unknown>>();
+      expectTypeOf(value).toEqualTypeOf<SqlResourceRef<unknown>>();
       expect(value.status()).toBe('error');
       expect(value.error()).toBeInstanceOf(SqlResultError);
       expect(value.error()).toMatchObject({

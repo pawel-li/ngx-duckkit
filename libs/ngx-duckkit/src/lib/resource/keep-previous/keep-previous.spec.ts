@@ -17,6 +17,7 @@ import { SqlRow } from '../../core/rows/types';
 import { DuckDB, provideDuckDB } from '../../database/duckdb/duckdb';
 import { SqlQueryError } from '../../database/errors/errors';
 import { sqlResource } from '../sql-resource/sql-resource';
+import { SqlResourceRef } from '../sql-resource/types';
 
 interface Duck {
   name: string;
@@ -120,7 +121,7 @@ describe('sqlResource with keepPrevious', () => {
         { keepPrevious: true },
       ),
     );
-    expectTypeOf(ducks).toEqualTypeOf<ResourceRef<Duck[] | undefined>>();
+    expectTypeOf(ducks).toEqualTypeOf<SqlResourceRef<Duck[] | undefined>>();
     expect(ducks.value()).toBeUndefined();
     expect(ducks.hasValue()).toBe(false);
 
@@ -407,7 +408,7 @@ describe('sqlResource with keepPrevious', () => {
         { defaultValue: [], keepPrevious: true },
       ),
     );
-    expectTypeOf(names).toEqualTypeOf<ResourceRef<string[]>>();
+    expectTypeOf(names).toEqualTypeOf<SqlResourceRef<string[]>>();
     await settle();
 
     id.set(2);

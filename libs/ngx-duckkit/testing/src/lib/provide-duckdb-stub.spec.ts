@@ -1153,4 +1153,31 @@ describe('Uint8Array params and async schema abort', () => {
     expect(duckdb.tableVersion('notes')).toBe(0);
     stub.verify();
   });
+
+  it('tracks isRefreshing and lastLoadedAt on stub refreshes and supports notifyChanged', async () => {
+    const { stub, duckdb } = setup();
+    const refreshing = duckdb.isRefreshing('orders');
+    const loadedAt = duckdb.lastLoadedAt('orders');
+    expect(refreshing()).toBe(false);
+    expect(loadedAt()).toBeUndefined();
+
+    const r1 = duckdb.refresh('orders');
+    const r2 = duckdb.refresh('orders');
+    expect(refreshing()).toBe(true);
+    stub.expectRefresh('orders').flush();
+    await r1;
+    expect(refreshing()).toBe(true);
+    expect(typeof loadedAt()).toBe('number');
+    stub.expectRefresh('orders').error('nope');
+    await expect(r2).rejects.toMatchObject({ code: 'refresh-failed' });
+    expect(refreshing()).toBe(false);
+
+    const before = duckdb.tableVersion('orders');
+    duckdb.notifyChanged(['orders']);
+    expect(duckdb.tableVersion('orders')).toBe(before + 1);
+    await expect(duckdb.transaction(async () => 1)).rejects.toThrow(
+      'provideDuckDBTesting',
+    );
+    stub.verify();
+  });
 });

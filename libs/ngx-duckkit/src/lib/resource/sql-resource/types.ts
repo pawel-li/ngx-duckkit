@@ -1,7 +1,9 @@
 import {
   Injector,
+  Resource,
   ResourceParamsContext,
   ResourceRef,
+  Signal,
   ValueEqualityFn,
 } from '@angular/core';
 import { SqlRow } from '../../core/rows/types';
@@ -11,6 +13,33 @@ import {
   StandardSchemaV1,
 } from '../../core/schema/types';
 import { SqlQuery, SqlQueryInit, SqlTag } from '../../core/sql/types';
+
+/** Read-only view of a {@link SqlResourceRef}, with a non-throwing `safeValue` signal. */
+export interface SqlResource<T> extends Resource<T> {
+  /**
+   * Like `value()`, except it returns `defaultValue` (or `undefined`) instead of throwing when
+   * `status()` is `'error'`.
+   */
+  readonly safeValue: Signal<T>;
+  hasValue(
+    this: T extends undefined ? this : never,
+  ): this is SqlResource<Exclude<T, undefined>>;
+  hasValue(): boolean;
+}
+
+/** Angular `ResourceRef` returned by {@link sqlResource}, extended with `safeValue`. */
+export interface SqlResourceRef<T> extends ResourceRef<T> {
+  /**
+   * Like `value()`, except it returns `defaultValue` (or `undefined`) instead of throwing when
+   * `status()` is `'error'`.
+   */
+  readonly safeValue: Signal<T>;
+  hasValue(
+    this: T extends undefined ? this : never,
+  ): this is SqlResourceRef<Exclude<T, undefined>>;
+  hasValue(): boolean;
+  asReadonly(): SqlResource<T>;
+}
 
 /**
  * Options for {@link sqlResource}. A row parser is not one of them: it is `sqlResource()`'s
@@ -97,7 +126,7 @@ export interface SqlResourceFn {
   <Row = SqlRow>(
     query: SqlResourceQuery,
     options: SqlResourceOptions<Row> & { defaultValue: NoInfer<Row[]> },
-  ): ResourceRef<Row[]>;
+  ): SqlResourceRef<Row[]>;
   // Standard Schemas come before other parsers: an ArkType schema is also a function, whose
   // return type includes its errors, and would otherwise add them to the row type.
   <T>(
@@ -105,27 +134,27 @@ export interface SqlResourceFn {
     schema: StandardSchemaV1<unknown, T>,
     options: SqlResourceOptions<T> &
       SqlRowParserOptions & { defaultValue: NoInfer<T[]> },
-  ): ResourceRef<T[]>;
+  ): SqlResourceRef<T[]>;
   <T>(
     query: SqlResourceQuery,
     schema: StandardSchemaV1<unknown, T>,
     options?: SqlResourceOptions<T> & SqlRowParserOptions,
-  ): ResourceRef<T[] | undefined>;
+  ): SqlResourceRef<T[] | undefined>;
   <T>(
     query: SqlResourceQuery,
     parse: SqlRowParser<T>,
     options: SqlResourceOptions<T> &
       SqlRowParserOptions & { defaultValue: NoInfer<T[]> },
-  ): ResourceRef<T[]>;
+  ): SqlResourceRef<T[]>;
   <T>(
     query: SqlResourceQuery,
     parse: SqlRowParser<T>,
     options?: SqlResourceOptions<T> & SqlRowParserOptions,
-  ): ResourceRef<T[] | undefined>;
+  ): SqlResourceRef<T[] | undefined>;
   <Row = SqlRow>(
     query: SqlResourceQuery,
     options?: SqlResourceOptions<Row>,
-  ): ResourceRef<Row[] | undefined>;
+  ): SqlResourceRef<Row[] | undefined>;
 
   /**
    * As `sqlResource()`, for a query of which you want one row: `value()` is the first row, and not a
@@ -145,31 +174,31 @@ export interface SqlResourceFn {
   first<Row = SqlRow>(
     query: SqlResourceQuery,
     options: SqlResourceValueOptions<Row> & { defaultValue: NoInfer<Row> },
-  ): ResourceRef<Row>;
+  ): SqlResourceRef<Row>;
   first<T>(
     query: SqlResourceQuery,
     schema: StandardSchemaV1<unknown, T>,
     options: SqlResourceValueOptions<T> & { defaultValue: NoInfer<T> },
-  ): ResourceRef<T>;
+  ): SqlResourceRef<T>;
   first<T>(
     query: SqlResourceQuery,
     schema: StandardSchemaV1<unknown, T>,
     options?: SqlResourceValueOptions<T>,
-  ): ResourceRef<T | undefined>;
+  ): SqlResourceRef<T | undefined>;
   first<T>(
     query: SqlResourceQuery,
     parse: SqlRowParser<T>,
     options: SqlResourceValueOptions<T> & { defaultValue: NoInfer<T> },
-  ): ResourceRef<T>;
+  ): SqlResourceRef<T>;
   first<T>(
     query: SqlResourceQuery,
     parse: SqlRowParser<T>,
     options?: SqlResourceValueOptions<T>,
-  ): ResourceRef<T | undefined>;
+  ): SqlResourceRef<T | undefined>;
   first<Row = SqlRow>(
     query: SqlResourceQuery,
     options?: SqlResourceValueOptions<Row>,
-  ): ResourceRef<Row | undefined>;
+  ): SqlResourceRef<Row | undefined>;
 
   /**
    * As `sqlResource()`, for a query that gives one value, such as a `count(*)`: `value()` is the
@@ -190,9 +219,9 @@ export interface SqlResourceFn {
   scalar<T = unknown>(
     query: SqlResourceQuery,
     options: SqlResourceValueOptions<T> & { defaultValue: NoInfer<T> },
-  ): ResourceRef<T>;
+  ): SqlResourceRef<T>;
   scalar<T = unknown>(
     query: SqlResourceQuery,
     options?: SqlResourceValueOptions<T>,
-  ): ResourceRef<T | undefined>;
+  ): SqlResourceRef<T | undefined>;
 }

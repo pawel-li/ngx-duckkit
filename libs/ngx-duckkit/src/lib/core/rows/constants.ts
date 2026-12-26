@@ -56,3 +56,6 @@ export const MAX_DATE = 8.64e15;
 
 /** Up to how many bytes a text has on average for the texts of a batch to be decoded together. */
 export const SHORT_TEXT = 64;
+
+/** Marks `SqlResultError` across copies of the library so {@link isSqlResultError} works without `instanceof`. */
+export const SQL_RESULT_ERROR = Symbol.for('ngx-duckkit.sql-result-error');

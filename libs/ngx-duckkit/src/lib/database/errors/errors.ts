@@ -1,9 +1,23 @@
 import { DUCKKIT_ERROR_CODE } from '../../core/errors/constants';
-import { DuckkitError, messageOf } from '../../core/errors/errors';
+import {
+  DuckkitError,
+  isDuckkitError as isCoreDuckkitError,
+  markErrorPrototype,
+  messageOf,
+} from '../../core/errors/errors';
 import { toSentQuery } from '../../core/sql/sent-query';
 import { SqlQuery } from '../../core/sql/types';
-import { HARD_SPACES, HINTS } from './constants';
-import { DuckDBErrorReport, DuckDBStartErrorCode } from './types';
+import {
+  DUCKDB_START_ERROR,
+  HARD_SPACES,
+  HINTS,
+  SQL_QUERY_ERROR,
+} from './constants';
+import {
+  AnyDuckkitError,
+  DuckDBErrorReport,
+  DuckDBStartErrorCode,
+} from './types';
 
 /**
  * Thrown when DuckDB does not start: on the server or in Node (`not-in-browser`), for a bundle
@@ -15,11 +29,41 @@ import { DuckDBErrorReport, DuckDBStartErrorCode } from './types';
  */
 export class DuckDBStartError extends DuckkitError<DuckDBStartErrorCode> {
   override readonly name = 'DuckDBStartError';
+
+  constructor(
+    code: DuckDBStartErrorCode,
+    message: string,
+    options?: ErrorOptions,
+  ) {
+    super(code, message, options);
+    markErrorPrototype(DuckDBStartError.prototype, DUCKDB_START_ERROR);
+  }
+}
+
+/**
+ * Whether a value is a {@link DuckDBStartError}, including errors from another copy of the library
+ * where `instanceof` fails.
+ */
+export function isDuckDBStartError(value: unknown): value is DuckDBStartError {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    (value as { [DUCKDB_START_ERROR]?: unknown })[DUCKDB_START_ERROR] === true
+  );
+}
+
+/**
+ * Whether a value is an error from ngx-duckkit, narrowed to {@link AnyDuckkitError} so checking
+ * `error.code` gives access to subclass properties (`position`, `candidates`, `columns`, `issues`).
+ * Also works across copies of the library where `instanceof` fails.
+ */
+export function isDuckkitError(value: unknown): value is AnyDuckkitError {
+  return isCoreDuckkitError(value);
 }
 
 /** `thrown` as a {@link DuckDBStartError}: as it is if it is one, otherwise as the cause of a `start-failed`. */
 export function toStartError(thrown: unknown): DuckDBStartError {
-  return thrown instanceof DuckDBStartError
+  return isDuckDBStartError(thrown)
     ? thrown
     : new DuckDBStartError(DUCKKIT_ERROR_CODE.START_FAILED, messageOf(thrown), {
         cause: thrown,
@@ -76,12 +120,25 @@ export class SqlQueryError extends DuckkitError<
   ) {
     const report = readReport(reasonOf(cause), query, prefix);
     super(DUCKKIT_ERROR_CODE.QUERY_FAILED, report.message, { cause });
+    markErrorPrototype(SqlQueryError.prototype, SQL_QUERY_ERROR);
     this.kind = report.kind;
     this.subtype = report.subtype;
     this.position = report.position;
     this.identifier = report.identifier;
     this.candidates = report.candidates;
   }
+}
+
+/**
+ * Whether a value is a {@link SqlQueryError}, including errors from another copy of the library
+ * where `instanceof` fails.
+ */
+export function isSqlQueryError(value: unknown): value is SqlQueryError {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    (value as { [SQL_QUERY_ERROR]?: unknown })[SQL_QUERY_ERROR] === true
+  );
 }
 
 /** The message of an error from DuckDB, with what it means where that is hard to tell. */

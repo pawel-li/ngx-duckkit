@@ -7,11 +7,12 @@ import type {
   SqlQueryInit,
 } from 'ngx-duckkit';
 
-/** Options for {@link provideDuckDBTesting}: those of `provideDuckDB()` that do not concern the browser. */
-export type DuckDBTestingOptions = Pick<
-  DuckDBOptions,
-  'tables' | 'init' | 'bigint'
->;
+/**
+ * Options for {@link provideDuckDBTesting}. `tables`, `init`, `bigint`, `log` and a local folder
+ * path in `extensions` are used. Browser-only options (`bundles`, `storage`, `config`, `logger`,
+ * `instantiate`) are accepted so apps can share one config object, and ignored.
+ */
+export type DuckDBTestingOptions = DuckDBOptions;
 
 /**
  * Says which queries a test means. White space does not count, neither in a string nor in a query.
@@ -150,6 +151,7 @@ export interface NodeBuiltins {
   path: {
     dirname(path: string): string;
     join(...paths: string[]): string;
+    resolve(...paths: string[]): string;
   };
   fs: {
     existsSync(path: string): boolean;
