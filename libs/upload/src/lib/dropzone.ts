@@ -1,6 +1,8 @@
 import {
   DOCUMENT,
   Directive,
+  computed,
+  effect,
   inject,
   input,
   output,
@@ -45,9 +47,15 @@ export class DkDropzone {
 
   readonly #dragging = signal(false);
   /** Whether files are being dragged over the element. */
-  readonly dragging = this.#dragging.asReadonly();
+  readonly dragging = computed(() => !this.disabled() && this.#dragging());
 
   readonly #document = inject(DOCUMENT);
+
+  constructor() {
+    effect(() => {
+      if (this.disabled()) this.#dragging.set(false);
+    });
+  }
 
   /** Opens the browser's file picker. Call it from a click or a key press, or it stays closed. */
   open(): void {
@@ -57,7 +65,9 @@ export class DkDropzone {
     picker.type = 'file';
     picker.accept = this.accept();
     picker.multiple = this.multiple();
-    picker.addEventListener('change', () => this.#take(picker.files));
+    picker.addEventListener('change', () => {
+      if (!this.disabled()) this.#take(picker.files);
+    });
     picker.click();
   }
 

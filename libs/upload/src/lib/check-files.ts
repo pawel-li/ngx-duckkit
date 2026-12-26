@@ -48,7 +48,8 @@ function isAccepted(file: File, accept: string): boolean {
     types.includes('*/*') ||
     types.includes('*') ||
     types.some((type) => {
-      if (type.startsWith('.')) return name.endsWith(type);
+      if (type.startsWith('.'))
+        return name.length > type.length && name.endsWith(type);
       if (type.endsWith('/*')) return mime.startsWith(type.slice(0, -1));
       return mime === type;
     })

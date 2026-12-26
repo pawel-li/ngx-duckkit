@@ -1,4 +1,4 @@
-import { DuckDBTableFormat } from 'ngx-duckkit';
+import type { DuckDBTableFormat } from 'ngx-duckkit';
 
 /** File extensions, lower case and with their dot, and the DuckDB function that reads each. */
 export type FileReaders = Readonly<Record<string, string>>;
@@ -16,7 +16,7 @@ export const FILE_READERS: FileReaders = {
 
 /** The part of a file name from its last dot, in lower case. Empty when there is none. */
 export function extensionOf(fileName: string): string {
-  return /[^.](\.[^.]+)$/.exec(fileName)?.[1].toLowerCase() ?? '';
+  return /[\s\S](\.[^.]+)$/.exec(fileName)?.[1].toLowerCase() ?? '';
 }
 
 /** A table name for a file: `Q1 Sales (final).csv` gives `q1_sales_final`. */
