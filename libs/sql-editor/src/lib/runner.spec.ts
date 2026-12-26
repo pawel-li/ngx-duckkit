@@ -799,4 +799,81 @@ describe('sqlRunner', () => {
   it('needs an injection context, or an injector', () => {
     expect(() => sqlRunner()).toThrow(/injection context/);
   });
+
+  describe('query(), toFile(), keepPrevious and readSchema()', () => {
+    it('tracks query(), exports full rows including temp tables, and rejects invalid states', async () => {
+      const runner = create(() => 1);
+      expect(runner.query()).toBeUndefined();
+      await expect(runner.toFile('out.csv')).rejects.toThrow(/Run a query/);
+
+      runner.run("INSERT INTO ducks VALUES ('Teal'), ('Mallard')");
+      await settled();
+      expect(runner.query()).toBe(
+        "INSERT INTO ducks VALUES ('Teal'), ('Mallard')",
+      );
+      await expect(runner.toFile('out.csv')).rejects.toThrow(/returns rows/);
+
+      runner.run(
+        'CREATE TEMP TABLE picked AS SELECT name FROM ducks ORDER BY name; SELECT name FROM picked',
+      );
+      await settled();
+      expect(runner.query()).toBe('SELECT name FROM picked');
+      expect(runner.rows.value()).toEqual([{ name: 'Mallard' }]);
+      expect(runner.limited()).toBe(true);
+
+      const file = await runner.toFile('picked.csv');
+      expect(file.name).toBe('picked.csv');
+      const text = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(reader.error);
+        reader.readAsText(file);
+      });
+      expect(text).toBe('name\nMallard\nTeal\n');
+    });
+
+    it('keeps previous rows, columns, and limited while loading when keepPrevious is true', async () => {
+      const runner = TestBed.runInInjectionContext(() =>
+        sqlRunner({ limit: () => 1, keepPrevious: true }),
+      );
+      runner.run('SELECT i FROM range(3) t(i)');
+      await settled();
+      expect(runner.rows.value()).toEqual([{ i: 0 }]);
+      expect(runner.columns()).toEqual([{ name: 'i', type: 'number' }]);
+      expect(runner.limited()).toBe(true);
+
+      runner.run("SELECT 'duck' AS name");
+      expect(runner.rows.isLoading()).toBe(true);
+      expect(runner.rows.value()).toEqual([{ i: 0 }]);
+      expect(runner.columns()).toEqual([{ name: 'i', type: 'number' }]);
+      expect(runner.limited()).toBe(true);
+
+      await settled();
+      expect(runner.rows.value()).toEqual([{ name: 'duck' }]);
+      expect(runner.columns()).toEqual([{ name: 'name', type: 'string' }]);
+      expect(runner.limited()).toBe(false);
+
+      runner.run("SELECT 'other' AS other");
+      TestBed.tick();
+      runner.cancel();
+      expect(runner.rows.status()).toBe('idle');
+      expect(runner.rows.value()).toBeUndefined();
+      expect(runner.columns()).toEqual([]);
+      expect(runner.limited()).toBe(false);
+    });
+
+    it('returns undefined from readSchema() before opening and reads temp tables once open', async () => {
+      const runner = create();
+      const abort = new AbortController();
+      await expect(
+        runner.readSchema(sql`SELECT 1 AS ok`, abort.signal),
+      ).resolves.toBeUndefined();
+
+      runner.run('CREATE TEMP TABLE temp_ducks AS SELECT 42 AS n');
+      await settled();
+      await expect(
+        runner.readSchema(sql`SELECT n FROM temp_ducks`, abort.signal),
+      ).resolves.toEqual([{ n: 42 }]);
+    });
+  });
 });
