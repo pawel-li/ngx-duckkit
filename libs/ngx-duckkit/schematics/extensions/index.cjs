@@ -1,3 +1,4 @@
+const { existsSync } = require('node:fs');
 const { createRequire } = require('node:module');
 const { dirname, join } = require('node:path');
 
@@ -8,26 +9,36 @@ const FILE = /\/([^/]+)\/([^/]+)\/(\w+)\.duckdb_extension\.wasm$/;
 // download from extensions.duckdb.org. They fit one version of DuckDB, so run it again, without
 // names, after an upgrade: it replaces the files that are there.
 exports.extensions =
-  ({ names, path = 'public/duckdb/extensions' }) =>
+  ({ names, path = 'public/duckdb/extensions', force = false }) =>
   async (tree, context) => {
-    const { version, platform } = await installedDuckDB();
+    const { version, platforms } = await installedDuckDB();
     const found = [];
     tree.getDir(path).visit((file) => {
       const [, ofVersion, ofPlatform, name] = FILE.exec(file) ?? [];
-      const fits = ofVersion === version && ofPlatform === platform;
+      const fits = ofVersion === version && platforms.includes(ofPlatform);
       if (name) found.push({ file, name, fits });
     });
 
+    const extensionNames = wanted(names, found);
+    const targets = [];
+    for (const platform of platforms) {
+      for (const name of extensionNames) {
+        const rel = `${version}/${platform}/${name}.duckdb_extension.wasm`;
+        const dest = `${path}/${rel}`;
+        if (!force && tree.exists(dest)) continue;
+        targets.push({ rel, dest, name });
+      }
+    }
+
     const files = await Promise.all(
-      wanted(names, found).map(async (name) => {
-        const file = `${version}/${platform}/${name}.duckdb_extension.wasm`;
-        const response = await fetch(`${SOURCE}/${file}`);
+      targets.map(async ({ rel, dest, name }) => {
+        const response = await fetch(`${SOURCE}/${rel}`);
         if (!response.ok) {
           throw new Error(
-            `${SOURCE}/${file} gave HTTP ${response.status}. Is "${name}" an extension of DuckDB ${version}?`,
+            `${SOURCE}/${rel} gave HTTP ${response.status}. Is "${name}" an extension of DuckDB ${version}?`,
           );
         }
-        return [`${path}/${file}`, Buffer.from(await response.arrayBuffer())];
+        return [dest, Buffer.from(await response.arrayBuffer())];
       }),
     );
 
@@ -57,7 +68,7 @@ function wanted(names, found) {
   return given;
 }
 
-/** The version and the platform of the DuckDB in node_modules, as it says itself. */
+/** The version and the platforms of the DuckDB in node_modules, as it says itself. */
 async function installedDuckDB() {
   const requireFrom = createRequire(join(process.cwd(), 'package.json'));
   let build;
@@ -71,8 +82,9 @@ async function installedDuckDB() {
     );
   }
   const duckdb = requireFrom(build);
+  const dist = dirname(build);
   const bundle = (name) => ({
-    mainModule: join(dirname(build), `duckdb-${name}.wasm`),
+    mainModule: join(dist, `duckdb-${name}.wasm`),
     mainWorker: '',
   });
   const db = await duckdb.createDuckDB(
@@ -88,5 +100,8 @@ async function installedDuckDB() {
       'SELECT library_version AS version, platform FROM pragma_version(), pragma_platform()',
     )
     .toArray();
-  return { version, platform };
+  const hasMvp = existsSync(join(dist, 'duckdb-mvp.wasm'));
+  const platforms =
+    hasMvp && platform === 'wasm_eh' ? ['wasm_eh', 'wasm_mvp'] : [platform];
+  return { version, platforms };
 }

@@ -3,7 +3,9 @@ import {
   SchematicTestRunner,
   UnitTestTree,
 } from '@angular-devkit/schematics/testing';
-import { join } from 'node:path';
+import { existsSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
 import {
   afterEach,
   beforeAll,
@@ -23,6 +25,14 @@ const COLLECTION = join(
   'libs/ngx-duckkit/schematics/collection.json',
 );
 const FOLDER = 'public/duckdb/extensions';
+const DUCKDB_DIST = dirname(
+  createRequire(import.meta.url).resolve(
+    '@duckdb/duckdb-wasm/dist/duckdb-node-blocking.cjs',
+  ),
+);
+const PLATFORMS = existsSync(join(DUCKDB_DIST, 'duckdb-mvp.wasm'))
+  ? ['wasm_eh', 'wasm_mvp']
+  : ['wasm_eh'];
 
 describe('ng generate ngx-duckkit:extensions', () => {
   /** The version of the DuckDB in node_modules. */
@@ -35,8 +45,23 @@ describe('ng generate ngx-duckkit:extensions', () => {
       options,
       app,
     );
-  const file = (name: string, of = version, folder = FOLDER) =>
-    `/${folder}/${of}/wasm_eh/${name}.duckdb_extension.wasm`;
+  const file = (
+    name: string,
+    of = version,
+    folder = FOLDER,
+    platform = 'wasm_eh',
+  ) => `/${folder}/${of}/${platform}/${name}.duckdb_extension.wasm`;
+  const filesFor = (names: string[], of = version, folder = FOLDER) =>
+    PLATFORMS.flatMap((platform) =>
+      names.map((name) => file(name, of, folder, platform)),
+    ).sort();
+  const urlsFor = (names: string[], of = version) =>
+    PLATFORMS.flatMap((platform) =>
+      names.map(
+        (name) =>
+          `https://extensions.duckdb.org/${of}/${platform}/${name}.duckdb_extension.wasm`,
+      ),
+    ).sort();
 
   beforeAll(async () => {
     version = (await startBlockingDuckDB()).getVersion();
@@ -61,12 +86,9 @@ describe('ng generate ngx-duckkit:extensions', () => {
   it('puts the readers of Parquet and JSON in the app, where the DuckDB that is installed looks', async () => {
     const result = await generate();
 
-    expect(result.files.sort()).toEqual([file('json'), file('parquet')]);
+    expect(result.files.sort()).toEqual(filesFor(['json', 'parquet']));
     expect(result.readText(file('parquet'))).toBe(`parquet for ${version}`);
-    expect(downloads.sort()).toEqual([
-      `https://extensions.duckdb.org/${version}/wasm_eh/json.duckdb_extension.wasm`,
-      `https://extensions.duckdb.org/${version}/wasm_eh/parquet.duckdb_extension.wasm`,
-    ]);
+    expect(downloads.sort()).toEqual(urlsFor(['json', 'parquet']));
   });
 
   it('takes other names, and another folder', async () => {
@@ -74,41 +96,56 @@ describe('ng generate ngx-duckkit:extensions', () => {
       names: 'icu, json',
       path: 'projects/admin/public/ext',
     });
-    expect(result.files.sort()).toEqual([
-      file('icu', version, 'projects/admin/public/ext'),
-      file('json', version, 'projects/admin/public/ext'),
-    ]);
+    expect(result.files.sort()).toEqual(
+      filesFor(['icu', 'json'], version, 'projects/admin/public/ext'),
+    );
   });
 
   it('keeps the others when it adds one', async () => {
     app = await generate();
     const result = await generate({ names: 'icu' });
-    expect(result.files.sort()).toEqual([
-      file('icu'),
-      file('json'),
-      file('parquet'),
-    ]);
+    expect(result.files.sort()).toEqual(filesFor(['icu', 'json', 'parquet']));
   });
 
   it('replaces the files of another version by the same ones for this one', async () => {
     app.create(file('icu', 'v1.0.0'), 'old');
     app.create(file('parquet', 'v1.0.0'), 'old');
+    app.create(file('parquet', version, FOLDER, 'wasm_old'), 'old');
     app.create(`/${FOLDER}/README.md`, 'mine');
     const result = await generate();
 
-    expect(result.files.sort()).toEqual([
-      `/${FOLDER}/README.md`,
-      file('icu'),
-      file('parquet'),
-    ]);
+    expect(result.files.sort()).toEqual(
+      [`/${FOLDER}/README.md`, ...filesFor(['icu', 'parquet'])].sort(),
+    );
     expect(result.readText(file('icu'))).toBe(`icu for ${version}`);
   });
 
-  it('downloads the files again that are there', async () => {
-    app.create(file('icu'), 'damaged');
+  it('skips files that are already present for the installed version and platforms', async () => {
+    app.create(file('icu'), 'existing');
     const result = await generate();
-    expect(result.files).toEqual([file('icu')]);
+
+    expect(result.files.sort()).toEqual(filesFor(['icu']));
+    expect(result.readText(file('icu'))).toBe('existing');
+    const missingPlatforms = PLATFORMS.filter(
+      (platform) => platform !== 'wasm_eh',
+    );
+    expect(downloads.sort()).toEqual(
+      missingPlatforms
+        .map(
+          (platform) =>
+            `https://extensions.duckdb.org/${version}/${platform}/icu.duckdb_extension.wasm`,
+        )
+        .sort(),
+    );
+  });
+
+  it('re-downloads existing files when --force is passed', async () => {
+    app.create(file('icu'), 'damaged');
+    const result = await generate({ force: true });
+
+    expect(result.files.sort()).toEqual(filesFor(['icu']));
     expect(result.readText(file('icu'))).toBe(`icu for ${version}`);
+    expect(downloads.sort()).toEqual(urlsFor(['icu']));
   });
 
   it('changes nothing when one does not download, and says which', async () => {

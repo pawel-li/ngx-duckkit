@@ -13,6 +13,11 @@
       "type": "string",
       "description": "The folder to put them in, from the workspace root.",
       "default": "public/duckdb/extensions"
+    },
+    "force": {
+      "type": "boolean",
+      "description": "Download extensions again even when they already exist for the installed DuckDB version.",
+      "default": false
     }
   }
 }

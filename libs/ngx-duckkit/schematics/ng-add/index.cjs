@@ -34,14 +34,21 @@ exports.ngAdd =
       );
     }
     const folder = `${app.root ? `${app.root}/` : ''}public`;
+    const beforeManifest = tree.exists('package.json')
+      ? tree.readText('package.json')
+      : '';
+    const existing = provides(tree, app);
 
     return chain([
       addDependency(DUCKDB, duckdbVersion(tree), {
         existing: ExistingBehavior.Skip,
         install: InstallBehavior.None,
       }),
-      provides(tree, app)
-        ? () => context.logger.info(alreadyThere(name, selfHost))
+      existing.found
+        ? () =>
+            context.logger.info(
+              alreadyThere(name, selfHost, existing.selfHosted),
+            )
         : addRootProvider(name, ({ code, external }) => {
             const provide = external('provideDuckDB', 'ngx-duckkit');
             if (!selfHost) return code`${provide}()`;
@@ -49,17 +56,23 @@ exports.ngAdd =
             return code`${provide}({ bundles: ${bundles}('duckdb/'), extensions: 'duckdb/extensions/' })`;
           }),
       selfHost ? serveDuckDB(name, folder) : noop(),
-      () => {
-        const installed = context.addTask(new NodePackageInstallTask());
+      (currentTree, taskContext) => {
+        const afterManifest = currentTree.exists('package.json')
+          ? currentTree.readText('package.json')
+          : '';
+        const installed =
+          beforeManifest !== afterManifest
+            ? taskContext.addTask(new NodePackageInstallTask())
+            : undefined;
         if (selfHost) {
           const extensions = { path: `${folder}/duckdb/extensions` };
           // It asks the DuckDB that is installed for its version.
-          context.addTask(
+          taskContext.addTask(
             new RunSchematicTask('ngx-duckkit', 'extensions', extensions),
-            [installed],
+            installed ? [installed] : [],
           );
         }
-        context.logger.info(`Next, load your data: ${DOCS}`);
+        taskContext.logger.info(`Next, load your data: ${DOCS}`);
       },
     ]);
   };
@@ -70,20 +83,47 @@ function firstApp(projects) {
   return undefined;
 }
 
-/** Whether the app has it, as when this runs again. */
+/** Whether the app has provideDuckDB(), and whether it already configures self-hosted bundles and extensions. */
 function provides(tree, { root, sourceRoot = `${root}/src` }) {
   let found = false;
+  let selfHosted = false;
   tree.getDir(sourceRoot).visit((file) => {
-    if (!found && file.endsWith('.ts') && !file.endsWith('.spec.ts'))
-      found = tree.readText(file).includes('provideDuckDB(');
+    if (!file.endsWith('.ts') || file.endsWith('.spec.ts')) return;
+    const text = tree.readText(file);
+    let from = 0;
+    for (;;) {
+      const at = text.indexOf('provideDuckDB(', from);
+      if (at < 0) break;
+      found = true;
+      const args = callArguments(text, at + 'provideDuckDB('.length);
+      if (
+        /\bbundles(?:\s*:|\s*[,}])/.test(args) &&
+        /\bextensions(?:\s*:|\s*[,}])/.test(args)
+      )
+        selfHosted = true;
+      from = at + 'provideDuckDB('.length;
+    }
   });
-  return found;
+  return { found, selfHosted };
 }
 
-function alreadyThere(name, selfHost) {
-  const options = selfHost
-    ? ` Give it { bundles: selfHostedBundles('duckdb/'), extensions: 'duckdb/extensions/' }.`
-    : '';
+function callArguments(text, start) {
+  let depth = 1;
+  for (let i = start; i < text.length; i += 1) {
+    if (text[i] === '(') depth += 1;
+    else if (text[i] === ')') {
+      depth -= 1;
+      if (depth === 0) return text.slice(start, i);
+    }
+  }
+  return text.slice(start);
+}
+
+function alreadyThere(name, selfHost, selfHosted) {
+  const options =
+    selfHost && !selfHosted
+      ? ` Give it { bundles: selfHostedBundles('duckdb/'), extensions: 'duckdb/extensions/' }.`
+      : '';
   return `${name} has provideDuckDB() already.${options}`;
 }
 
