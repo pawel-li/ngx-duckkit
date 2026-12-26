@@ -37,6 +37,7 @@ export function fromHttp(
   options: FromHttpOptions = {},
 ): DuckDBTableLoader {
   return async ({ signal, refresh }) => {
+    signal.throwIfAborted();
     const http = inject(HttpClient);
     const report =
       options.onProgress && reporter(url, options.onProgress, inject(Injector));
@@ -49,7 +50,22 @@ export function fromHttp(
     const { body, headers } = await new Promise<HttpResponse<ArrayBuffer>>(
       (resolve, reject) => {
         let thrown = false;
-        const request = http
+        let settled = false;
+        const subscription: { current: { unsubscribe(): void } | undefined } = {
+          current: undefined,
+        };
+        const onAbort = () => {
+          finish(() => reject(signal.reason));
+          subscription.current?.unsubscribe();
+        };
+        const finish = (settle: () => void) => {
+          if (settled) return;
+          settled = true;
+          signal.removeEventListener('abort', onAbort);
+          settle();
+        };
+        signal.addEventListener('abort', onAbort, { once: true });
+        subscription.current = http
           .get(url, {
             ...get,
             observe: 'events',
@@ -57,22 +73,24 @@ export function fromHttp(
           })
           .subscribe({
             next: (event) => {
-              if (thrown) return;
+              if (thrown || settled) return;
               try {
                 report?.(event);
-                if (event.type === HttpEventType.Response) resolve(event);
+                if (event.type === HttpEventType.Response)
+                  finish(() => resolve(event));
               } catch (error) {
                 thrown = true;
-                reject(error);
+                finish(() => reject(error));
                 // Not at once: an interceptor may answer before there is a `request`.
-                queueMicrotask(() => request.unsubscribe());
+                queueMicrotask(() => subscription.current?.unsubscribe());
               }
             },
-            error: reject,
+            error: (error: unknown) => finish(() => reject(error)),
             // Nothing came, as when an interceptor returns EMPTY. No effect after a response.
-            complete: () => reject(new Error('the request gave no response.')),
+            complete: () =>
+              finish(() => reject(new Error('the request gave no response.'))),
           });
-        signal.addEventListener('abort', () => request.unsubscribe());
+        if (settled) subscription.current.unsubscribe();
       },
     );
     // A copy, as the bytes move to the worker, and an interceptor may keep the response. A

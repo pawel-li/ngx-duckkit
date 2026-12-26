@@ -121,7 +121,7 @@ function shapeIn(
 
 /** Takes the kind of one more value into the shape. */
 function look(shape: ValueShape, given: unknown): void {
-  const value = plainOf(given);
+  const value = plainOf(given, shape);
   const kind = kindOf(value, shape);
   if (!kind) return;
   if (shape.kind !== kind) shape.kind = widerKind(shape, kind);
@@ -160,11 +160,19 @@ function widerKind(shape: ValueShape, kind: ValueKind): ValueKind {
 }
 
 /** What an object of a class gives for JSON, as one for money or a day does. */
-function plainOf(value: unknown): unknown {
+function plainOf(value: unknown, shape?: ValueShape, depth = 0): unknown {
   if (typeof value !== 'object' || value === null || value instanceof Date)
     return value;
+  if (depth > MAX_DEPTH)
+    throw new TypeError(
+      shape
+        ? `${placeOf(shape.column, shape.path)} objects without end, or more than ${MAX_DEPTH} toJSON() calls in one another.`
+        : 'a value has toJSON() calls without end.',
+    );
   const { toJSON } = value as { toJSON?: unknown };
-  return typeof toJSON === 'function' ? plainOf(toJSON.call(value)) : value;
+  if (typeof toJSON !== 'function') return value;
+  const next: unknown = toJSON.call(value);
+  return next === value ? value : plainOf(next, shape, depth + 1);
 }
 
 /** The kind of a value, or `undefined` for `NULL`. */
@@ -233,7 +241,7 @@ function typeOf({ kind, item, fields }: ValueShape): string {
 
 /** A value as it is in a line of the file. */
 function fieldOf(given: unknown, shape: ValueShape): string {
-  const value = plainOf(given);
+  const value = plainOf(given, shape);
   if (typeof value === 'string') return quoted(value);
   const { column, type } = shape;
   const isNested =
@@ -263,7 +271,7 @@ function fractionIn(value: unknown): number | undefined {
 }
 
 /** A value as DuckDB casts it from text. */
-function textOf(value: unknown, shape: ValueShape): string {
+function textOf(value: unknown, shape: ValueShape, depth = 0): string {
   switch (kindOf(value, shape)) {
     case undefined:
       return 'NULL';
@@ -277,10 +285,19 @@ function textOf(value: unknown, shape: ValueShape): string {
         : date.toISOString().replace(/^\+0*/, '');
     }
     case 'list':
-      return `[${(value as unknown[]).map((item) => nestedText(item, shape)).join(', ')}]`;
+      if (depth > MAX_DEPTH)
+        throw new TypeError(
+          `the column "${shape.column}" has objects without end, or more than ${MAX_DEPTH} in one another.`,
+        );
+      return `[${(value as unknown[]).map((item) => nestedText(item, shape, depth + 1)).join(', ')}]`;
     case 'struct': {
+      if (depth > MAX_DEPTH)
+        throw new TypeError(
+          `the column "${shape.column}" has objects without end, or more than ${MAX_DEPTH} in one another.`,
+        );
       const fields = Object.entries(value as object).map(
-        ([name, field]) => `${nestedQuoted(name)}: ${nestedText(field, shape)}`,
+        ([name, field]) =>
+          `${nestedQuoted(name)}: ${nestedText(field, shape, depth + 1)}`,
       );
       return `{${fields.join(', ')}}`;
     }
@@ -289,9 +306,9 @@ function textOf(value: unknown, shape: ValueShape): string {
   }
 }
 
-function nestedText(given: unknown, shape: ValueShape): string {
-  const value = plainOf(given);
-  const text = textOf(value, shape);
+function nestedText(given: unknown, shape: ValueShape, depth = 0): string {
+  const value = plainOf(given, shape);
+  const text = textOf(value, shape, depth);
   return typeof value === 'string' || (value instanceof Date && text !== 'NULL')
     ? nestedQuoted(text)
     : text;

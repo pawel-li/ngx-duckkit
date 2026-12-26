@@ -986,6 +986,144 @@ describe('instantiateDuckDB', () => {
     });
     expect(workers).toEqual([]);
   });
+
+  describe('when destroyed during startup', () => {
+    it('leaves the tab and starts no worker when destroyed during tabs.join()', async () => {
+      const destroyed = new AbortController();
+      const leave = vi.fn();
+      const open = vi.fn();
+      let resolveJoin!: (tab: unknown) => void;
+      const tabs = {
+        join: vi.fn(
+          () =>
+            new Promise((resolve) => {
+              resolveJoin = resolve;
+            }),
+        ),
+      };
+      const started = startDuckDB(
+        {
+          bundles: selfHostedBundles(),
+          storage: { open: vi.fn(), tabs } as unknown as DuckDBStorage,
+        },
+        undefined,
+        destroyed.signal,
+      );
+      await vi.waitFor(() => expect(tabs.join).toHaveBeenCalled());
+      const reason = new Error('destroyed');
+      destroyed.abort(reason);
+      await expect(started).rejects.toMatchObject({ cause: reason });
+      resolveJoin({
+        leave,
+        open,
+        attach: vi.fn(),
+        leaving: new AbortController(),
+      });
+      await new Promise((resolve) => setTimeout(resolve));
+      expect(leave).toHaveBeenCalledTimes(1);
+      expect(open).not.toHaveBeenCalled();
+      expect(workers).toEqual([]);
+    });
+
+    it('terminates the worker and leaves the tab when destroyed during storage.open()', async () => {
+      const destroyed = new AbortController();
+      const leave = vi.fn();
+      const openTab = vi.fn();
+      const tabs = {
+        join: vi.fn(async () => ({
+          leave,
+          open: openTab,
+          attach: vi.fn(),
+          leaving: new AbortController(),
+        })),
+      };
+      const openStorage = vi.fn(() => new Promise<void>(() => undefined));
+      const started = startDuckDB(
+        {
+          bundles: selfHostedBundles(),
+          storage: { open: openStorage, tabs } as unknown as DuckDBStorage,
+        },
+        undefined,
+        destroyed.signal,
+      );
+      await vi.waitFor(() => expect(openStorage).toHaveBeenCalled());
+      const reason = new Error('destroyed');
+      destroyed.abort(reason);
+      await expect(started).rejects.toMatchObject({ cause: reason });
+      expect(workers[0].terminated).toBe(true);
+      expect(leave).toHaveBeenCalledTimes(1);
+      expect(openTab).not.toHaveBeenCalled();
+    });
+
+    it('terminates the worker when destroyed during db.open()', async () => {
+      const destroyed = new AbortController();
+      silentOn = 'OPEN';
+      const started = startDuckDB(
+        {
+          bundles: selfHostedBundles(),
+          config: { path: 'opfs://orders.db' },
+        },
+        undefined,
+        destroyed.signal,
+      );
+      await vi.waitFor(() =>
+        expect(workers[0]?.messages.some((m) => m.type === 'OPEN')).toBe(true),
+      );
+      const reason = new Error('destroyed');
+      destroyed.abort(reason);
+      await expect(started).rejects.toMatchObject({ cause: reason });
+      expect(workers[0].terminated).toBe(true);
+    });
+
+    it('terminates the worker when destroyed during extension setup', async () => {
+      const destroyed = new AbortController();
+      const connect = vi
+        .spyOn(AsyncDuckDB.prototype, 'connect')
+        .mockImplementation(
+          async () =>
+            ({
+              query: () => new Promise(() => undefined),
+              close: async () => undefined,
+            }) as never,
+        );
+      const started = startDuckDB(
+        { bundles: selfHostedBundles(), extensions: 'ext' },
+        undefined,
+        destroyed.signal,
+      );
+      await vi.waitFor(() => expect(connect).toHaveBeenCalled());
+      const reason = new Error('destroyed');
+      destroyed.abort(reason);
+      await expect(started).rejects.toMatchObject({ cause: reason });
+      expect(workers[0].terminated).toBe(true);
+    });
+
+    it('still calls tab.leave() and preserves the original error if db.terminate() throws', async () => {
+      const leave = vi.fn();
+      const tabs = {
+        join: vi.fn(async () => ({
+          leave,
+          open: vi.fn(),
+          attach: vi.fn(),
+          leaving: new AbortController(),
+        })),
+      };
+      const original = new DuckDBStartError('storage-in-use', 'locked');
+      vi.spyOn(AsyncDuckDB.prototype, 'terminate').mockRejectedValue(
+        new Error('terminate failed'),
+      );
+      await expect(
+        startDuckDB({
+          bundles: selfHostedBundles(),
+          storage: {
+            open: () => Promise.reject(original),
+            tabs,
+          } as unknown as DuckDBStorage,
+        }),
+      ).rejects.toBe(original);
+      expect(leave).toHaveBeenCalledTimes(1);
+    });
+  });
 });
 
 describe('selfHostedBundles', () => {

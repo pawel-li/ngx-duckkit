@@ -1,4 +1,4 @@
-import { toSqlQuery } from '../../core/sql/sql';
+import { sql, toSqlQuery } from '../../core/sql/sql';
 import { SqlQueryError, reasonOf } from './errors';
 
 describe('reasonOf', () => {
@@ -60,6 +60,36 @@ describe('SqlQueryError', () => {
     expect(error.position).toBe(0);
     expect(error.message).toBe(
       'Parser Error: syntax error\n\nLINE 1: \n        ^',
+    );
+  });
+
+  it('does not throw when mapping a position for a query with a quoted parameter', () => {
+    const query = sql`SELECT '${1}'`;
+    const cause = new Error(
+      JSON.stringify({
+        exception_type: 'Parser',
+        exception_message: 'syntax error',
+        position: '5',
+      }),
+    );
+    const error = new SqlQueryError(query, cause);
+    expect(error.position).toBeUndefined();
+    expect(error.message).toBe('Parser Error: syntax error');
+  });
+
+  it('clamps an out-of-range pointer position to the end of the text', () => {
+    const query = toSqlQuery('SELECT 1');
+    const cause = new Error(
+      JSON.stringify({
+        exception_type: 'Parser',
+        exception_message: 'syntax error',
+        position: '999',
+      }),
+    );
+    const error = new SqlQueryError(query, cause);
+    expect(error.position).toBe(query.text.length);
+    expect(error.message).toBe(
+      'Parser Error: syntax error\n\nLINE 1: SELECT 1\n                ^',
     );
   });
 });

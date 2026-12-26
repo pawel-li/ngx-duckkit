@@ -110,6 +110,7 @@ function checked(value: unknown): SqlParam {
 function problemOf(value: unknown): string | undefined {
   if (typeof value === 'function')
     return 'A function is not a value for SQL. If it is a signal, call it, as in ${region()}.';
+  if (typeof value === 'symbol') return 'A symbol is not a value for SQL.';
   if (isSqlQuery(value))
     return 'A list of values has a query in it. Join queries with sqlJoin().';
   if (Array.isArray(value))
@@ -118,10 +119,16 @@ function problemOf(value: unknown): string | undefined {
   if (value instanceof Uint8Array) return undefined;
 
   // JSON has a text for a Date, and for what an app may have in its place, such as a Moment.
-  const json = 'toJSON' in value ? (value as Date).toJSON() : value;
+  const { toJSON } = value as { toJSON?: unknown };
+  const json: unknown =
+    typeof toJSON === 'function' ? toJSON.call(value) : value;
   if (json === null)
     return 'A Date in the query is invalid. If there is no date, pass null.';
-  if (typeof json === 'object')
+  if (
+    typeof json === 'object' ||
+    typeof json === 'function' ||
+    typeof json === 'symbol'
+  )
     return 'An object is not a value for SQL. Pass one of its properties, or JSON.stringify() it.';
   return undefined;
 }

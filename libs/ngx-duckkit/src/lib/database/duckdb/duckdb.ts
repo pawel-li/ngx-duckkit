@@ -500,11 +500,13 @@ export class DuckDB {
 
   /** Refreshes a table from an earlier visit, once the browser is online. */
   async #refreshOld(table: string, signals: AbortSignals): Promise<void> {
+    let onOnline: (() => void) | undefined;
     try {
       if (!navigator.onLine) {
-        const online = new Promise((resolve) =>
-          addEventListener('online', resolve, { once: true }),
-        );
+        const online = new Promise<void>((resolve) => {
+          onOnline = () => resolve();
+          addEventListener('online', onOnline, { once: true });
+        });
         await abortable(online, signals);
       }
       await this.#refresher.refresh(table, { ifOld: true });
@@ -517,6 +519,8 @@ export class DuckDB {
         this.#zone.run(() =>
           this.#injector.get(ErrorHandler).handleError(error),
         );
+    } finally {
+      if (onOnline) removeEventListener('online', onOnline);
     }
   }
 

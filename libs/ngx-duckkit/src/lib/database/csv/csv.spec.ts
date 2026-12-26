@@ -141,6 +141,15 @@ describe('CSV options', () => {
       ).toThrow('not both');
     });
 
+    it('refuses function and symbol option values', () => {
+      expect(() => text({ delim: (() => ',') as unknown as string })).toThrow(
+        TypeError,
+      );
+      expect(() => text({ delim: Symbol(',') as unknown as string })).toThrow(
+        TypeError,
+      );
+    });
+
     it('has only names that DuckDB knows', async () => {
       const { duckdb } = setup([GOOD], { csv: EUROPEAN });
       const [{ names }] = await duckdb.query<{ names: string[] }>(
@@ -360,9 +369,11 @@ describe('CSV options', () => {
       const file = (n: string) => `id;n\n1;5\n2;${n}\n3;x\n`;
       const { duckdb, refresh } = setup(['id;n\n1;5\n', file('7,5')], {
         csv: { ...EUROPEAN, ignore_errors: true },
+        onRejectedRows: () => undefined,
       });
       await duckdb.query(sql`FROM ceny`);
       await expect(refresh()).rejects.toThrow('has whole numbers');
+      await expect(tablesLeft()).resolves.toEqual([]);
     });
 
     it('reads large whole numbers as they are, next to a row that it leaves out', async () => {
@@ -438,6 +449,18 @@ describe('CSV options', () => {
       await expect(rows()).resolves.toEqual([LODZ, ...change]);
       expect(told).toHaveLength(1);
     }, 30_000);
+
+    it('drops rejects tables when incremental merge fails on a NULL key', async () => {
+      const badChanges = `${HEADER};bad;1,0;02.02.2026\n`;
+      const { rows, refresh } = setup([windows1250(GOOD)], {
+        csv,
+        onRejectedRows: () => undefined,
+        incremental: changesOf(windows1250(badChanges), 'csv'),
+      });
+      await rows();
+      await expect(refresh()).rejects.toThrow();
+      await expect(tablesLeft()).resolves.toEqual([]);
+    });
   });
 
   describe('of tableResource()', () => {

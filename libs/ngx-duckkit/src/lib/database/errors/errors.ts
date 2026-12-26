@@ -148,9 +148,16 @@ function positionIn(
   position: unknown,
 ): number | undefined {
   if (!/^\d+$/.test(String(position))) return undefined;
-  const sent = toSentQuery(query);
-  const index = toIndex(prefix + sent.text, Number(position));
-  return sent.indexInQuery(Math.max(index - prefix.length, 0));
+  const offset = Number(position);
+  if (query.params.length === 0)
+    return Math.max(toIndex(prefix + query.text, offset) - prefix.length, 0);
+  try {
+    const sent = toSentQuery(query);
+    const index = toIndex(prefix + sent.text, offset);
+    return sent.indexInQuery(Math.max(index - prefix.length, 0));
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -170,9 +177,10 @@ function toIndex(text: string, position: number): number {
  */
 function pointer(text: string, position: number | undefined): string {
   if (position === undefined) return '';
-  const start = position === 0 ? 0 : text.lastIndexOf('\n', position - 1) + 1;
-  const end = text.indexOf('\n', position);
+  const at = Math.max(0, Math.min(position, text.length));
+  const start = at === 0 ? 0 : text.lastIndexOf('\n', at - 1) + 1;
+  const end = text.indexOf('\n', at);
   const line = text.slice(start, end < 0 ? undefined : end);
   const label = `LINE ${text.slice(0, start).split('\n').length}: `;
-  return `\n\n${label}${line}\n${' '.repeat(label.length + position - start)}^`;
+  return `\n\n${label}${line}\n${' '.repeat(label.length + at - start)}^`;
 }
