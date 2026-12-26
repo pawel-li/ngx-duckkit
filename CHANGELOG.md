@@ -1,4 +1,4 @@
-## 0.4.0 (2026-12-25)
+## 0.4.0 (2026-12-26)
 
 ### 🚀 Features
 
@@ -48,6 +48,19 @@
 - a text keeps the byte order mark at its start
 - values of many MB no longer break DuckDB
 - **sql-editor:** a join with two columns of the same name works without a `limit` too
+- the error of a query that starts with an empty line points at the right line ([931bd2f](https://github.com/pawel-li/ngx-duckkit/commit/931bd2f))
+- with a shared database, a write after a comment inside a comment does not run twice when the tab that runs DuckDB closes ([931bd2f](https://github.com/pawel-li/ngx-duckkit/commit/931bd2f))
+- with a shared database, the other tabs hear that the worker failed, and not that a tab closed ([3119184](https://github.com/pawel-li/ngx-duckkit/commit/3119184))
+- a `refresh()` that fails before it replaces the table keeps what `maxAge` and `incremental()` go by ([3119184](https://github.com/pawel-li/ngx-duckkit/commit/3119184))
+- `set()` works with `keepPrevious` before the first query runs ([3119184](https://github.com/pawel-li/ngx-duckkit/commit/3119184))
+- `tableResource()` makes its table again also when DuckDB restarts at once, or in a hidden tab ([907d9a7](https://github.com/pawel-li/ngx-duckkit/commit/907d9a7))
+- `validate: 'first'` sees when a schema changes a date or bytes ([5bfe913](https://github.com/pawel-li/ngx-duckkit/commit/5bfe913))
+- `fromHttp()` rejects at once when its load is aborted ([5bfe913](https://github.com/pawel-li/ngx-duckkit/commit/5bfe913))
+- DuckDB stops starting when its injector is destroyed meanwhile, and frees the database for other tabs ([5bfe913](https://github.com/pawel-li/ngx-duckkit/commit/5bfe913))
+- **schema-tree:** read the schema again after every restart of DuckDB, also in a hidden tab ([6afe704](https://github.com/pawel-li/ngx-duckkit/commit/6afe704))
+- **schema-tree:** a filter of only spaces does not say that nothing matches ([6afe704](https://github.com/pawel-li/ngx-duckkit/commit/6afe704))
+- **sql-editor:** no error about a lost transaction after one that a `COMMIT` or `ROLLBACK` has ended ([4976856](https://github.com/pawel-li/ngx-duckkit/commit/4976856))
+- **upload:** a dropzone that is disabled ignores a file picker that is still open, and does not look dragged over ([caff05e](https://github.com/pawel-li/ngx-duckkit/commit/caff05e))
 
 ### 🔥 Performance
 
@@ -69,6 +82,9 @@
 - After the worker failed, a query on a connection from `DuckDB.database()` rejects. Before, it never ended.
 - `refresh()` as the first call of all loads its table once, past the browser's cache. Before, it loaded it twice. A loader gets `refresh: true` in that start.
 - Without a `limit`, the SQL editor also shows a join with two columns of the same name, as `id` and `id_1`. A text that starts with a byte order mark keeps it.
+- A `limit` of `-1` in the SQL editor is now a `RangeError`, as other negative limits were. Before, it showed no rows.
+- The dropzone rejects a file whose whole name is an extension of `accept`, such as `.csv`.
+- A `symbol` in a query throws.
 
 ### ❤️ Thank You
 
