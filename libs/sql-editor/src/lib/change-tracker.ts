@@ -1,4 +1,4 @@
-import { DuckDB, SqlQueryError } from 'ngx-duckkit';
+import { DuckDB, isSqlQueryError } from 'ngx-duckkit';
 import { SqlStatement } from './statements';
 
 /**
@@ -55,8 +55,6 @@ export class ChangeTracker {
 
 function isRejected(error: unknown): boolean {
   return (
-    error instanceof SqlQueryError &&
-    error.kind !== undefined &&
-    error.kind !== 'FATAL'
+    isSqlQueryError(error) && error.kind !== undefined && error.kind !== 'FATAL'
   );
 }

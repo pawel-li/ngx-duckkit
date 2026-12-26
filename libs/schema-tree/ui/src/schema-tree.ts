@@ -117,14 +117,14 @@ export class DkSchemaTreeActions {
   template: `
     @if (filterable()) {
       <input
-        #filter
+        #filterInput
         type="search"
         data-slot="filter"
         [placeholder]="labels().filter"
         [attr.aria-label]="labels().filter"
         [class]="part('filter')"
-        [value]="filterText()"
-        (input)="filterText.set(filter.value)"
+        [value]="filter()"
+        (input)="filter.set(filterInput.value)"
       />
     }
     <div
@@ -132,7 +132,7 @@ export class DkSchemaTreeActions {
       #tree="dkTree"
       class="min-h-0 flex-1 overflow-auto"
       [attr.aria-label]="label() ?? labels().label"
-      [filter]="filterText()"
+      [filter]="filter()"
       [(selected)]="selected"
       [(expansion)]="expansion"
       (activated)="activated.emit($event)"
@@ -198,7 +198,7 @@ export class DkSchemaTreeActions {
     <div class="contents" aria-live="polite">
       @if (tree.items().length === 0) {
         <div data-slot="empty" [class]="part('empty')">
-          @if (filterText().trim(); as query) {
+          @if (filter().trim(); as query) {
             {{ labels().noMatch(query) }}
           } @else {
             <ng-content>{{ labels().empty }}</ng-content>
@@ -214,6 +214,8 @@ export class SchemaTree {
   readonly nodes = input.required<readonly SchemaNode[]>();
   readonly selected = model<string | undefined>(undefined);
   readonly expansion = model<Readonly<Record<string, boolean>>>({});
+  /** The filter query text when `filterable` is enabled. */
+  readonly filter = model('');
   /** Shows a field that filters the tree. */
   readonly filterable = input(false, { transform: booleanAttribute });
   /** Leaves out the database and the schema when there is only one. */
@@ -231,7 +233,6 @@ export class SchemaTree {
   readonly #locale = inject(LOCALE_ID).replaceAll('_', '-');
   protected readonly labels = inject(LABELS);
   protected readonly actions = contentChild(DkSchemaTreeActions);
-  protected readonly filterText = signal('');
   protected readonly shown = computed(() =>
     this.skipSingle() ? skipSingleParents(this.nodes()) : this.nodes(),
   );

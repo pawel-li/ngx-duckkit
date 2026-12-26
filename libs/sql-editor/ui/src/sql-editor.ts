@@ -15,7 +15,7 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import { EditorState } from '@codemirror/state';
+import { EditorState, Extension } from '@codemirror/state';
 import {
   DkEditor,
   SqlCompletion,
@@ -114,7 +114,7 @@ export function provideSqlEditorLabels(
       [error]="error()"
       [placeholder]="placeholder() ?? labels().placeholder"
       [label]="label() ?? labels().label"
-      [extensions]="phrases()"
+      [extensions]="editorExtensions()"
       [readOnly]="readOnly()"
       (run)="onRun($event)"
     ></div>
@@ -133,6 +133,8 @@ export class SqlEditor {
   readonly error = input<SqlEditorError | undefined>(undefined);
   readonly running = input(false, { transform: booleanAttribute });
   readonly readOnly = input(false, { transform: booleanAttribute });
+  /** Extra CodeMirror extensions, combined with the component's own phrases. */
+  readonly extensions = input<Extension>([]);
   /** In place of the ones in the labels. */
   readonly placeholder = input<string>();
   readonly label = input<string>();
@@ -155,12 +157,31 @@ export class SqlEditor {
       'Selection deleted': selectionDeleted,
     });
   });
+  protected readonly editorExtensions = computed<Extension>(() => [
+    this.phrases(),
+    this.extensions(),
+  ]);
   protected readonly root = computed(() =>
     twMerge(
       'flex min-h-40 flex-col overflow-hidden rounded-lg border border-border bg-background text-foreground',
       this.userClass(),
     ),
   );
+
+  /** Replaces the current selection with `text` and keeps the cursor right after it. */
+  insert(text: string): void {
+    this.editor().insert(text);
+  }
+
+  /** Moves keyboard focus into the editor. */
+  focus(): void {
+    this.editor().focus();
+  }
+
+  /** Emits the current selection or full query text through `run`. */
+  submit(): void {
+    this.editor().submit();
+  }
 
   /** The key does nothing while a query runs, as the button: held down, it would run on and on. */
   protected onRun(request: SqlRunRequest): void {

@@ -3,6 +3,7 @@ import {
   DUCKKIT_ERROR_CODE,
   DuckDB,
   DuckkitError,
+  QueryOptions,
   SqlColumn,
   SqlQuery,
   SqlQueryError,
@@ -130,6 +131,85 @@ export class SeparateConnection {
       }
       throw error;
     });
+  }
+
+  /** Whether a usable connection is currently open. */
+  get hasConnection(): boolean {
+    const opened = this.#opened;
+    return (
+      opened !== undefined &&
+      !opened.session.failure.aborted &&
+      !opened.session.destroyed.aborted
+    );
+  }
+
+  /**
+   * Writes the rows of `query` to a file using this connection, so temporary tables created in
+   * the session are visible.
+   */
+  toFile(
+    query: SqlQuery,
+    name: string,
+    { signal, timeout }: Pick<QueryOptions, 'signal' | 'timeout'> = {},
+  ): Promise<File> {
+    return this.#duckdb.withSession<File>(
+      query,
+      signal,
+      (session, begin, watch, limit) => {
+        const result = this.#open(session).then((opened) => {
+          begin();
+          return this.#duckdb.writeToFile(
+            session.db,
+            opened.connection,
+            query,
+            name,
+            [signal, session.failure, session.destroyed],
+            watch,
+            limit,
+          );
+        });
+        this.#last = result.catch(() => undefined);
+        return result;
+      },
+      timeout,
+    );
+  }
+
+  /**
+   * Runs a read-only schema query on this connection if it is open; returns `undefined` if no
+   * usable connection is open yet.
+   */
+  async readSchema(
+    query: SqlQuery,
+    signal?: AbortSignal,
+  ): Promise<readonly SqlRow[] | undefined> {
+    signal?.throwIfAborted();
+    const opened = this.#opened;
+    if (
+      !opened ||
+      opened.session.failure.aborted ||
+      opened.session.destroyed.aborted
+    ) {
+      return undefined;
+    }
+    const { session, connection } = opened;
+    const done = new AbortController();
+    const stop = firstOf(session.failure, session.destroyed, done.signal);
+    const reading = connection.query(query.text).then((table) => {
+      signal?.throwIfAborted();
+      return tableToRows(table, session.bigint);
+    });
+    this.#last = reading.catch(() => undefined);
+    try {
+      return await Promise.race([
+        reading,
+        untilAborted(stop, done.signal).then(() => {
+          throw stop.reason;
+        }),
+      ]);
+    } finally {
+      done.abort();
+    }
   }
 
   /** Closes it, once DuckDB is done with the last statement. That rolls back what is open. */

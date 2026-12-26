@@ -5,14 +5,30 @@ import {
   computed,
   effect,
   inject,
+  linkedSignal,
+  resource,
   untracked,
 } from '@angular/core';
-import { DuckDB, sql, sqlResource } from 'ngx-duckkit';
+import { DuckDB, SqlQuery, SqlRow, sql, sqlResource } from 'ngx-duckkit';
 import { toCompletion, toSchemaTree } from './schema-nodes';
 import { SchemaCompletion, SchemaNode, SchemaRow } from './types';
 
+/** Structural handle accepted by {@link DatabaseSchemaOptions.runner}, such as `sqlRunner()`. */
+export interface SchemaRunner {
+  /** @internal Runs a read-only schema query on the runner's connection once open. */
+  readSchema?(
+    query: SqlQuery,
+    signal: AbortSignal,
+  ): Promise<readonly SqlRow[] | undefined>;
+}
+
 /** Options for {@link databaseSchema}. */
 export interface DatabaseSchemaOptions {
+  /**
+   * Optional `sqlRunner()` whose private connection is queried once open, so temporary tables
+   * created in the editor appear in the tree and editor completions.
+   */
+  readonly runner?: SchemaRunner | undefined;
   /** Needed only outside an injection context. */
   readonly injector?: Injector | undefined;
 }
@@ -81,14 +97,47 @@ export function databaseSchema(
 ): DatabaseSchema {
   if (!options.injector) assertInInjectionContext(databaseSchema);
   const injector = options.injector ?? inject(Injector);
-  const rows = sqlResource<SchemaRow>(SCHEMA_QUERY, {
-    injector,
-    debugName: 'databaseSchema',
-  });
-  const known = computed(() => (rows.hasValue() ? rows.value() : []));
+  const duckdb = injector.get(DuckDB);
+  const runner = options.runner;
+  const rows = runner
+    ? resource({
+        loader: async ({ abortSignal }) => {
+          const fromRunner = await runner.readSchema?.(
+            SCHEMA_QUERY,
+            abortSignal,
+          );
+          return (fromRunner ??
+            (await duckdb.query<SchemaRow>(SCHEMA_QUERY, {
+              signal: abortSignal,
+            }))) as SchemaRow[];
+        },
+        injector,
+        debugName: 'databaseSchema',
+      })
+    : sqlResource<SchemaRow>(SCHEMA_QUERY, {
+        injector,
+        debugName: 'databaseSchema',
+      });
+  const known = runner
+    ? linkedSignal<
+        { status: string; value: readonly SchemaRow[] | undefined },
+        readonly SchemaRow[]
+      >({
+        source: () => ({
+          status: rows.status(),
+          value: rows.hasValue() ? rows.value() : undefined,
+        }),
+        computation: ({ status, value }, previous) => {
+          if (value !== undefined) return value;
+          if (status === 'error') return [];
+          return status === 'loading' || status === 'reloading'
+            ? (previous?.value ?? [])
+            : [];
+        },
+      })
+    : computed(() => (rows.hasValue() ? rows.value() : []));
   const nodes = computed(() => toSchemaTree(known()));
 
-  const duckdb = injector.get(DuckDB);
   const { status, sessions } = duckdb;
   let started = false;
   let seen = untracked(() => {

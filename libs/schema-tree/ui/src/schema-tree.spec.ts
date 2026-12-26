@@ -402,4 +402,21 @@ describe('SchemaTree with labels', () => {
     expect(find('[data-slot=item]').classList).toContain('h-9');
     expect(find('[data-slot=item]').classList).not.toContain('h-7');
   });
+
+  it('exposes filter as a two-way model', async () => {
+    const { fixture, find, filter } = await show();
+    const observed: string[] = [];
+    fixture.componentInstance.filter.subscribe((value) => observed.push(value));
+    fixture.componentRef.setInput('filter', 'ord');
+    await fixture.whenStable();
+    expect((find('input') as HTMLInputElement).value).toBe('ord');
+    expect(fixture.nativeElement.textContent).toContain('orders');
+    expect(fixture.nativeElement.textContent).not.toContain('users');
+
+    await filter('user');
+    expect(fixture.componentInstance.filter()).toBe('user');
+    expect(observed.at(-1)).toBe('user');
+    expect(fixture.nativeElement.textContent).toContain('users');
+    expect(fixture.nativeElement.textContent).not.toContain('orders');
+  });
 });
