@@ -111,7 +111,7 @@ While a new query runs, `value()` goes back to `defaultValue`, so a list is empt
 - The first load has no rows to keep, so it gives `defaultValue`.
 - When the function returns `undefined` or `null`, the rows are forgotten.
 - After an error, `value()` throws, as without the option. The next load shows the last good rows again.
-- Rows that you put in with `set()` or `update()` count too.
+- Rows that you put in with `set()` or `update()` count too, even before the first query runs.
 
 :::
 
@@ -149,6 +149,8 @@ Return `undefined` or `null`, and nothing runs. The resource is `idle` until the
 `chain()` waits for another resource and gives its value. Here the region comes from a user that Angular loads first:
 
 <Example name="guide/chain" />
+
+When you chain a [`tableResource()`](/guide/loading-data#picked-files), it creates its temporary table again by itself once DuckDB starts again, including after a shared-tab restart.
 
 ## Following a table {#table}
 

@@ -37,7 +37,7 @@ It takes the editor's `run` event, and gives you a resource with the rows.
 
 It has three options:
 
-- `limit`: a function that gives the most rows to return, so `SELECT *` from a large table does not fill the memory. When the limit changes, the last query runs again, unless it writes.
+- `limit`: a function that gives the most rows to return (a whole number from `0`, or `undefined` for no limit), so `SELECT *` from a large table does not fill the memory. When the limit changes, the last query runs again, unless it writes.
 - `timeout`: how long a statement [may take](#timeout), in milliseconds.
 - `injector`: only when you call it outside a class field or a constructor.
 
@@ -111,7 +111,7 @@ What people do in the editor does not change the queries of your app:
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | `[(value)]`            | The text                                                                                                                                 |
 | `(run)`                | `{ text, from }`: what to run, and where it starts in the editor                                                                         |
-| `[error]`              | Shows a message and marks the place                                                                                                      |
+| `[error]`              | Shows a message and marks the place (out-of-range positions clamp safely into the text)                                                  |
 | `running`              | Turns the button and the keys off                                                                                                        |
 | `[completion]`         | Names to suggest: `{ orders: ['id', 'amount'] }`, or [`schema.completion()`](/components/schema-tree#databaseschema) for all your tables |
 | `readOnly`             | Shows the text, but nobody can change it                                                                                                 |

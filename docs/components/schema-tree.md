@@ -36,7 +36,7 @@ The tree follows by itself:
 - [`refresh()`](/guide/loading-data#loading-newer-data)
 - a query with [`changes`](/guide/queries#changes), also one that creates or drops a table
 - all of these in other tabs, when they [share the database](/guide/persistence#tabs)
-- a new start of DuckDB, after a [crash of the worker](/guide/good-to-know#if-the-worker-fails)
+- a new start of DuckDB, after a [crash of the worker](/guide/good-to-know#if-the-worker-fails) or a [shared-tab restart](/guide/persistence#tabs)
 
 DuckDB does not tell of any other change. So call `reload()` after a write without `changes`, or on [a connection of your own](/guide/good-to-know#connection-is-shared).
 
@@ -52,7 +52,7 @@ Call it in a class field or a constructor, or give it an `injector`.
 | `dataType`, `nullable` | For a column                                                |
 | `rowCount`             | For a table: about how many rows it has                     |
 
-`toSchemaTree(rows)` makes such a tree from rows of your own, one for each column. Their type is `SchemaRow`.
+`toSchemaTree(rows)` makes such a tree from rows of your own, one for each column. Their type is `SchemaRow`, ordered by database, schema, table, and column (as `databaseSchema()` queries them).
 
 ## dk-schema-tree {#dk-schema-tree}
 

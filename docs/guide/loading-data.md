@@ -214,7 +214,7 @@ What you load is a copy. `refresh()` gets one of your `tables` again, and replac
 <Example name="guide/newer-data" />
 
 - Queries use the old rows until the new file is there.
-- If it fails, the table keeps its rows, and you get a [`refresh-failed`](/guide/errors#other-errors) error.
+- If a full refresh fails before replacing the table, both the existing rows and the saved `maxAge` or `incremental()` version stay as they were, and you get a [`refresh-failed`](/guide/errors#other-errors) error.
 - The browser asks the server for the file, even when it still has a copy.
 - When this call is the one that starts DuckDB, the table loads only once.
 - In a CSV or JSON file, a column of numbers or dates keeps its type. When a new value does not fit, such as `n/a`, the refresh fails, or leaves out the row with [`ignore_errors`](#rejected-rows). Whole numbers can become fractions. With [`incremental()`](#incremental) the type can change.
