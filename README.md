@@ -52,8 +52,9 @@ readonly orders = sqlResource<Order>(
 
 Key capabilities:
 
-- **Reactive tables and data loading:** `tableResource()` turns picked files, queries, or app row arrays into scoped temporary tables; `fromHttp()` loads tables via `HttpClient` with progress; `incremental()` merges server deltas on `refresh()`; typed [CSV options](https://pawel-li.github.io/ngx-duckkit/guide/loading-data#csv) handle custom delimiters, decimal separators, encodings, and rejected rows.
-- **Persistence and export:** `opfs()` keeps the database across reloads (for one tab or shared across tabs with DuckDB 2), and `toFile()` exports query results as CSV, TSV, Parquet, JSON, or JSON Lines.
+- **Reactive tables and data loading:** `tableResource()` turns picked files, queries, or app row arrays into scoped temporary tables; `fromHttp()` loads tables via `HttpClient` with progress and request options; `incremental()` merges server deltas on `refresh()`; `DuckDB.lastLoadedAt()` and `DuckDB.isRefreshing()` track load state; typed [CSV options](https://pawel-li.github.io/ngx-duckkit/guide/loading-data#csv) handle custom delimiters, decimal separators, encodings, and rejected rows.
+- **Queries, transactions, and errors:** `sql.join()`, `SqlResourceRef.safeValue`, atomic `DuckDB.transaction()` with post-commit notifications, `DuckDB.notifyChanged()`, and cross-realm error guards (`isDuckkitError`, `isSqlQueryError`, `isDuckDBStartError`, `isSqlResultError`, `isSqlRowValidationError`).
+- **Persistence and export:** `opfs()` keeps the database across reloads (for one tab or shared across tabs with DuckDB 2), and `toFile()` (on both `DuckDB` and `sqlRunner()`) exports query results as CSV, TSV, Parquet, JSON, or JSON Lines.
 
 ## Development
 

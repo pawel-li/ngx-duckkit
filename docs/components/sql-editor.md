@@ -26,19 +26,22 @@ Then [set up the styles](/components/#styles).
 
 It takes the editor's `run` event, and gives you a resource with the rows.
 
-| Member      | What it gives                                                           |
-| ----------- | ----------------------------------------------------------------------- |
-| `run()`     | Runs the event of the editor, or a text                                 |
-| `rows`      | A resource, as from `sqlResource()`. It is idle until the first `run()` |
-| `columns()` | The [names and types](#columns) of the columns                          |
-| `error()`   | `{ message, position }`, for the `error` input of the editor            |
-| `limited()` | Whether there were more rows than the limit                             |
-| `cancel()`  | [Stops](#cancel) a query                                                |
+| Member      | What it gives                                                                                              |
+| ----------- | ---------------------------------------------------------------------------------------------------------- |
+| `run()`     | Runs the event of the editor, or a text                                                                    |
+| `rows`      | A resource, as from `sqlResource()`. It is idle until the first `run()`                                    |
+| `columns()` | The [names and types](#columns) of the columns                                                             |
+| `error()`   | `{ message, position }`, for the `error` input of the editor                                               |
+| `limited()` | Whether there were more rows than the limit                                                                |
+| `query()`   | The last statement text executed (or running), or `undefined` before the first run                         |
+| `toFile()`  | Exports the full (unlimited) rows of the last read statement on the runner's connection (sees temp tables) |
+| `cancel()`  | [Stops](#cancel) a query                                                                                   |
 
-It has three options:
+It has four options:
 
 - `limit`: a function that gives the most rows to return (a whole number from `0`, or `undefined` for no limit), so `SELECT *` from a large table does not fill the memory. When the limit changes, the last query runs again, unless it writes.
 - `timeout`: how long a statement [may take](#timeout), in milliseconds.
+- `keepPrevious`: `true` keeps the previous `rows`, `columns` and `limited` values on show while a new query loads (going idle via `cancel()` clears them).
 - `injector`: only when you call it outside a class field or a constructor.
 
 A text can have several statements. They run one after the other and stop at the first mistake. You get the rows of the last one.
@@ -95,6 +98,7 @@ What people do in the editor does not change the queries of your app:
 - `USE`, `SET` and temporary tables stay in the editor, for its next run too.
 - A slow query in the editor does not hold up the app.
 - A transaction must end in the text that starts it. If the `COMMIT` is missing, everything is undone, with an error that says so.
+- To show the editor's temporary tables in the schema tree and completions, pass `{ runner }` to [`databaseSchema()`](/components/schema-tree#databaseschema).
 
 ::: details Where the two still meet
 
@@ -114,11 +118,14 @@ What people do in the editor does not change the queries of your app:
 | `[error]`              | Shows a message and marks the place (out-of-range positions clamp safely into the text)                                                  |
 | `running`              | Turns the button and the keys off                                                                                                        |
 | `[completion]`         | Names to suggest: `{ orders: ['id', 'amount'] }`, or [`schema.completion()`](/components/schema-tree#databaseschema) for all your tables |
+| `[extensions]`         | Extra [CodeMirror extensions](https://codemirror.net/docs/extensions/), combined with the component's label phrases                      |
 | `readOnly`             | Shows the text, but nobody can change it                                                                                                 |
 | `placeholder`, `label` | The text in an empty editor, and its name for screen readers. They win over the [labels](#editor-labels)                                 |
 | `class`, `[classes]`   | Classes for the editor, and for its parts: `toolbar`, `run`, `editor` and `error`                                                        |
 
 What you put between the tags goes into the toolbar, before the Run button.
+
+`SqlEditor` also exposes `insert(text)`, `focus()`, and `submit()` directly on the component (delegating to the `dkEditor` inside).
 
 ### Labels {#editor-labels}
 
@@ -150,6 +157,6 @@ For the few words that CodeMirror says to screen readers, add [`EditorState.phra
 
 The Tab key leaves the editor, which people who only use a keyboard need. To indent with it, add `keymap.of([indentWithTab])` from CodeMirror to `extensions`.
 
-In the styled component, all of this is in `editor()`: `viewChild.required(SqlEditor)` gives you the component, and its `editor()` is the `dkEditor` inside.
+In the styled component, `insert()`, `focus()`, `submit()`, and `[extensions]` are available directly; `view()` is on `editor()`.
 
 Do you have a CodeMirror editor of your own already? `sql({ dialect: duckdbDialect })` gives it the words of DuckDB. `sql` is from `@codemirror/lang-sql`, and `duckdbDialect` from `ngx-duckkit-sql-editor`.

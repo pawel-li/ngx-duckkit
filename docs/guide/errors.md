@@ -124,5 +124,27 @@ The values are in `query.params`. But `query.text` can hold some too, such as wh
 ## Good to know
 
 - When DuckDB [refreshes an old table](/guide/persistence#max-age) at the start, nobody waits for it. If it fails, the error goes to Angular's `ErrorHandler`.
-- `isDuckkitError(error)` also works when your app has two copies of the library. `instanceof` does not.
+- `isDuckkitError(error)`, `isDuckDBStartError(error)`, `isSqlQueryError(error)`, `isSqlResultError(error)` and `isSqlRowValidationError(error)` also work when your app has two copies of the library. `instanceof` does not.
+- `isDuckkitError(error)` narrows to the `AnyDuckkitError` discriminated union, so checking `error.code` unlocks subclass properties directly:
+
+```ts
+if (isDuckkitError(error)) {
+  switch (error.code) {
+    case 'query-failed':
+      highlight(error.position, error.candidates);
+      break;
+    case 'duplicate-columns':
+    case 'unsupported-type':
+    case 'too-many-columns':
+      reportColumns(error.columns);
+      break;
+    case 'row-invalid':
+      showIssues(error.issues, error.index);
+      break;
+    default:
+      showMessage(error.message);
+  }
+}
+```
+
 - `DUCKKIT_ERROR_CODE` has every code. New ones can come in minor versions, so give your `switch` a `default`.

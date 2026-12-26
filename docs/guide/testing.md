@@ -33,6 +33,12 @@ To test one query, call `TestBed.inject(DuckDB).query()` and compare the rows.
 
 <Example name="guide/load-tables" files="load-tables.spec.ts load-tables.ts" />
 
+Because `fromHttp()` requests `responseType: 'arraybuffer'` asynchronously after DuckDB starts:
+
+- Wait for the request with `await vi.waitFor(() => http.expectOne(...))` rather than calling `expectOne()` synchronously.
+- Flush a fresh `ArrayBuffer` copy on each request in jsdom — `textBytes()` and `jsonBytes()` from `ngx-duckkit/testing` return fresh `Uint8Array` payloads backed by a clean `ArrayBuffer`.
+- Mock `HttpInterceptorFn`s that return plain JavaScript objects instead of an `ArrayBuffer` fail with Angular's `NG02806`.
+
 ## Test a file that people pick
 
 A `File` works as in the browser, for [`tableResource()`](/guide/loading-data#picked-files) and for the [file upload](/components/upload):
@@ -41,17 +47,17 @@ A `File` works as in the browser, for [`tableResource()`](/guide/loading-data#pi
 
 ## A new database for each test
 
-Every `TestBed` gets an empty database. It loads `tables` and runs `init` for it. Nothing goes from one test to the next.
+Every `TestBed` gets an empty database. It loads `tables` (both synchronous `() => ({ data, format })` and async loaders are accepted) and runs `init` for it. Nothing goes from one test to the next.
 
-The first test in a file waits for DuckDB to start: one or two seconds, or longer on a busy CI machine. If it times out, raise Vitest's `testTimeout`. Each test after it needs about 10 ms more.
+The first test in a file waits for DuckDB to start: cold starts in Vitest commonly hit `4–5s+` (which can trip Vitest's default `5000ms` timeout), so raise `testTimeout` when needed. Subsequent table-loading tests typically take `~400–700ms` rather than `10ms`.
 
-`provideDuckDBTesting()` takes [`tables`, `init` and `bigint`](/api#provide-duckdb). The other options are for the browser.
+`provideDuckDBTesting()` accepts the same `DuckDBOptions` as [`provideDuckDB()`](/api#provide-duckdb) — including `tables`, `init`, `bigint`, `log`, and `extensions` (a local directory checked before `~/.duckdb/extensions` for offline CI runs). Browser-only options (`bundles`, `storage`, `config`, `logger`) are accepted cleanly for sharing configs with your app and ignored in Node.
 
 ## What is different from the browser
 
 - **DuckDB cannot read a URL.** Use `fromHttp()`, create the table in `init`, or give it the content with `registerFileText()` or `registerFileBuffer()`.
 - **File names are files on your disk**, from the folder that the tests run in. `FROM 'fixtures/orders.csv'` reads a file, and `COPY … TO 'orders.csv'` writes one, which stays there.
-- **Parquet and JSON need a download**, as in the browser. The first test that reads them gets the reader from `extensions.duckdb.org`, and keeps it in `~/.duckdb/extensions`. Give that test more time, and cache the folder in CI.
+- **Parquet and JSON need a download**, as in the browser. The first test that reads them gets the reader from `extensions.duckdb.org`, and keeps it in `~/.duckdb/extensions`. Pass `extensions: 'path/to/dir'` to read pre-downloaded `.duckdb_extension.wasm` files offline (`<dir>/<version>/<platform>/<name>` or `<dir>/<host>/<version>/<platform>/<name>`), or cache `~/.duckdb/extensions` in CI.
 - **A query blocks the test while it runs**, as there is no worker. So you cannot test a worker that fails, or a `timeout`. The [stub](#stub-failures) can do both.
 - **Some of the DuckDB-WASM API is missing**, such as `registerFileURL()`, `open()` and `insertArrowTable()`. The error says what to use instead.
 

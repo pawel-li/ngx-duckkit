@@ -22,7 +22,7 @@ Then [set up the styles](/components/#styles).
 
 | Input or output      | What it is for                                                                                          |
 | -------------------- | ------------------------------------------------------------------------------------------------------- |
-| `(imported)`         | The files that are tables now, each with its `table` and `rowCount`                                     |
+| `(imported)`         | The files that are tables now (`readonly FileImport[]`), each with its `table` and `rowCount`           |
 | `[importer]`         | Your own [`fileImports()`](#fileimports), to change its options                                         |
 | `[maxSize]`          | The largest file to take, in bytes                                                                      |
 | `disabled`           | Takes no files                                                                                          |
@@ -84,6 +84,7 @@ readonly importer = fileImports({
 - An empty file is an `'error'`, and the table that it would replace stays.
 - When a row in a CSV file is shorter than the others, its missing columns are `NULL`.
 - DuckDB gets its Parquet and JSON readers from `extensions.duckdb.org`, or from [your own site](/guide/self-hosting#extensions), when it first needs them. CSV needs no download.
+- In Playwright E2E tests, use `page.waitForEvent('filechooser')` instead of `locator('input[type="file"]').setInputFiles()`, because `DkDropzone.open()` creates a detached `<input type="file">` on click.
 
 ## Headless: dkDropzone {#headless-dkdropzone}
 
@@ -93,8 +94,8 @@ It takes the files and checks them. The rest is yours:
 
 | Input or output | What it is for                                                                                                       |
 | --------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `(dropped)`     | The files that it takes                                                                                              |
-| `(rejected)`    | The files that it does not take, each with a `reason`: `'type'`, `'size'` or `'count'`                               |
+| `(dropped)`     | The files that it takes (`readonly File[]`)                                                                          |
+| `(rejected)`    | The files that it does not take (`readonly RejectedFile[]`), each with a `reason`: `'type'`, `'size'` or `'count'`   |
 | `[accept]`      | The file types (dotfiles without a base name, such as `.csv`, have no extension and are rejected by extension rules) |
 | `[maxSize]`     | The largest file, in bytes                                                                                           |
 | `[multiple]`    | `false` for one file at a time                                                                                       |

@@ -39,6 +39,8 @@ DuckDB gets its Parquet and JSON readers from `extensions.duckdb.org` when it fi
 
 When the URL does not end with the format, add it: `fromHttp('/api/orders', { format: 'json' })`. The JSON should be a list of objects, or one object on each line.
 
+It also forwards Angular `HttpClient` options: `headers`, `params`, `context`, `withCredentials`, and `transferCache`.
+
 All these files download at the same time.
 
 To show how far a download is, give `onProgress`. It is called in an injection context, so it can `inject()` a service of your app, also in `provideDuckDB()`:
@@ -53,7 +55,7 @@ To show how far a download is, give `onProgress`. It is called in an injection c
 
 ## From anywhere else
 
-Write a function that returns the bytes of a file and their format:
+Write a function that returns the bytes of a file and their format (synchronously or as a `Promise`):
 
 <Example name="guide/load-function" />
 
@@ -220,7 +222,8 @@ What you load is a copy. `refresh()` gets one of your `tables` again, and replac
 - In a CSV or JSON file, a column of numbers or dates keeps its type. When a new value does not fit, such as `n/a`, the refresh fails, or leaves out the row with [`ignore_errors`](#rejected-rows). Whole numbers can become fractions. With [`incremental()`](#incremental) the type can change.
 - The whole table is new, so changes that people made in it are gone.
 - If the new file is an empty list, `[]`, the table loses its rows and keeps its columns.
-- A table that `init` made from this one stays as it is.
+- A table that `init` made from this one stays as it is. A SQL `VIEW` created in `init` reads the updated rows on query, but does not auto-trigger `sqlResource()` refreshes unless the resource also calls `table()` on the underlying base table(s) (or lists the view in `changes`).
+- Use `duckdb.lastLoadedAt('orders')()` (Unix ms timestamp or `undefined`) and `duckdb.isRefreshing('orders')()` (boolean, ref-counted across overlapping refreshes) to show freshness and refresh state in your UI. Both are reactive signals (case-insensitive per table name); for tables with `maxAge` or `incremental()`, `lastLoadedAt()` also syncs across tabs sharing an `opfs()` database.
 
 For a table that is not in `tables`, run `CREATE OR REPLACE TABLE` with `DuckDB.exec()`, and name it in [`changes`](/guide/queries#changes). Does your SQL read a URL? Then change the URL each time, for example with `?v=2` at its end. DuckDB keeps the file of a URL, and does not ask the server again.
 
