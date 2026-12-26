@@ -440,9 +440,16 @@ describe('tables that storage keeps', () => {
 
       vi.setSystemTime(NOON + 2 * MINUTE);
       online = false;
+      const removeListener = vi.spyOn(globalThis, 'removeEventListener');
       const gone = visit(tables);
       await gone.rows();
       gone.close();
+      await vi.waitFor(() =>
+        expect(removeListener).toHaveBeenCalledWith(
+          'online',
+          expect.any(Function),
+        ),
+      );
       const { duckdb, rows, errors } = visit(tables);
       await expect(rows()).resolves.toEqual([{ a: 1 }]);
       expect(load).toHaveBeenCalledTimes(1);

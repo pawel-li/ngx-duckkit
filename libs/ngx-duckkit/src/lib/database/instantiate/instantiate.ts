@@ -65,7 +65,18 @@ async function start(
     );
   const logger = options.logger ?? new duckdb.VoidLogger();
 
-  const tab = await options.storage?.tabs?.join(duckdb.PACKAGE_VERSION);
+  destroyed?.throwIfAborted();
+  const joining = options.storage?.tabs?.join(duckdb.PACKAGE_VERSION);
+  void joining
+    ?.then((joined) => {
+      if (destroyed?.aborted) joined?.leave();
+    })
+    .catch(() => undefined);
+  const tab = joining ? await abortable(joining, [destroyed]) : undefined;
+  if (destroyed?.aborted) {
+    tab?.leave();
+    throw destroyed.reason;
+  }
   if (tab?.worker) {
     // Another tab runs DuckDB, and has the database open.
     const db = new duckdb.AsyncDuckDB(logger, tab.worker);
@@ -119,20 +130,21 @@ async function start(
     });
     if (options.storage) {
       const opened = options.storage.open(db, options.config ?? {});
-      await abortable(opened, [failure]);
+      await abortable(opened, [failure, destroyed]);
     } else if (options.config) {
-      await abortable(db.open(options.config), [failure]);
+      await abortable(db.open(options.config), [failure, destroyed]);
     }
     if (options.extensions !== undefined) {
       const folder = absolute(options.extensions);
-      await abortable(useExtensions(db, folder), [failure]);
+      await abortable(useExtensions(db, folder), [failure, destroyed]);
     }
+    destroyed?.throwIfAborted();
     WORKER_FAILURES.set(db, failing);
     silence.start(db, failing);
     tab?.open();
     return db;
   } catch (error) {
-    await db?.terminate();
+    await db?.terminate().catch(() => undefined);
     tab?.leave();
     throw error;
   } finally {

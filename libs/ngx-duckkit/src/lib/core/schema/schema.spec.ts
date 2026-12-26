@@ -266,6 +266,19 @@ describe("parseRows with validate: 'first'", () => {
     const odd = Object.fromEntries([['__proto__', 1]]);
     const copy = (it: SqlRow) => Object.fromEntries(Object.entries(it));
     expect(parseRows([odd], copy, undefined, first)[0 as never]).toBe(odd);
+
+    // Equal Dates (including invalid Dates) and copied Uint8Arrays pass.
+    const dated = {
+      at: new Date(1000),
+      bad: new Date(NaN),
+      blob: new Uint8Array([1, 2]),
+    };
+    const cloneDated = (it: SqlRow) => ({
+      at: new Date((it['at'] as Date).getTime()),
+      bad: new Date(NaN),
+      blob: new Uint8Array(it['blob'] as Uint8Array),
+    });
+    expect(parseRows([dated], cloneDated, undefined, first)).toEqual([dated]);
   });
 
   class Duck {
@@ -278,6 +291,40 @@ describe("parseRows with validate: 'first'", () => {
       { d: 0, n: 1 },
       (row) => ({ ...row, d: new Date(row['d'] as number) }),
       '"d"',
+    ],
+    [
+      'a Date with another time',
+      { d: new Date(1000) },
+      () => ({ d: new Date(2000) }),
+      '"d"',
+    ],
+    [
+      'a Date mutated in place',
+      { d: new Date(1000) },
+      (row) => {
+        (row['d'] as Date).setTime(2000);
+        return row;
+      },
+      '"d"',
+    ],
+    [
+      'a Set with other items',
+      { s: new Set([1]) },
+      () => ({ s: new Set([2]) }),
+      '"s"',
+    ],
+    [
+      'a Map with other entries',
+      { m: new Map([['a', 1]]) },
+      () => ({ m: new Map([['b', 2]]) }),
+      '"m"',
+    ],
+    ['a different RegExp', { r: /a/ }, () => ({ r: /b/ }), '"r"'],
+    [
+      'a sparse array turned into undefined',
+      { list: Array(1) },
+      () => ({ list: [undefined] }),
+      '"list"',
     ],
     ['a key less', { n: 1, extra: 2 }, () => ({ n: 1 }), '"extra"'],
     ['a key more', { n: 1 }, (row) => ({ ...row, m: 0 }), '"m"'],
@@ -328,6 +375,18 @@ describe("parseRows with validate: 'first'", () => {
         : 'returned something else than the row,',
     );
     expect(row).toEqual(before);
+  });
+
+  it.each<[string, Uint8Array]>([
+    ['other bytes', new Uint8Array([1, 3])],
+    ['another length', new Uint8Array([1])],
+  ])('refuses a changed Uint8Array with %s', (_, replacement) => {
+    const row = { blob: new Uint8Array([1, 2]) };
+    const error = thrown(row, () => ({ blob: replacement })) as Error;
+    expect(error).toBeInstanceOf(DuckkitError);
+    expect(error).toMatchObject({ code: 'row-changed' });
+    expect(error.message).toContain('changed, added or left out "blob",');
+    expect([...row.blob]).toEqual([1, 2]);
   });
 });
 

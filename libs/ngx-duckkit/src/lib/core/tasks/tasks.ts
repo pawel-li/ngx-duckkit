@@ -13,9 +13,16 @@ export function abortable<T>(
 ): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const listening = new AbortController();
+    const onAbort = (reason: unknown) => {
+      listening.abort();
+      reject(reason);
+    };
     for (const signal of signals) {
-      if (signal?.aborted) reject(signal.reason);
-      signal?.addEventListener('abort', () => reject(signal.reason), {
+      if (signal?.aborted) {
+        onAbort(signal.reason);
+        break;
+      }
+      signal?.addEventListener('abort', () => onAbort(signal.reason), {
         once: true,
         signal: listening.signal,
       });
@@ -28,7 +35,10 @@ export function abortable<T>(
 /** Resolves when `signal` aborts, or at once when it has. */
 export function untilAborted(signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
-    if (signal.aborted) resolve();
+    if (signal.aborted) {
+      resolve();
+      return;
+    }
     signal.addEventListener('abort', () => resolve(), { once: true });
   });
 }

@@ -499,6 +499,16 @@ describe('tableResource, of rows that the app has', () => {
   describe('that cannot be a table', () => {
     const circle: Record<string, unknown> = {};
     circle['self'] = circle;
+    const toJsonA: Record<string, unknown> = {};
+    const toJsonB: Record<string, unknown> = { toJSON: () => toJsonA };
+    toJsonA['toJSON'] = () => toJsonB;
+    class SelfJson {
+      readonly value = 1;
+      toJSON() {
+        return this;
+      }
+    }
+    const selfJson = new SelfJson();
 
     it.each<
       [string, readonly object[], string, TableResourceOptions['types']?]
@@ -532,6 +542,23 @@ describe('tableResource, of rows that the app has', () => {
       ],
       ['a huge bigint', [{ n: 2n ** 127n }], 'the column "n" has 170141'],
       ['a circle', [{ circle }], 'the column "circle" has objects without end'],
+      [
+        'cyclic toJSON()',
+        [{ meta: toJsonA }],
+        'the column "meta" has objects without end',
+      ],
+      [
+        'a circle with explicit VARCHAR type',
+        [{ meta: circle }],
+        'circular',
+        { meta: 'VARCHAR' },
+      ],
+      [
+        'a circle with explicit STRUCT type',
+        [{ meta: circle }],
+        'the column "meta" has objects without end',
+        { meta: 'STRUCT(self INT)' },
+      ],
       [
         'one name twice',
         [{ id: 1 }, { ID: 2 }],
@@ -576,6 +603,11 @@ describe('tableResource, of rows that the app has', () => {
       expect(table.error()?.message).not.toContain('CSV');
       expect(rows.status()).toBe('error');
       expect(await left()).toEqual({ tables: 0, files: 0 });
+    });
+
+    it('handles an object whose toJSON() returns itself', async () => {
+      const result = await tableOf([{ meta: selfJson }]);
+      expect(result.rows).toEqual([{ meta: { value: 1 } }]);
     });
 
     it('has the error of DuckDB as its cause', async () => {

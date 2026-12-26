@@ -106,6 +106,7 @@ function assertUnchanged(row: SqlRow, parsed: unknown): void {
 /** A copy of a value in a row, with all that can be changed in it but the bytes of a `BLOB`. */
 function copyOf(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(copyOf);
+  if (value instanceof Date) return new Date(value.getTime());
   if (!isPlainObject(value)) return value;
   return Object.fromEntries(
     Object.entries(value).map(([key, item]) => [key, copyOf(item)]),
@@ -124,7 +125,22 @@ function isPlainObject(value: unknown): value is object {
 function sameValue(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
   if (!sameKind(a, b)) return false;
-  const keys = Object.keys(a as object);
+  if (a instanceof Date) return Object.is(a.getTime(), (b as Date).getTime());
+  if (a instanceof Uint8Array)
+    return (
+      a.length === (b as Uint8Array).length &&
+      a.every((byte, i) => byte === (b as Uint8Array)[i])
+    );
+  if (Array.isArray(a)) {
+    const other = b as unknown[];
+    if (a.length !== other.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      if (i in a !== i in other || !sameValue(a[i], other[i])) return false;
+    }
+    return true;
+  }
+  if (!isPlainObject(a)) return false;
+  const keys = Object.keys(a);
   return (
     keys.length === Object.keys(b as object).length &&
     keys.every(

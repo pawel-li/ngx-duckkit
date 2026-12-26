@@ -106,7 +106,19 @@ describe('sql', () => {
 
   it.each<[string, unknown, RegExp]>([
     ['an invalid Date', new Date('soon'), /A Date .* invalid.* null/],
+    ['a symbol', Symbol('x'), /symbol/i],
     ['an object', { id: 1 }, /object .* JSON\.stringify\(\)/],
+    ['an object with non-function toJSON', { toJSON: 123 }, /object/],
+    [
+      'an object whose toJSON returns a function',
+      { toJSON: () => () => 1 },
+      /object/,
+    ],
+    [
+      'an object whose toJSON returns a symbol',
+      { toJSON: () => Symbol('x') },
+      /object/,
+    ],
     ['a signal', () => 1, /function .* call it, as in \$\{region\(\)\}/],
     ['a query in a list', [sql`a`, sql`b`], /list .* query.* sqlJoin\(\)/],
     ['a list in a list', [[1], [2]], /list .* list.* sqlJoin\(rows\)/],
@@ -126,8 +138,10 @@ describe('sql', () => {
 
   it('takes an object that JSON has a text for, as an app may have in place of a Date', () => {
     const moment = { toJSON: () => '2026-12-25T00:00:00.000Z' };
+    const missing = { toJSON: () => undefined };
 
     expect(sql`SELECT ${moment as unknown as Date}`.params).toEqual([moment]);
+    expect(sql`SELECT ${missing as unknown as Date}`.params).toEqual([missing]);
   });
 
   it('returns a frozen query', () => {

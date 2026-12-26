@@ -25,6 +25,31 @@ describe('abortable', () => {
       abortable(never, [first.signal, second.signal]),
     ).rejects.toThrow('second');
   });
+
+  it('removes listeners from sibling signals immediately on abort or pre-abort', async () => {
+    const never = new Promise(() => undefined);
+    const first = new AbortController();
+    const second = new AbortController();
+    const addFirst = vi.spyOn(first.signal, 'addEventListener');
+    const addSecond = vi.spyOn(second.signal, 'addEventListener');
+
+    const pending = abortable(never, [first.signal, second.signal]);
+    second.abort(new Error('stop'));
+    await expect(pending).rejects.toThrow('stop');
+    expect(addFirst).toHaveBeenCalledTimes(1);
+    expect(addSecond).toHaveBeenCalledTimes(1);
+    const listenSignal = addFirst.mock.calls[0][2] as AddEventListenerOptions;
+    expect(listenSignal.signal?.aborted).toBe(true);
+
+    const third = new AbortController();
+    const fourth = new AbortController();
+    const addFourth = vi.spyOn(fourth.signal, 'addEventListener');
+    third.abort(new Error('already'));
+    await expect(
+      abortable(never, [third.signal, fourth.signal]),
+    ).rejects.toThrow('already');
+    expect(addFourth).not.toHaveBeenCalled();
+  });
 });
 
 describe('untilAborted', () => {
@@ -38,7 +63,9 @@ describe('untilAborted', () => {
     stop.abort(new Error('stop'));
     await waiting;
     expect(done).toHaveBeenCalledOnce();
+    const addListener = vi.spyOn(stop.signal, 'addEventListener');
     await expect(untilAborted(stop.signal)).resolves.toBeUndefined();
+    expect(addListener).not.toHaveBeenCalled();
   });
 });
 

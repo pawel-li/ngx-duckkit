@@ -247,6 +247,54 @@ describe('fromHttp', () => {
     ).resolves.toEqual([{ id: 1 }, { id: 1 }]);
     expect(kept.body?.byteLength).toBe(5);
   });
+
+  it('rejects immediately without sending a request when already aborted', async () => {
+    const { child, http } = setup({});
+    const reason = new Error('already cancelled');
+    const controller = new AbortController();
+    controller.abort(reason);
+    const loader = fromHttp('/api/ducks.csv');
+    await expect(
+      child.runInContext(() =>
+        loader({ signal: controller.signal, refresh: false }),
+      ),
+    ).rejects.toBe(reason);
+    http.verify();
+  });
+
+  it('rejects with signal.reason, cancels the request, and cleans up the abort listener', async () => {
+    const { child, request } = setup({});
+    const controller = new AbortController();
+    const remove = vi.spyOn(controller.signal, 'removeEventListener');
+    const loader = fromHttp('/api/ducks.csv');
+    const reason = new Error('aborted mid-flight');
+
+    const pending = child.runInContext(() =>
+      loader({ signal: controller.signal, refresh: false }),
+    );
+    const req = await request('/api/ducks.csv');
+    controller.abort(reason);
+
+    await expect(pending).rejects.toBe(reason);
+    expect(req.cancelled).toBe(true);
+    expect(remove).toHaveBeenCalledWith('abort', expect.any(Function));
+  });
+
+  it('removes the abort listener when the request completes normally', async () => {
+    const { child, request } = setup({});
+    const controller = new AbortController();
+    const remove = vi.spyOn(controller.signal, 'removeEventListener');
+    const loader = fromHttp('/api/ducks.csv');
+
+    const pending = child.runInContext(() =>
+      loader({ signal: controller.signal, refresh: false }),
+    );
+    const req = await request('/api/ducks.csv');
+    req.flush(bytes('id\n1\n'));
+
+    await expect(pending).resolves.toMatchObject({ format: 'csv' });
+    expect(remove).toHaveBeenCalledWith('abort', expect.any(Function));
+  });
 });
 
 describe('fromHttp with onProgress', () => {

@@ -95,7 +95,9 @@ async function openFile(
       if (!inUse && !TRANSIENT.test(failure)) throw cause;
       // A page that was just reloaded, or a worker that just ended, may let go a moment later.
       if (attempt < retryDelays.length) {
+        if (db.isDetached?.()) throw cause;
         await new Promise((done) => setTimeout(done, retryDelays[attempt]));
+        if (db.isDetached?.()) throw cause;
         continue;
       }
       if (!inUse) throw cause;

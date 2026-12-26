@@ -77,6 +77,8 @@ function literal(value: unknown): string {
     );
     return `{${fields.join(', ')}}`;
   }
+  if (typeof value === 'function' || typeof value === 'symbol')
+    throw new TypeError(`a CSV option cannot be a ${typeof value}.`);
   return literalOf(plainValue(value as SqlParam));
 }
 
@@ -152,24 +154,30 @@ export async function readTelling<T>(
   // DuckDB takes no name here that needs quotes.
   const table = `ngx_duckkit_rejects_${Math.random().toString(36).slice(2)}`;
   const scan = `${table}_scan`;
-  const result = await read({
-    ...csv,
-    rejects_table: table,
-    rejects_scan: scan,
-  });
-  // DuckDB makes them with the first table that it reads the file for. One that fails makes none.
-  const { found } = onlyRow(
-    await query(
-      `SELECT count(*) AS found FROM duckdb_tables() WHERE table_name = '${table}'`,
-    ),
-  );
-  if (found === 0) return { result };
+  let shouldDrop = true;
   try {
+    const result = await read({
+      ...csv,
+      rejects_table: table,
+      rejects_scan: scan,
+    });
+    // DuckDB makes them with the first table that it reads the file for. One that fails makes none.
+    const { found } = onlyRow(
+      await query(
+        `SELECT count(*) AS found FROM duckdb_tables() WHERE table_name = '${table}'`,
+      ),
+    );
+    if (found === 0) {
+      shouldDrop = false;
+      return { result };
+    }
     return { result, rejected: await rejectedRows(table, query) };
   } finally {
-    await query(
-      `DROP TABLE temp.main.${table}; DROP TABLE temp.main.${scan}`,
-    ).catch(() => undefined);
+    if (shouldDrop) {
+      await query(
+        `DROP TABLE IF EXISTS temp.main.${table}; DROP TABLE IF EXISTS temp.main.${scan}`,
+      ).catch(() => undefined);
+    }
   }
 }
 

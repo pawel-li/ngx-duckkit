@@ -176,4 +176,24 @@ describe('opfs', () => {
       expect(() => opfs(name)).toThrow(TypeError);
     },
   );
+
+  it('stops retrying db.open() once the database is detached', async () => {
+    let detached = false;
+    const failure = IN_USE[0];
+    const open = vi.fn(async () => {
+      detached = true;
+      throw failure;
+    });
+    const db = {
+      getVersion: async () => 'v2.0.1',
+      open,
+      isDetached: () => detached,
+      connect: async () => ({
+        query: async () => undefined,
+        close: async () => undefined,
+      }),
+    } as unknown as AsyncDuckDB;
+    await expect(opfs('app.db').open(db, {})).rejects.toBe(failure);
+    expect(open).toHaveBeenCalledTimes(1);
+  });
 });
