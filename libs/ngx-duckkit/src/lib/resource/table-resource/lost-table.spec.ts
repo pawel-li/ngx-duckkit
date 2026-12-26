@@ -205,6 +205,43 @@ describe('tableResource, when the worker of DuckDB ends', () => {
     expect(statuses).not.toContain('error');
   });
 
+  it('makes the table again in a hidden tab when another query starts a new session', async () => {
+    const { table, from, ids, statuses } = create();
+    await settle();
+    const before = table.value();
+    statuses.length = 0;
+    closeTab();
+    await calm();
+    await select();
+    await calm();
+    expect(starts).toHaveLength(2);
+    expect(table.value()).not.toEqual(before);
+    expect(creates(1)).toHaveLength(1);
+
+    from.set(2);
+    await calm();
+    expect(ids()).toEqual([2]);
+    expect(statuses).not.toContain('error');
+  });
+
+  it('makes the table again after a fast crash and restart before params flushes', async () => {
+    const { table, from, ids, statuses } = create();
+    await settle();
+    const before = table.value();
+    statuses.length = 0;
+    crash();
+    await select();
+    await calm();
+    expect(starts).toHaveLength(2);
+    expect(table.value()).not.toEqual(before);
+    expect(creates(1)).toHaveLength(1);
+
+    from.set(2);
+    await calm();
+    expect(ids()).toEqual([2]);
+    expect(statuses).not.toContain('error');
+  });
+
   it('asks the next tab for a table that was being made', async () => {
     stuck = /^CREATE TEMP/;
     const { ids, statuses } = create();

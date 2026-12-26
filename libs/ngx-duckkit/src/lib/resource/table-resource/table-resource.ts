@@ -110,6 +110,7 @@ export function tableResource(
       const next = wanted();
       // DuckDB has started again, without the table. When it failed and nobody has started it since,
       // this does not either: the table may be what it failed on.
+      duckdb.sessions();
       const lost = duckdb.status() !== 'error' && current?.lost;
       // Angular compares them by identity.
       if (lost || next !== last) request = next && { ...next };
