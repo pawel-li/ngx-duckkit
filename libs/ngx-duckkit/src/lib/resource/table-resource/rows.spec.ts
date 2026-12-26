@@ -610,6 +610,38 @@ describe('tableResource, of rows that the app has', () => {
       expect(result.rows).toEqual([{ meta: { value: 1 } }]);
     });
 
+    it('rejects a cyclic array under an INTEGER[] type with TypeError', async () => {
+      const ids: unknown[] = [];
+      ids.push(ids);
+      const { table } = create(() => [{ ids }], {
+        types: { ids: 'INTEGER[]' },
+      });
+      await settle();
+      expect(table.error()?.cause).toBeInstanceOf(TypeError);
+      expect(table.error()?.message).toContain('has objects without end');
+    });
+
+    it('rejects a toJSON() fraction inside an INTEGER[] column', async () => {
+      const value = { toJSON: () => 1.5 };
+      const { table } = create(() => [{ ids: [value] }], {
+        types: { ids: 'INTEGER[]' },
+      });
+      await settle();
+      expect(table.error()?.cause).toBeInstanceOf(TypeError);
+      expect(table.error()?.message).toContain(
+        'the column "ids" is INTEGER[], and has 1.5.',
+      );
+    });
+
+    it('reports a clean TypeError for a null-prototype Uint8Array', async () => {
+      const bytes = new Uint8Array([1]);
+      Object.setPrototypeOf(bytes, null);
+      const { table } = create(() => [{ bytes }]);
+      await settle();
+      expect(table.error()?.cause).toBeInstanceOf(TypeError);
+      expect(table.error()?.message).toContain('of the kind object');
+    });
+
     it('has the error of DuckDB as its cause', async () => {
       const { table } = create(() => [{ id: 'x'.repeat(9999) }], {
         types: { id: 'INTEGER' },

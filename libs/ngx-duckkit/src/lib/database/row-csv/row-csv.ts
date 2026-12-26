@@ -209,7 +209,7 @@ function kindOf(
 }
 
 function className(value: object | null): string {
-  return value?.constructor.name ?? 'null';
+  return value === null ? 'null' : (value.constructor?.name ?? 'object');
 }
 
 /** Whether an object has its values elsewhere than in fields. */
@@ -252,8 +252,9 @@ function fieldOf(given: unknown, shape: ValueShape): string {
         typeof inner === 'bigint' ? String(inner) : inner,
       ),
     );
-  const fraction = type && WHOLE_TYPE.test(type) ? fractionIn(value) : '';
-  if (fraction)
+  const fraction =
+    type && WHOLE_TYPE.test(type) ? fractionIn(value, shape) : undefined;
+  if (fraction !== undefined)
     throw new TypeError(
       `the column "${column}" is ${type}, and has ${fraction}.`,
     );
@@ -262,9 +263,23 @@ function fieldOf(given: unknown, shape: ValueShape): string {
 }
 
 /** A number that DuckDB would round, if there is one. */
-function fractionIn(value: unknown): number | undefined {
-  if (Array.isArray(value))
-    return value.map(fractionIn).find((found) => found !== undefined);
+function fractionIn(
+  given: unknown,
+  shape: ValueShape,
+  depth = 0,
+): number | undefined {
+  const value = plainOf(given, shape);
+  if (Array.isArray(value)) {
+    if (depth > MAX_DEPTH)
+      throw new TypeError(
+        `the column "${shape.column}" has objects without end, or more than ${MAX_DEPTH} in one another.`,
+      );
+    for (const item of value) {
+      const found = fractionIn(item, shape, depth + 1);
+      if (found !== undefined) return found;
+    }
+    return undefined;
+  }
   return typeof value === 'number' && value % 1 !== 0 && !Number.isNaN(value)
     ? value
     : undefined;

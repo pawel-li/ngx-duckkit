@@ -466,4 +466,33 @@ describe('the stub and a real DuckDB', () => {
     );
     expect(stub).toEqual(real);
   });
+
+  it('reject with the abort reason when signal aborts during an async schema parser', async () => {
+    await both({}, async ({ duckdb, answer, see }) => {
+      let release!: () => void;
+      const controller = new AbortController();
+      const reason = new Error('schema-aborted');
+      const schema = {
+        '~standard': {
+          version: 1 as const,
+          vendor: 'test',
+          validate: async (value: unknown) => {
+            await new Promise<void>((resolve) => (release = resolve));
+            return { value };
+          },
+        },
+      };
+      const running = caught(
+        duckdb.query(sql`SELECT 1 AS a`, schema, {
+          signal: controller.signal,
+        }),
+      );
+      answer((stub) => stub.expectOne('SELECT 1 AS a').flush([{ a: 1 }]));
+      await vi.waitUntil(() => release !== undefined, 10_000);
+      controller.abort(reason);
+      const error = await running;
+      release();
+      see(error === reason, (error as Error).message);
+    });
+  });
 });

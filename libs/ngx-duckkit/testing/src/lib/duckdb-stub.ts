@@ -86,7 +86,12 @@ export class DuckDBStub
     const request = new TestRequest(this, toSqlQuery(input), options?.changes);
     const rows = (await this.#wait(request, options?.signal)) as SqlRow[];
     return parser
-      ? parseRows(rows, parser, request.query, parserOptions)
+      ? abortWithSignal(
+          Promise.resolve(
+            parseRows(rows, parser, request.query, parserOptions),
+          ),
+          options?.signal,
+        )
       : (rows as T[]);
   }
 
@@ -355,4 +360,23 @@ function isParser<T>(value: unknown): value is SqlRowParser<T> {
 /** A name as DuckDB compares it, copied from the core: only A to Z are the same in both cases. */
 function foldCase(name: string): string {
   return name.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+}
+
+/** Rejects with `signal.reason` if `signal` aborts before `promise` settles, cleaning up the listener. */
+async function abortWithSignal<T>(
+  promise: Promise<T>,
+  signal?: AbortSignal,
+): Promise<T> {
+  if (!signal) return promise;
+  signal.throwIfAborted();
+  let onAbort: (() => void) | undefined;
+  const aborted = new Promise<never>((_, reject) => {
+    onAbort = () => reject(signal.reason);
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+  try {
+    return await Promise.race([promise, aborted]);
+  } finally {
+    if (onAbort) signal.removeEventListener('abort', onAbort);
+  }
 }

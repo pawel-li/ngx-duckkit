@@ -13,6 +13,7 @@ import {
   readCsv,
   sql,
   sqlIdentifier,
+  sqlLiteral,
   toSqlQuery,
 } from 'ngx-duckkit';
 import {
@@ -189,13 +190,23 @@ export function fileImports(options: FileImportsOptions = {}): FileImports {
               rejects_scan: `${rejects}_scan`,
             }),
           })
-        : sql`${sqlIdentifier(reader)}(${toSqlQuery(`'${path}'`)})`;
-      await duckdb.query(
-        sql`${toSqlQuery(onConflict === 'replace' ? 'CREATE OR REPLACE TABLE' : 'CREATE TABLE')} ${target} AS FROM ${rows}`,
-        // For the resources that show the table it replaces.
-        { changes: [table] },
-      );
-      const rejectedRows = rejects && (await takeRejected(rejects));
+        : sql`${sqlIdentifier(reader)}(${sqlLiteral(path)})`;
+      let rejectedRows: RejectedRows | undefined;
+      try {
+        await duckdb.query(
+          sql`${toSqlQuery(onConflict === 'replace' ? 'CREATE OR REPLACE TABLE' : 'CREATE TABLE')} ${target} AS FROM ${rows}`,
+          // For the resources that show the table it replaces.
+          { changes: [table] },
+        );
+        rejectedRows = rejects ? await takeRejected(rejects) : undefined;
+      } finally {
+        if (rejects) {
+          const drop = [rejects, `${rejects}_scan`].map(
+            (name) => `DROP TABLE IF EXISTS temp.main.${name}`,
+          );
+          await duckdb.exec(toSqlQuery(drop.join('; '))).catch(() => undefined);
+        }
+      }
       const [counted] = await duckdb.query<{ rowCount: number }>(
         sql`SELECT count(*)::DOUBLE AS "rowCount" FROM ${target}`,
       );
@@ -209,34 +220,25 @@ export function fileImports(options: FileImportsOptions = {}): FileImports {
     }
   }
 
-  /** The rows that DuckDB left out, if any, from its temporary tables, which are dropped. */
+  /** The rows that DuckDB left out, if any, from its temporary tables. */
   async function takeRejected(
     rejects: string,
   ): Promise<RejectedRows | undefined> {
-    try {
-      // A row can have several errors. The first is why DuckDB stopped at it.
-      const rows = await duckdb.query<
-        Required<RejectedRow> & { count: number }
-      >(
-        sql`SELECT line::DOUBLE AS line, min_by(error_message, rowid) AS reason, min_by(coalesce(column_name, ''), rowid) AS "column", min_by(coalesce(csv_line, ''), rowid) AS text, (count(*) OVER ())::DOUBLE AS count FROM ${sqlIdentifier('temp', 'main', rejects)} GROUP BY line ORDER BY line LIMIT ${TOLD_ROWS}`,
-      );
-      const [first] = rows;
-      if (!first) return undefined;
-      return {
-        count: first.count,
-        first: rows.map(({ line, reason, column, text }) => ({
-          line,
-          reason,
-          ...(column && { column }),
-          text,
-        })),
-      };
-    } finally {
-      const drop = [rejects, `${rejects}_scan`].map(
-        (name) => `DROP TABLE temp.main.${name}`,
-      );
-      await duckdb.exec(toSqlQuery(drop.join('; '))).catch(() => undefined);
-    }
+    // A row can have several errors. The first is why DuckDB stopped at it.
+    const rows = await duckdb.query<Required<RejectedRow> & { count: number }>(
+      sql`SELECT line::DOUBLE AS line, min_by(error_message, rowid) AS reason, min_by(coalesce(column_name, ''), rowid) AS "column", min_by(coalesce(csv_line, ''), rowid) AS text, (count(*) OVER ())::DOUBLE AS count FROM ${sqlIdentifier('temp', 'main', rejects)} GROUP BY line ORDER BY line LIMIT ${TOLD_ROWS}`,
+    );
+    const [first] = rows;
+    if (!first) return undefined;
+    return {
+      count: first.count,
+      first: rows.map(({ line, reason, column, text }) => ({
+        line,
+        reason,
+        ...(column && { column }),
+        text,
+      })),
+    };
   }
 
   /**

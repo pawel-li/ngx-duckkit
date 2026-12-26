@@ -47,7 +47,7 @@ export interface DuckDBOptions extends InstantiateDuckDBOptions {
    * **An entry can hold personal data**, in the values, the text and the error. Think of that before
    * you send it anywhere.
    *
-   * These are the queries of `sqlResource()`, `tableResource()`, `query()`, `exec()` and `toFile()`.
+   * These are the queries of `sqlResource()`, `tableResource()`, `query()`, `queryArrow()`, `exec()` and `toFile()`.
    * Those of the SQL editor, of `tables`, `refresh()` and `init`, on a connection of your own, and
    * the small ones of the library itself are not logged. Nor is a query that DuckDB never ran.
    *

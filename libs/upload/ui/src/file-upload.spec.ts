@@ -334,4 +334,32 @@ describe('FileUpload with a list', () => {
     expect(item?.classList).toContain('px-8');
     expect(item?.classList).not.toContain('px-2');
   });
+
+  it('disables the button and ignores drops when disabled', async () => {
+    const { fixture, root } = await show();
+    const imported = vi.fn();
+    fixture.componentInstance.imported.subscribe(imported);
+    fixture.componentRef.setInput('disabled', true);
+    await fixture.whenStable();
+    const button = root.querySelector(
+      '[data-slot=button]',
+    ) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    drop(root, new File(['id\n1\n'], 'a.csv'));
+    await fixture.whenStable();
+    expect(imported).not.toHaveBeenCalled();
+  });
+
+  it('replaces the default hint with projected content', async () => {
+    @Component({
+      imports: [FileUpload],
+      template: `<dk-file-upload>Drop sales files here</dk-file-upload>`,
+    })
+    class ProjectedHost {}
+    TestBed.configureTestingModule({ providers: [provideDuckDBStub()] });
+    const fixture = TestBed.createComponent(ProjectedHost);
+    await fixture.whenStable();
+    const hint = fixture.nativeElement.querySelector('[data-slot=hint]');
+    expect(hint.textContent.trim()).toBe('Drop sales files here');
+  });
 });

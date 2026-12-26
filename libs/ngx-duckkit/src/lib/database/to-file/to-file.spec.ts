@@ -251,4 +251,39 @@ describe('DuckDB.toFile()', () => {
     setTimeout(() => worker.abort(new Error('out of memory')), 300);
     await expect(file).rejects.toThrow('out of memory');
   });
+
+  it.each([0, -1, NaN])(
+    'rejects invalid timeout %s before DuckDB starts',
+    async (timeout) => {
+      const { duckdb, instantiate } = setup();
+      await expect(
+        duckdb.toFile(sql`FROM ducks`, 'a.csv', { timeout }),
+      ).rejects.toThrow(RangeError);
+      expect(instantiate).not.toHaveBeenCalled();
+    },
+  );
+
+  it('rejects with query-timeout when COPY takes longer than timeout', async () => {
+    const { db } = nodeDuckDB(blocking);
+    let release!: () => void;
+    const connect = db.connect.bind(db);
+    db.connect = async () => {
+      const connection = await connect();
+      const query = connection.query.bind(connection);
+      connection.query = async (text: string) => {
+        if (text.startsWith('COPY ('))
+          await new Promise<void>((resolve) => (release = resolve));
+        return query(text);
+      };
+      return connection;
+    };
+    TestBed.configureTestingModule({
+      providers: [provideDuckDB({ instantiate: async () => db })],
+    });
+    const file = TestBed.inject(DuckDB).toFile(sql`FROM ducks`, 'a.csv', {
+      timeout: 30,
+    });
+    await expect(file).rejects.toMatchObject({ code: 'query-timeout' });
+    release?.();
+  });
 });

@@ -21,7 +21,11 @@ describe('sqlLiteral', () => {
     [undefined, 'NULL'],
     [NaN, 'NULL'],
     [Infinity, "'Infinity'"],
+    [-Infinity, "'-Infinity'"],
+    ['a\ud800b', "'a\ufffdb'"],
+    [2n ** 128n, `'${2n ** 128n}'`],
     [new Date(0), "'1970-01-01T00:00:00.000Z'"],
+    [{ toJSON: () => '2026-01-01' } as unknown as Date, "'2026-01-01'"],
     [new Uint8Array([255]), "from_base64('/w==')"],
     [['?', 1, null], "('?', 1, NULL)"],
     [[], EMPTY_LIST],
@@ -36,7 +40,14 @@ describe('sqlLiteral', () => {
   });
 
   it('refuses what the tag does', () => {
-    const wrong: unknown[] = [{ id: 1 }, new Date(NaN), () => 1, [[1]]];
+    const wrong: unknown[] = [
+      { id: 1 },
+      { toJSON: 'nope' },
+      Symbol('x'),
+      new Date(NaN),
+      () => 1,
+      [[1]],
+    ];
     for (const value of wrong)
       expect(() => sqlLiteral(value as string)).toThrow(TypeError);
   });

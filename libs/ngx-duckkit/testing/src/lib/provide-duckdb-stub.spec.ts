@@ -1050,3 +1050,65 @@ describe('when the injector is destroyed', () => {
     stub.verify();
   });
 });
+
+describe('Uint8Array params and async schema abort', () => {
+  it('distinguishes Uint8Array params from matching numbers in expectOne()', async () => {
+    const { stub, duckdb } = setup();
+    const bytes = new Uint8Array([1]);
+    const rows = duckdb.query(sql`SELECT ${bytes} AS b`);
+    expect(thrown(() => stub.expectOne(sql`SELECT ${1} AS b`))).toContain(
+      'Uint8Array(1)',
+    );
+    const request = stub.expectOne(sql`SELECT ${bytes} AS b`);
+    request.flush([{ b: bytes }]);
+    await expect(rows).resolves.toEqual([{ b: bytes }]);
+    stub.verify();
+  });
+
+  it('rejects immediately on abort during async schema parsing and cleans up listener on resolve', async () => {
+    const { stub, duckdb } = setup();
+    let release!: () => void;
+    const abort = new AbortController();
+    const addSpy = vi.spyOn(abort.signal, 'addEventListener');
+    const removeSpy = vi.spyOn(abort.signal, 'removeEventListener');
+    const schema = {
+      '~standard': {
+        version: 1 as const,
+        vendor: 'test',
+        validate: async (value: unknown) => {
+          await new Promise<void>((resolve) => (release = resolve));
+          return { value };
+        },
+      },
+    };
+    const running = duckdb.query(sql`SELECT 1 AS a`, schema, {
+      signal: abort.signal,
+    });
+    stub.expectOne('SELECT 1 AS a').flush([{ a: 1 }]);
+    await vi.waitUntil(() => release !== undefined);
+    abort.abort(new Error('cancelled-schema'));
+    await expect(running).rejects.toThrow('cancelled-schema');
+    release();
+    expect(removeSpy.mock.calls.length).toBeGreaterThanOrEqual(
+      addSpy.mock.calls.length,
+    );
+
+    const okAbort = new AbortController();
+    const okAdd = vi.spyOn(okAbort.signal, 'addEventListener');
+    const okRemove = vi.spyOn(okAbort.signal, 'removeEventListener');
+    const okSchema = {
+      '~standard': {
+        version: 1 as const,
+        vendor: 'test',
+        validate: async (value: unknown) => ({ value }),
+      },
+    };
+    const okRunning = duckdb.query(sql`SELECT 2 AS a`, okSchema, {
+      signal: okAbort.signal,
+    });
+    stub.expectOne('SELECT 2 AS a').flush([{ a: 2 }]);
+    await expect(okRunning).resolves.toEqual([{ a: 2 }]);
+    expect(okRemove.mock.calls.length).toBe(okAdd.mock.calls.length);
+    stub.verify();
+  });
+});

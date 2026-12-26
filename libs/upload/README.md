@@ -26,6 +26,8 @@ export class Files {
 }
 ```
 
+It also reads TSV, `.txt`, `.csv.gz` and JSON Lines by default. With `fileImports({ csv: { delim: ';', decimal_separator: ',' } })`, it takes [typed CSV options](https://pawel-li.github.io/ngx-duckkit/components/upload#csv) and reports rejected rows.
+
 ## Make it yours
 
 - **Styled:** `ngx-duckkit-upload/ui` has the component above. It uses your [Tailwind CSS 4 theme](https://pawel-li.github.io/ngx-duckkit/components/#styles) and takes `class` and `classes`.

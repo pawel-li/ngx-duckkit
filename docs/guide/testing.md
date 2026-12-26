@@ -64,7 +64,7 @@ With `provideDuckDBStub()`, no WebAssembly and no worker starts. Each query wait
 <Example name="testing/latest-orders" files="latest-orders.spec.ts latest-orders.ts" />
 
 - `TestBed.tick()` has the component run its queries. Call it again after you change a signal that a query reads.
-- `expectOne()` takes a part of the SQL, a regular expression, a query from the `sql` tag, or a function. White space does not count. The values are in `request.query.params`.
+- `expectOne()` takes a part of the SQL, a regular expression, a query from the `sql` tag, or a function. White space does not count. A `sql` query matches parameters by both value and type (including `Uint8Array`), and the values are in `request.query.params`.
 - `flush()` answers with rows. `error()` answers with the message of DuckDB, or with an object for the other fields of a [`SqlQueryError`](/guide/errors).
 - `whenStable()` waits for every query that has no answer. So answer them first, or the test runs out of time.
 
@@ -79,7 +79,7 @@ A query that needs the rows of another one starts later. Wait for it with `await
 
 ### When DuckDB fails {#stub-failures}
 
-`failStart()` is for when DuckDB does not start, as without a network, and `failWorker()` for when [its worker fails](/guide/good-to-know#if-the-worker-fails). Every query that waits gets the same error, and `DuckDB.status()` is `'error'`. The next query starts DuckDB again.
+`failStart()` is for when DuckDB does not start, as without a network, and `failWorker()` for when [its worker fails](/guide/good-to-know#if-the-worker-fails). Every query that waits gets the same error, and `DuckDB.status()` is `'error'`. The next query starts DuckDB again. `DuckDB.restart()` works in the same way as `failWorker()`.
 
 For a [`timeout`](/guide/queries#timeout), answer the query with its error. Time alone does nothing here:
 
