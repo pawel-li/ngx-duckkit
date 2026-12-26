@@ -468,6 +468,62 @@ describe('fileImports with CSV options', () => {
     expect(done.status).toBe('error');
     expect(done.error?.message).toContain('TextDecoder');
   });
+
+  it('quotes non-CSV paths safely when a custom reader extension contains a single quote', async () => {
+    const files = create({
+      readers: { ".q'csv": 'read_csv_auto' },
+    });
+    const [done] = await files.add([new File(['id\n1\n'], "odd.q'csv")]);
+    expect(done.error).toBeUndefined();
+    expect(done).toMatchObject({ status: 'done', table: 'odd', rowCount: 1 });
+  });
+
+  it('leaves no rejects temp tables behind when a CSV import with ignore_errors fails', async () => {
+    const files = create({
+      schema: 'missing_schema',
+      csv: { ignore_errors: true, header: true },
+    });
+    const [failed] = await files.add([
+      new File(['id,n\n1,1\nbad,2,3\n'], 'bad.csv'),
+    ]);
+    expect(failed.status).toBe('error');
+    const left = await query(
+      "SELECT table_name AS name FROM duckdb_tables() WHERE starts_with(table_name, 'ngx_duckkit_rejects_')",
+    );
+    expect(left).toEqual([]);
+  });
+
+  it('dismisses done and error entries while keeping waiting and loading entries', async () => {
+    const files = create();
+    const slow = new File(['id,name\n0,duck 0\n'], 'slow.csv');
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const bytes = slow.arrayBuffer.bind(slow);
+    slow.arrayBuffer = () => held.then(bytes);
+
+    const adding = files.add([
+      slow,
+      new File([], 'empty.csv'),
+      new File(['id,name\n1,duck 1\n'], 'next.csv'),
+    ]);
+    await vi.waitUntil(() => files.imports()[0]?.status === 'loading');
+    const [loading, , waiting] = files.imports();
+    expect(loading.status).toBe('loading');
+    expect(waiting.status).toBe('waiting');
+    files.dismiss(loading.id);
+    files.dismiss(waiting.id);
+    expect(files.imports().map((e) => e.file.name)).toEqual([
+      'slow.csv',
+      'empty.csv',
+      'next.csv',
+    ]);
+    release();
+    const finished = await adding;
+    expect(finished.map((e) => e.status)).toEqual(['done', 'error', 'done']);
+    files.dismiss(finished[0].id);
+    files.dismiss(finished[1].id);
+    expect(files.imports().map((e) => e.file.name)).toEqual(['next.csv']);
+  });
 });
 
 describe('table names', () => {

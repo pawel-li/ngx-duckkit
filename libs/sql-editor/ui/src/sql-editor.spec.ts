@@ -267,4 +267,19 @@ describe('SqlEditor with labels', () => {
     const { violations } = await axe.run(fixture.nativeElement, NO_COLORS);
     expect(violations.map(({ id }) => id)).toEqual([]);
   });
+
+  it('keeps a read-only editor keyboard-focusable and updates value on insert()', async () => {
+    const { fixture, find } = await show();
+    fixture.componentRef.setInput('readOnly', true);
+    await fixture.whenStable();
+    const content = find('.cm-content');
+    expect(content.getAttribute('contenteditable')).toBe('false');
+    expect(content.tabIndex).toBe(0);
+
+    fixture.componentRef.setInput('readOnly', false);
+    await fixture.whenStable();
+    fixture.componentInstance.editor().insert('SELECT 42');
+    await fixture.whenStable();
+    expect(fixture.componentInstance.value()).toBe('SELECT 42');
+  });
 });

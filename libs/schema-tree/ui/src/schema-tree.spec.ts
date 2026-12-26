@@ -272,6 +272,34 @@ describe('SchemaTree', () => {
     expect(item('orders').getAttribute('aria-level')).toBe('1');
   });
 
+  it('keeps both databases when skipSingle is enabled with multiple databases', async () => {
+    host.nodes.set(
+      toSchemaTree([
+        row('orders', 'id'),
+        { ...row('events', 'id'), database: 'archive' },
+      ]),
+    );
+    host.skipSingle.set(true);
+    await fixture.whenStable();
+    expect(names()).toEqual([
+      'memory',
+      'main',
+      'orders',
+      'archive',
+      'main',
+      'events',
+    ]);
+  });
+
+  it('updates aria-selected and roving tabindex when selected changes from outside', async () => {
+    const usersId = host.nodes()[0].children[0].children[1].id;
+    host.selected.set(usersId);
+    await fixture.whenStable();
+    expect(item('users').getAttribute('aria-selected')).toBe('true');
+    expect(item('users').tabIndex).toBe(0);
+    expect(item('memory').tabIndex).toBe(-1);
+  });
+
   it('takes classes that win over its own', () => {
     const root = fixture.nativeElement.querySelector('dk-schema-tree');
     expect(root.classList).toContain('text-lg');

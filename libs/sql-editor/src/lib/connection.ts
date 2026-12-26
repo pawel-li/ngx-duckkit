@@ -93,8 +93,17 @@ export class SeparateConnection {
           begin();
           onStart?.();
         };
-        const stop = limit ? firstOf(signal, limit.signal) : signal;
-        const result = this.#run(session, begun, statement, query, stop);
+        const done = new AbortController();
+        const stop = limit
+          ? firstOf(signal, limit.signal, done.signal)
+          : signal;
+        const result = this.#run(
+          session,
+          begun,
+          statement,
+          query,
+          stop,
+        ).finally(() => done.abort());
         this.#last = result.catch(() => undefined);
         return result;
       },
@@ -107,8 +116,17 @@ export class SeparateConnection {
       ) {
         onTimeout?.(error);
         // Without its worker, DuckDB may never say that it is done.
-        const ends = ran ? [ran.failure, ran.destroyed].map(untilAborted) : [];
-        await Promise.race([this.#last, ...ends]);
+        const wait = new AbortController();
+        try {
+          const ends = ran
+            ? [ran.failure, ran.destroyed].map((s) =>
+                untilAborted(s, wait.signal),
+              )
+            : [];
+          await Promise.race([this.#last, ...ends]);
+        } finally {
+          wait.abort();
+        }
       }
       throw error;
     });
@@ -171,19 +189,33 @@ export class SeparateConnection {
 }
 
 /** Aborts with the first of two signals that does, for its reason. */
-function firstOf(a: AbortSignal | undefined, b: AbortSignal): AbortSignal {
+function firstOf(
+  a: AbortSignal | undefined,
+  b: AbortSignal,
+  done: AbortSignal,
+): AbortSignal {
   const first = new AbortController();
   for (const signal of [a, b]) {
-    if (signal?.aborted) first.abort(signal.reason);
-    signal?.addEventListener('abort', () => first.abort(signal.reason));
+    if (!signal) continue;
+    if (signal.aborted) {
+      first.abort(signal.reason);
+      return first.signal;
+    }
+    signal.addEventListener('abort', () => first.abort(signal.reason), {
+      once: true,
+      signal: done,
+    });
   }
   return first.signal;
 }
 
-function untilAborted(signal: AbortSignal): Promise<void> {
+function untilAborted(signal: AbortSignal, stop: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.resolve();
   return new Promise((resolve) => {
-    if (signal.aborted) resolve();
-    signal.addEventListener('abort', () => resolve());
+    signal.addEventListener('abort', () => resolve(), {
+      once: true,
+      signal: stop,
+    });
   });
 }
 

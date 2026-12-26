@@ -1,5 +1,6 @@
 import { Injector } from '@angular/core';
 import { isSqlQuery, sql, sqlIdentifier, toSqlQuery } from '../../core/sql/sql';
+import { throwIfAborted } from '../../core/tasks/tasks';
 import { SqlQuery } from '../../core/sql/types';
 import {
   isCsv,
@@ -79,6 +80,7 @@ export class TemporaryTable {
           ? await this.#register(data, session)
           : undefined;
         try {
+          throwIfAborted([signal, failure, destroyed]);
           const read = async (csv?: CsvOptions) => {
             // Only of a file does it differ from the one above.
             const rows = rowsQuery ?? this.#query(csv);
@@ -98,8 +100,11 @@ export class TemporaryTable {
           const plain = (text: string) => connection.query(text);
           ({ rejected } = await readTelling(this.#options, plain, read));
         } finally {
-          // A view reads it for each query.
-          if ((file || rowsQuery) && !(this.#made && this.#kind === 'VIEW'))
+          // A view reads it for each query, unless drop() already fired.
+          if (
+            (file || rowsQuery) &&
+            !(this.#made && this.#kind === 'VIEW' && !signal.aborted)
+          )
             await db.dropFile(this.#name).catch(() => undefined);
         }
       }, [signal, failure, destroyed]);

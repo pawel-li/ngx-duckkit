@@ -1118,6 +1118,25 @@ describe('DuckDB.refresh() of an incremental table', () => {
       expect(asked).toEqual(['30', '30', '32']);
     });
 
+    it('keeps the newer since cursor when a later overlapping refresh returns empty changes', async () => {
+      const firstFile = later();
+      const slow = later();
+      const { refresh, asked } = setup(
+        [() => json(ORDERS)],
+        [firstFile.get, slow.get, () => json([])],
+      );
+      const first = refresh();
+      await firstFile.asked;
+      const second = refresh();
+      await slow.asked;
+      firstFile.answer(json([{ id: 1, status: 'new', version: 31 }]));
+      await first;
+      slow.answer(json([]));
+      await second;
+      await refresh();
+      expect(asked).toEqual(['30', '30', '31']);
+    });
+
     it('waits for the whole table, and goes on from its version', async () => {
       const slow = later();
       const { duckdb, refresh, rows, asked } = setup(

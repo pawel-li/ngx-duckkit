@@ -171,7 +171,7 @@ export class TableRefresher {
         await session.loads.set(name, options, {
           loadedAt,
           // Changes without a version leave it where it was.
-          since: merged.since ?? since,
+          since: merged.since ?? session.loads.since(name) ?? since,
         });
         tellRejectedRows(options, rejected, this.#host.injector, signals);
         return true;

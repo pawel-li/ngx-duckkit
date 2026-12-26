@@ -658,6 +658,48 @@ describe('tableResource', () => {
       },
     );
 
+    it('skips creating a view and drops the file when destroyed while registering the file handle', async () => {
+      let finishRegister!: () => void;
+      let registered = false;
+      const register = db.registerFileHandle.bind(db);
+      db.registerFileHandle = async (name, handle, protocol, directIO) => {
+        await new Promise<void>((resolve) => (finishRegister = resolve));
+        await register(name, handle, protocol, directIO);
+        registered = true;
+      };
+      const { table, destroy } = create(() => ducks, { view: true });
+      await vi.waitUntil(() => finishRegister !== undefined);
+      destroy();
+      finishRegister();
+      await vi.waitUntil(() => registered);
+      await settle();
+      await new Promise((resolve) => setTimeout(resolve));
+      expect(table.status()).not.toBe('resolved');
+      expect(creates()).toEqual([]);
+      expect(calls.files.size).toBe(0);
+    });
+
+    it('drops the view file when drop() and injector destroy() race with CREATE TEMP VIEW', async () => {
+      const { injector, duckdb } = route();
+      const outside = createEnvironmentInjector(
+        [{ provide: DuckDB, useValue: duckdb }],
+        TestBed.inject(EnvironmentInjector),
+      );
+      const creating = held(/^CREATE TEMP VIEW/);
+      const table = tableResource(() => ducks, {
+        view: true,
+        injector: outside,
+      });
+      await creating();
+      expect(calls.files.size).toBe(1);
+
+      outside.destroy();
+      injector.destroy();
+      goOn();
+      await vi.waitFor(() => expect(calls.files.size).toBe(0));
+      expect(table.hasValue()).toBe(false);
+    });
+
     it('sends nothing to the connection once that is closed', async () => {
       const { injector, duckdb } = route();
       const outside = createEnvironmentInjector(

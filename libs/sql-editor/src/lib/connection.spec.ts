@@ -521,4 +521,90 @@ describe('SeparateConnection', () => {
     expect(calls.closedConnections).toBe(1);
     await expect(duckdb.query(sql`FROM pond`)).resolves.toEqual([]);
   });
+
+  it('removes abort listeners from session and caller signals after repeated timeouts', async () => {
+    const { duckdb, run } = setup();
+    const withSession = duckdb.withSession.bind(duckdb);
+    let sessionSignals:
+      | { failure: AbortSignal; destroyed: AbortSignal }
+      | undefined;
+    const counts = new Map<AbortSignal, number>();
+    const track = (signal: AbortSignal) => {
+      if (counts.has(signal)) return;
+      counts.set(signal, 0);
+      const add = signal.addEventListener.bind(signal);
+      const remove = signal.removeEventListener.bind(signal);
+      vi.spyOn(signal, 'addEventListener').mockImplementation(
+        (type, listener, options) => {
+          if (type === 'abort') {
+            counts.set(signal, (counts.get(signal) ?? 0) + 1);
+            const cleanup =
+              typeof options === 'object' ? options?.signal : undefined;
+            cleanup?.addEventListener(
+              'abort',
+              () => counts.set(signal, (counts.get(signal) ?? 0) - 1),
+              { once: true },
+            );
+          }
+          return add(type, listener, options);
+        },
+      );
+      vi.spyOn(signal, 'removeEventListener').mockImplementation(
+        (type, listener, options) => {
+          if (type === 'abort')
+            counts.set(signal, Math.max(0, (counts.get(signal) ?? 0) - 1));
+          return remove(type, listener, options);
+        },
+      );
+    };
+    const caller = new AbortController();
+    track(caller.signal);
+    vi.spyOn(duckdb, 'withSession').mockImplementation(
+      (query, signal, task, timeout) =>
+        withSession(
+          query,
+          signal,
+          (session, begun, watch, limit) => {
+            if (!sessionSignals) {
+              sessionSignals = {
+                failure: session.failure,
+                destroyed: session.destroyed,
+              };
+              track(session.failure);
+              track(session.destroyed);
+            }
+            return task(session, begun, watch, limit);
+          },
+          timeout,
+        ),
+    );
+
+    const db = await duckdb.database();
+    let release!: () => void;
+    const connect = db.connect.bind(db);
+    db.connect = async () => {
+      const conn = await connect();
+      const origSend = conn.send.bind(conn);
+      conn.send = async (text: string, allowStreamResult?: boolean) => {
+        if (text === 'SELECT 42 AS slow')
+          await new Promise<void>((resolve) => (release = resolve));
+        return origSend(text, allowStreamResult);
+      };
+      return conn;
+    };
+
+    for (let i = 0; i < 3; i++) {
+      release = undefined as unknown as () => void;
+      const pending = run('SELECT 42 AS slow', caller.signal, 25);
+      await vi.waitUntil(() => release !== undefined);
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      release();
+      await expect(pending).rejects.toMatchObject({ code: 'query-timeout' });
+      await run('SELECT 1 AS ok');
+    }
+    expect(sessionSignals).toBeDefined();
+    expect(counts.get(caller.signal)).toBe(0);
+    expect(counts.get(sessionSignals!.failure)).toBe(0);
+    expect(counts.get(sessionSignals!.destroyed)).toBe(0);
+  });
 });

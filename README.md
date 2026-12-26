@@ -40,6 +40,21 @@ readonly orders = sqlResource<Order>(
 
 `sqlResource()` returns a regular Angular `ResourceRef` and runs the query again, in the browser, whenever a signal it reads changes. The query function receives the `sql` tag, which puts every value in safely, so one import is enough. The [documentation](https://pawel-li.github.io/ngx-duckkit/) covers the whole API, with examples.
 
+## Packages
+
+| Package                                                                       | What it does                                                                                                     |
+| ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| [`ngx-duckkit`](libs/ngx-duckkit/README.md)                                   | `sqlResource()`, `tableResource()`, `DuckDB`, `fromHttp()`, `incremental()`, `opfs()`, `toFile()`, CSV options   |
+| [`ngx-duckkit/testing`](https://pawel-li.github.io/ngx-duckkit/guide/testing) | `provideDuckDBTesting()` for real DuckDB in Node, and `provideDuckDBStub()` to answer queries without DuckDB     |
+| [`ngx-duckkit-sql-editor`](libs/sql-editor/README.md)                         | Headless `dkEditor` + `sqlRunner()`, and styled `<dk-sql-editor>` with highlighting, completion, and error marks |
+| [`ngx-duckkit-schema-tree`](libs/schema-tree/README.md)                       | Headless `dkTree` + `databaseSchema()`, and styled `<dk-schema-tree>` with filtering and keyboard navigation     |
+| [`ngx-duckkit-upload`](libs/upload/README.md)                                 | Headless `dkDropzone` + `fileImports()`, and styled `<dk-file-upload>` for CSV, Parquet, and JSON files          |
+
+Key capabilities:
+
+- **Reactive tables and data loading:** `tableResource()` turns picked files, queries, or app row arrays into scoped temporary tables; `fromHttp()` loads tables via `HttpClient` with progress; `incremental()` merges server deltas on `refresh()`; typed [CSV options](https://pawel-li.github.io/ngx-duckkit/guide/loading-data#csv) handle custom delimiters, decimal separators, encodings, and rejected rows.
+- **Persistence and export:** `opfs()` keeps the database across reloads (for one tab or shared across tabs with DuckDB 2), and `toFile()` exports query results as CSV, TSV, Parquet, JSON, or JSON Lines.
+
 ## Development
 
 This repository is an [Nx](https://nx.dev) workspace:

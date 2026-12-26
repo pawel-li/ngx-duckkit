@@ -36,5 +36,6 @@ function describeValue(value: SqlParam): string {
   if (typeof value === 'bigint') return `${value}n`;
   // Not `toISOString()`, which throws for an invalid date.
   if (value instanceof Date) return value.toJSON() ?? String(value);
+  if (value instanceof Uint8Array) return `Uint8Array(${value.join(', ')})`;
   return String(value);
 }
