@@ -38,7 +38,9 @@ The tree follows by itself:
 - all of these in other tabs, when they [share the database](/guide/persistence#tabs)
 - a new start of DuckDB, after a [crash of the worker](/guide/good-to-know#if-the-worker-fails) or a [shared-tab restart](/guide/persistence#tabs)
 
-DuckDB does not tell of any other change. So call `reload()` after a write without `changes`, or on [a connection of your own](/guide/good-to-know#connection-is-shared).
+DuckDB does not tell of any other change. So call `reload()` (or `duckdb.notifyChanged()` to also notify resources and other shared `opfs()` tabs) after a write without `changes`, or on [a connection of your own](/guide/good-to-know#connection-is-shared).
+
+Pass `{ runner }` (`databaseSchema({ runner: this.runner })`) to query a [`sqlRunner()`](/components/sql-editor#sqlrunner)'s private connection once it is open, so temporary tables created in the editor appear in `nodes()` and at the top level of `completion()` (taking precedence over `main` tables with the same name, as DuckDB resolves them, while remaining under `temp`).
 
 Call it in a class field or a constructor, or give it an `injector`.
 
@@ -60,6 +62,7 @@ Call it in a class field or a constructor, or give it an `injector`.
 | -------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | `[nodes]`            | The tree to show                                                                                                  |
 | `filterable`         | Adds a field to search tables and columns                                                                         |
+| `[(filter)]`         | Two-way model for the filter text when `filterable` is enabled                                                    |
 | `skipSingle`         | Leaves out the database and the schema when there is only one                                                     |
 | `[(selected)]`       | The `id` of the selected node                                                                                     |
 | `[(expansion)]`      | What people opened (`true`) and closed (`false`), by `id`. It is plain data, so you can keep it in `localStorage` |

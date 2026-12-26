@@ -32,7 +32,7 @@ export class Query {
 }
 ```
 
-With `sqlRunner({ timeout: 10_000 })`, a statement that takes more than ten seconds [stops](https://pawel-li.github.io/ngx-duckkit/components/sql-editor#timeout).
+With `sqlRunner({ timeout: 10_000, keepPrevious: true })`, statements that take more than ten seconds [stop](https://pawel-li.github.io/ngx-duckkit/components/sql-editor#timeout) and previous rows stay visible while loading. `runner.query()` returns the last statement text and `runner.toFile()` exports its full rows (including temp tables). `<dk-sql-editor>` also accepts `[extensions]` and exposes `insert()`, `focus()` and `submit()`.
 
 ## Make it yours
 

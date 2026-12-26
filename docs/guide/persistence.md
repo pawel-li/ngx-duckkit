@@ -85,6 +85,8 @@ With `shared`, all tabs of your app use the database at the same time. Press **L
 One tab runs DuckDB, and the others send it their queries. When that tab closes, another one opens the file and goes on. You do nothing for this.
 
 - A `refresh()`, or a write with [`changes`](/guide/queries#changes) or in the [SQL editor](/components/sql-editor#changes), shows in every tab.
+- For DDL run on a custom connection, call `duckdb.notifyChanged(['orders'])` (or `duckdb.notifyChanged()` for all tracked tables) so `sqlResource()`, `databaseSchema()`, and other shared tabs reload.
+- `DuckDB.lastLoadedAt(table)` syncs across tabs for tables with `maxAge` or `incremental()`.
 - Your `tables` load once, and not once for each tab.
 - `init` runs in every tab. So do not use `CREATE OR REPLACE TABLE` in it: that replaces the table for all of them.
 - A transaction, a setting or a temporary table belongs to one tab.

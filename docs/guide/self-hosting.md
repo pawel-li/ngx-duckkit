@@ -46,13 +46,13 @@ Your server has to send the `.wasm` file with the type `application/wasm`, as br
 
 Some parts of DuckDB are not in these files. DuckDB gets them from `https://extensions.duckdb.org` when a query first needs them:
 
-| Extension | What needs it                                                            | Download |
-| --------- | ------------------------------------------------------------------------ | -------- |
-| `parquet` | reading and writing Parquet files                                        | 0.7 MB   |
-| `json`    | reading and writing JSON files, and the JSON functions                   | 0.2 MB   |
-| `icu`     | time zones, as in `AT TIME ZONE`, and sorting by the rules of a language | 1.9 MB   |
+| Extension | What needs it                                                            | Gzipped transfer | On-disk size (DuckDB 1 / 2) |
+| --------- | ------------------------------------------------------------------------ | ---------------- | --------------------------- |
+| `parquet` | reading and writing Parquet files                                        | ~0.7 MB          | 3.2 MB / 3.3 MB             |
+| `json`    | reading and writing JSON files, and the JSON functions                   | ~0.2 MB          | 0.8 MB / 1.0 MB             |
+| `icu`     | time zones, as in `AT TIME ZONE`, and sorting by the rules of a language | ~1.9 MB          | varies by version           |
 
-CSV needs none. This command puts them into `public/duckdb/extensions`:
+CSV needs none. This command puts them into `public/duckdb/extensions` (and prints raw on-disk sizes):
 
 ```bash
 ng generate ngx-duckkit:extensions parquet,json,icu
@@ -72,6 +72,10 @@ provideDuckDB({
 - Existing files for the installed DuckDB version are kept unless you pass `--force`.
 - To use another folder, add `--path`.
 - People download an extension only when one of your queries needs it.
+
+::: info Hosting file size limits
+The self-hosted DuckDB `.wasm` bundles themselves are large single files (`33.7–41.3 MB` uncompressed). Some static hosts enforce a lower per-file limit — for example, Cloudflare Pages caps individual assets at 25 MiB — so either serve the `.wasm` files from object storage / a CDN or keep the default jsDelivr bundles there.
+:::
 
 ::: warning Do this again after an upgrade
 The files are for one version of DuckDB. After each upgrade of `@duckdb/duckdb-wasm`, run the command again. It replaces the old files.

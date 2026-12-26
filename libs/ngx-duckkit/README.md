@@ -61,14 +61,14 @@ export class Orders {
 }
 ```
 
-`sqlResource()` returns a regular Angular `ResourceRef`, as `httpResource()` does. For one row there is `sqlResource.first()`, and for a count `sqlResource.scalar()`: see [One row, or one value](https://pawel-li.github.io/ngx-duckkit/guide/queries#one-row). In a resolver, a guard, RxJS or a method of a store, `inject(DuckDB)` gives you `query()` and `exec()`, which return promises. See [Outside a component](https://pawel-li.github.io/ngx-duckkit/guide/queries#outside-a-component). For pages, charts and many rows, see [Large results](https://pawel-li.github.io/ngx-duckkit/guide/results#large-results).
+`sqlResource()` returns a `SqlResourceRef` (an Angular `ResourceRef` with an extra `safeValue()` signal that yields `defaultValue` instead of throwing after an error), as `httpResource()` does. For one row there is `sqlResource.first()`, and for a count `sqlResource.scalar()`: see [One row, or one value](https://pawel-li.github.io/ngx-duckkit/guide/queries#one-row). In a resolver, a guard, RxJS or a method of a store, `inject(DuckDB)` gives you `query()`, `exec()` and `transaction()`, which return promises. See [Outside a component](https://pawel-li.github.io/ngx-duckkit/guide/queries#outside-a-component). For pages, charts and many rows, see [Large results](https://pawel-li.github.io/ngx-duckkit/guide/results#large-results).
 
 ## Data that changes
 
 Name a table with `table('orders')` in a query, and the query runs again by itself when that table changes:
 
-- after `inject(DuckDB).refresh('orders')`, which [loads it again](https://pawel-li.github.io/ngx-duckkit/guide/loading-data#loading-newer-data), or gets [only the rows that changed](https://pawel-li.github.io/ngx-duckkit/guide/loading-data#incremental)
-- after a write that names it: ``exec(sql`DELETE …`, { changes: ['orders'] })``. See [Writing](https://pawel-li.github.io/ngx-duckkit/guide/queries#changes)
+- after `inject(DuckDB).refresh('orders')`, which [loads it again](https://pawel-li.github.io/ngx-duckkit/guide/loading-data#loading-newer-data), or gets [only the rows that changed](https://pawel-li.github.io/ngx-duckkit/guide/loading-data#incremental) (`lastLoadedAt()` and `isRefreshing()` track freshness and active refreshes)
+- after a write that names it: ``exec(sql`DELETE …`, { changes: ['orders'] })``, or an atomic `transaction(async (tx) => { … }, { changes: ['orders'] })`. After writes on a custom connection, call `notifyChanged(['orders'])`. See [Writing](https://pawel-li.github.io/ngx-duckkit/guide/queries#changes)
 
 ## Queries that take long
 

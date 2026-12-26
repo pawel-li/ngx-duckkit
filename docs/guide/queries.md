@@ -8,7 +8,7 @@ description: Filter, sort and write with SQL that follows your signals.
 
 <Example name="guide/by-region" />
 
-You get Angular's own `ResourceRef`, with the members that you know from `httpResource()`: `value()`, `status()`, `error()`, `isLoading()`, `hasValue()`, `reload()`, `set()` and `destroy()`.
+You get a `SqlResourceRef` (an Angular `ResourceRef` with an extra `safeValue` signal that returns `defaultValue` instead of throwing after an error), with the members that you know from `httpResource()`: `value()`, `safeValue()`, `status()`, `error()`, `isLoading()`, `hasValue()`, `reload()`, `set()` and `destroy()`.
 
 - The type in `sqlResource<Order>()` is that of one row, and `value()` is a list of them. For a single row or a count, see [One row, or one value](#one-row).
 - Call it in a field of your class, in a constructor, or anywhere with an `injector` option.
@@ -17,7 +17,7 @@ You get Angular's own `ResourceRef`, with the members that you know from `httpRe
 
 ## When a query fails {#has-value}
 
-After an error, `value()` throws, as in every Angular resource. A `defaultValue` does not change that. So ask `hasValue()` first, and show `error()` otherwise:
+After an error, `value()` throws, as in every Angular resource. A `defaultValue` does not change that. So ask `hasValue()` first, and show `error()` otherwise (or read `safeValue()`, which yields `defaultValue` / `undefined` instead of throwing):
 
 ```html
 @if (orders.hasValue()) { @for (order of orders.value(); track order.id) {
@@ -63,14 +63,14 @@ Use `` sql`…` `` for the part that can be missing, and an empty one when it is
 
 ## Joining parts {#sql-join}
 
-`sqlJoin()` makes one part of a list of them. It puts a comma between them, or what you give it. Here every word is a filter:
+`sqlJoin()` (also available as `sql.join()`) makes one part of a list of them. It puts a comma between them, or what you give it. Here every word is a filter:
 
 <Example name="guide/search-words" />
 
 - If a part has an `OR` in it, put brackets around it before you join it with `AND`.
 - Without any parts it is empty, and DuckDB does not take an empty `WHERE`. Start the list with a filter that is always there, such as `` sql`true` ``.
-- To insert many rows, give it a list for each: ``sql`INSERT INTO regions VALUES ${sqlJoin([[1, 'EMEA'], [2, 'APAC']])}` ``.
-- For a list in DuckDB, write the square brackets yourself: `[${sqlJoin(ids)}]`.
+- To insert many rows, give it a list for each: ``sql`INSERT INTO regions VALUES ${sql.join([[1, 'EMEA'], [2, 'APAC']])}` ``.
+- For a list in DuckDB, write the square brackets yourself: `[${sql.join(ids)}]`.
 
 ## Names of tables and columns {#names-of-tables-and-columns}
 
@@ -166,10 +166,30 @@ A resource is for reading. To write, inject `DuckDB`, and say in `changes` which
 
 - This works for any table, also for one from `init` or from a file that the user picked. For a table outside `main`, pass a tuple such as `changes: [['analytics', 'orders']]`.
 - If the write fails, nothing runs again.
-- Without `changes`, resources keep their old rows, because DuckDB does not say which tables a query changed. Then call `reload()` on each of them.
+- Without `changes`, resources keep their old rows, because DuckDB does not say which tables a query changed. Then call `reload()` on each of them (or call `duckdb.notifyChanged(['orders'])` after writing on a custom connection).
 - The [schema tree](/components/schema-tree#databaseschema) follows every write with `changes` too, also one that creates or drops a table.
 
 `exec()` gives a promise, which resolves when DuckDB is done. It fails with one of the [errors](/guide/errors). Here you import `sql` from `ngx-duckkit`.
+
+### Transactions {#transaction}
+
+For atomic multi-statement writes with parameterized `sql` queries, use `duckdb.transaction()`. It opens a dedicated connection, runs `BEGIN TRANSACTION`, commits when your callback resolves, rolls back on error or abort, notifies `changes` only after a successful commit, and always closes the connection:
+
+```ts
+await this.duckdb.transaction(
+  async (tx) => {
+    await tx.exec(sql`UPDATE accounts SET balance = balance - ${amount} WHERE id = ${from}`);
+    await tx.exec(sql`UPDATE accounts SET balance = balance + ${amount} WHERE id = ${to}`);
+    const [row] = await tx.query<{ total: number }>(sql`SELECT sum(balance)::DOUBLE AS total FROM accounts`);
+    return row.total;
+  },
+  { changes: ['accounts'] },
+);
+```
+
+- `tx` exposes `query()`, `queryArrow()`, `exec()`, and the underlying `connection`.
+- Statements run sequentially on the dedicated connection, and calls made after the transaction ends reject.
+- If you run writes directly on a custom connection via `database().connect()`, call `duckdb.notifyChanged(['orders'])` (or `duckdb.notifyChanged()` for all tracked tables) so resources, `databaseSchema()`, and other shared `opfs()` tabs refresh.
 
 ### Several statements {#several-statements}
 
@@ -178,7 +198,7 @@ A resource is for reading. To write, inject `DuckDB`, and say in `changes` which
 - When one fails, DuckDB keeps what those before it did, and does not run those after it. Resources that follow `changes` run again then too.
 - With a syntax error anywhere, DuckDB 1 runs none of them. DuckDB 2 runs those before the error.
 - They cannot have values: DuckDB takes those for one statement at a time. With a `${…}` in the text, `exec()` fails, and runs nothing.
-- For all or nothing, use [a connection of your own](/guide/good-to-know#connection-is-shared), and not a `BEGIN` in `exec()`.
+- For all or nothing, use [`duckdb.transaction()`](#transaction) instead of a `BEGIN` in `exec()`.
 
 ## A time limit {#timeout}
 

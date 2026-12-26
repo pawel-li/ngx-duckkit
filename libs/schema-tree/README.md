@@ -26,7 +26,7 @@ export class Tables {
 }
 ```
 
-The tree follows by itself what the SQL editor, an upload, `refresh()` and a query with `changes` do. Call `schema.reload()` after any other change.
+The tree follows by itself what the SQL editor, an upload, `refresh()` and a query with `changes` do. Pass `databaseSchema({ runner })` to include temp tables from `sqlRunner()`, bind `[(filter)]` to control the filter input, and call `schema.reload()` (or `duckdb.notifyChanged()`) after any other change.
 
 ## Make it yours
 
