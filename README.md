@@ -48,7 +48,7 @@ readonly orders = sqlResource<Order>(
 | [`ngx-duckkit/testing`](https://pawel-li.github.io/ngx-duckkit/guide/testing) | `provideDuckDBTesting()` for real DuckDB in Node, and `provideDuckDBStub()` to answer queries without DuckDB     |
 | [`ngx-duckkit-sql-editor`](libs/sql-editor/README.md)                         | Headless `dkEditor` + `sqlRunner()`, and styled `<dk-sql-editor>` with highlighting, completion, and error marks |
 | [`ngx-duckkit-schema-tree`](libs/schema-tree/README.md)                       | Headless `dkTree` + `databaseSchema()`, and styled `<dk-schema-tree>` with filtering and keyboard navigation     |
-| [`ngx-duckkit-upload`](libs/upload/README.md)                                 | Headless `dkDropzone` + `fileImports()`, and styled `<dk-file-upload>` for CSV, Parquet, and JSON files          |
+| [`ngx-duckkit-upload`](libs/upload/README.md)                                 | Headless `dkDropzone` + `fileImports()`, and styled `<dk-file-upload>` for CSV, TSV, Parquet, and JSON files     |
 
 Key capabilities:
 
