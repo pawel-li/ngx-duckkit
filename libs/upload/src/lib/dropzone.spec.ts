@@ -154,4 +154,39 @@ describe('DkDropzone', () => {
     picker.dispatchEvent(new Event('change'));
     expect(names(host.dropped)).toEqual([['a.csv']]);
   });
+
+  it('rejects a dotfile without a base name and accepts names ending in ..csv', () => {
+    drag('drop', [file('.csv'), file('foo..csv')]);
+    expect(names(host.dropped)).toEqual([['foo..csv']]);
+    expect(host.rejected[0].map((r) => [r.file.name, r.reason])).toEqual([
+      ['.csv', 'type'],
+    ]);
+  });
+
+  it('clears data-dragging when disabled mid-drag and keeps it cleared when re-enabled', async () => {
+    drag('dragenter');
+    expect(zone.hasAttribute('data-dragging')).toBe(true);
+    host.disabled.set(true);
+    await fixture.whenStable();
+    expect(zone.hasAttribute('data-dragging')).toBe(false);
+    host.disabled.set(false);
+    await fixture.whenStable();
+    expect(zone.hasAttribute('data-dragging')).toBe(false);
+  });
+
+  it('ignores files from an already-open picker if disabled before change fires', async () => {
+    const click = vi
+      .spyOn(HTMLInputElement.prototype, 'click')
+      .mockReturnValue();
+    zone.querySelector('button')?.click();
+    const picker = click.mock.contexts[0] as HTMLInputElement;
+    click.mockRestore();
+
+    host.disabled.set(true);
+    await fixture.whenStable();
+    Object.defineProperty(picker, 'files', { value: [file('a.csv')] });
+    picker.dispatchEvent(new Event('change'));
+    expect(host.dropped).toEqual([]);
+    expect(host.rejected).toEqual([]);
+  });
 });

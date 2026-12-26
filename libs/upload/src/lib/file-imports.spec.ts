@@ -469,6 +469,7 @@ describe('table names', () => {
     ['ceny.csv.gz', 'ceny'],
     ['---.csv', 'data'],
     ['.csv', 'csv'],
+    ['foo..csv', 'foo'],
   ])('%s gives %s', (file, table) => expect(tableNameFor(file)).toBe(table));
 
   it('finds extensions', () => {
@@ -476,6 +477,9 @@ describe('table names', () => {
     expect(extensionOf('a.b.parquet')).toBe('.parquet');
     expect(extensionOf('none')).toBe('');
     expect(extensionOf('.hidden')).toBe('');
+    expect(extensionOf('.csv')).toBe('');
+    expect(extensionOf('foo..csv')).toBe('.csv');
+    expect(extensionOf('..csv')).toBe('.csv');
     expect(extensionOf('a.b.CSV.gz')).toBe('.csv.gz');
     expect(extensionOf('a.gz')).toBe('.gz');
     expect(extensionOf('a.log.gz', ['.gz', '.log.gz'])).toBe('.log.gz');
