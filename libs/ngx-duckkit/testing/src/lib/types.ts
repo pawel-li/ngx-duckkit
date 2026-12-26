@@ -37,7 +37,7 @@ export interface DuckDBTestRequest {
   /** The name of the file, for `toFile()`. */
   readonly file: string | undefined;
   /** The tables that the query says it writes to. */
-  readonly changes: readonly string[];
+  readonly changes: readonly (string | readonly [string, ...string[]])[];
   /** Whether nobody waits for the answer any more, as when a newer query of the resource replaced it. */
   readonly cancelled: boolean;
   /**
@@ -86,7 +86,7 @@ export interface DuckDBTestRefresh {
 /** What a call needs of the stub that it waits in. */
 export interface StubHost {
   /** There is an answer, so DuckDB has started. What shows the tables that `changed` follows. */
-  answered(changed: readonly string[]): void;
+  answered(changed: readonly (string | readonly [string, ...string[]])[]): void;
   failStart(reason: Error): void;
   failWorker(reason: Error): void;
 }

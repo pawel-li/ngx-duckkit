@@ -592,6 +592,29 @@ describe('DuckDB in several tabs', () => {
       expect(workers).toHaveLength(2);
     });
 
+    it('retries reads containing DML keywords in strings, semicolons in strings, or unreserved aliases', async () => {
+      const [host, guest] = await openTabs(2);
+      hold = /orders/;
+      const reading = guest.query(
+        `SELECT id, item AS update FROM orders WHERE item LIKE '%update%' AND item <> 'a; b'`,
+      );
+      await held();
+      host.close();
+      await expect(reading).resolves.toEqual([]);
+      expect(workers).toHaveLength(2);
+    });
+
+    it('does not retry a WITH ... UPDATE write when the host closes', async () => {
+      const [host, guest] = await openTabs(2);
+      hold = /orders/;
+      const writing = failure(
+        guest.query(`WITH a AS (SELECT 1 AS x) UPDATE orders SET item = 'x'`),
+      );
+      await held();
+      host.close();
+      await expect(writing).resolves.toMatchObject({ code: 'tab-closed' });
+    });
+
     it('a write that had not begun runs once', async () => {
       const [host, guest] = await openTabs(2);
       hold = /^SELECT item/;

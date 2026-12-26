@@ -196,7 +196,13 @@ export function fileImports(options: FileImportsOptions = {}): FileImports {
         await duckdb.query(
           sql`${toSqlQuery(onConflict === 'replace' ? 'CREATE OR REPLACE TABLE' : 'CREATE TABLE')} ${target} AS FROM ${rows}`,
           // For the resources that show the table it replaces.
-          { changes: [table] },
+          {
+            changes: [
+              schema.replace(/[A-Z]/g, (c) => c.toLowerCase()) === 'main'
+                ? table
+                : [schema, table],
+            ],
+          },
         );
         rejectedRows = rejects ? await takeRejected(rejects) : undefined;
       } finally {

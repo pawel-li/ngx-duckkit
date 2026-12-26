@@ -65,14 +65,15 @@ export interface SqlResourceContext extends ResourceParamsContext {
   readonly sql: SqlTag;
   /**
    * The quoted name of a table, for the `sql` tag, which also runs the query again each time
-   * `DuckDB.refresh()`, or a query with the table in its `changes`, has changed that table.
+   * `DuckDB.refresh()`, or a query with the table in its `changes`, has changed that table. Pass
+   * multiple parts for another schema, such as `table('analytics', 'orders')`.
    *
    * @example
    * ```ts
    * sqlResource(({ sql, table }) => sql`SELECT * FROM ${table('orders')}`)
    * ```
    */
-  readonly table: (name: string) => SqlQuery;
+  readonly table: (...parts: [string, ...string[]]) => SqlQuery;
 }
 
 /**

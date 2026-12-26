@@ -96,13 +96,16 @@ export interface QueryOptions {
    */
   readonly timeout?: number | undefined;
   /**
-   * The tables that the query writes to, such as `['orders']`. Each `sqlResource()` that names one
-   * of them with `table()` runs its query again once DuckDB has run this one, and in the other
-   * tabs too when they share the database. So does the schema tree. A query that fails changes nothing, so they stay as
-   * they are, unless it had several statements: DuckDB keeps what those before the one that failed
-   * wrote.
+   * The tables that the query writes to, such as `['orders']`, or tuples like
+   * `[['analytics', 'orders']]` for tables outside `main`. Each `sqlResource()` that names one of
+   * them with `table()` runs its query again once DuckDB has run this one, and in the other tabs
+   * too when they share the database. So does the schema tree. A query that fails changes nothing,
+   * so they stay as they are, unless it had several statements: DuckDB keeps what those before the
+   * one that failed wrote.
    */
-  readonly changes?: readonly string[] | undefined;
+  readonly changes?:
+    | readonly (string | readonly [string, ...string[]])[]
+    | undefined;
   /** Names the query in the `log` of `provideDuckDB()`. */
   readonly debugName?: string | undefined;
 }

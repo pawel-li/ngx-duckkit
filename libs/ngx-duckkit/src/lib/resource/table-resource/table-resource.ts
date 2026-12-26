@@ -91,9 +91,9 @@ export function tableResource(
   const wanted = computed<TableRequest | undefined>(
     () => {
       const versions = [reloads()];
-      const table = (name: string) => {
-        versions.push(duckdb.tableVersion(name));
-        return sqlIdentifier(name);
+      const table = (...parts: [string, ...string[]]) => {
+        versions.push(duckdb.tableVersion(...parts));
+        return sqlIdentifier(...parts);
       };
       const data = source({ ...context, sql, table });
       return data ? { data, versions: versions.join() } : undefined;

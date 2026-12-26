@@ -12,6 +12,7 @@ import {
   DuckDBStartError,
   DuckkitError,
   parseRows,
+  sqlIdentifier,
   toSqlQuery,
 } from 'ngx-duckkit';
 import type {
@@ -131,20 +132,23 @@ export class DuckDBStub
     );
   }
 
-  tableVersion(table: string): number {
-    return this.#version(table)();
+  tableVersion(...parts: [string, ...string[]]): number {
+    return this.#version(tableKey(parts))();
   }
 
   schemaVersion(): number {
     return this.#schemaVersion();
   }
 
-  beginChange(tables?: readonly string[]): (changed: boolean) => void {
+  beginChange(
+    tables?: readonly (string | readonly [string, ...string[]])[],
+  ): (changed: boolean) => void {
     let told = tables?.length === 0;
+    const keys = tables?.map(tableKey);
     return (changed) => {
       if (told) return;
       told = true;
-      if (changed) this.#changed(tables);
+      if (changed) this.#changed(keys);
     };
   }
 
@@ -211,7 +215,9 @@ export class DuckDBStub
     );
   }
 
-  changeTables(tables?: readonly string[]): void {
+  changeTables(
+    tables?: readonly (string | readonly [string, ...string[]])[],
+  ): void {
     this.beginChange(tables)(true);
   }
 
@@ -250,7 +256,9 @@ export class DuckDBStub
     );
   }
 
-  answered(changed: readonly string[]): void {
+  answered(
+    changed: readonly (string | readonly [string, ...string[]])[],
+  ): void {
     if (this.#status() !== 'ready') this.#sessions.update((n) => n + 1);
     this.#status.set('ready');
     this.#download.set(undefined);
@@ -286,16 +294,15 @@ export class DuckDBStub
     for (const call of this.#calls) call.reject(error);
   }
 
-  #changed(tables: Iterable<string> = this.#versions.keys()): void {
-    for (const table of tables)
-      this.#version(table).update((version) => version + 1);
+  #changed(keys: Iterable<string> = this.#versions.keys()): void {
+    for (const key of keys)
+      this.#version(foldCase(key)).update((version) => version + 1);
     this.#schemaVersion.update((version) => version + 1);
   }
 
-  #version(table: string): WritableSignal<number> {
-    const name = foldCase(table);
-    let version = this.#versions.get(name);
-    if (!version) this.#versions.set(name, (version = signal(0)));
+  #version(key: string): WritableSignal<number> {
+    let version = this.#versions.get(key);
+    if (!version) this.#versions.set(key, (version = signal(0)));
     return version;
   }
 
@@ -360,6 +367,21 @@ function isParser<T>(value: unknown): value is SqlRowParser<T> {
 /** A name as DuckDB compares it, copied from the core: only A to Z are the same in both cases. */
 function foldCase(name: string): string {
   return name.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+}
+
+/** Canonical change key for unqualified or schema/catalog-qualified table names, copied from the core. */
+function tableKey(table: string | readonly [string, ...string[]]): string {
+  const raw: readonly [string, ...string[]] =
+    typeof table === 'string' ? [table] : table;
+  const parts: readonly [string, ...string[]] =
+    raw.length === 2 && raw[1] !== undefined && foldCase(raw[0]) === 'main'
+      ? [raw[1]]
+      : raw;
+  if (parts.length === 1) {
+    const folded = foldCase(parts[0]);
+    return folded.startsWith('"') ? sqlIdentifier(folded).text : folded;
+  }
+  return sqlIdentifier(...(parts.map(foldCase) as [string, ...string[]])).text;
 }
 
 /** Rejects with `signal.reason` if `signal` aborts before `promise` settles, cleaning up the listener. */

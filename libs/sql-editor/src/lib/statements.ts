@@ -1,8 +1,6 @@
 /** Statements that work as a subquery, `FROM (…)`. `EXPLAIN` and `PRAGMA` do not. */
 const READS =
-  /^[\s(]*(select|from|with|values|table|describe|desc|show|summarize|pivot|unpivot)\b/i;
-/** `WITH` can also start one of these. As a column name it only costs the limit. */
-const WRITES = /\b(insert|update|delete|merge)\b/i;
+  /^(?:select|from|with|values|table|describe|desc|show|summarize|pivot|unpivot)\b/i;
 
 /** Statements that open a transaction. */
 const BEGINS = /^(begin|start\s+transaction)\b/i;
@@ -13,7 +11,7 @@ const ROLLS_BACK = /^(rollback|abort)\b/i;
 
 /** Line comments, strings and quoted names, closed or not, and where a block comment starts. */
 const OPAQUE =
-  /--[^\n]*|\/\*|\be'(?:[^'\\]|''|\\[\s\S])*(?:'|$)|'(?:[^']|'')*(?:'|$)|"(?:[^"]|"")*(?:"|$)|\$(\w*)\$[\s\S]*?(?:\$\1\$|$)/gi;
+  /--[^\n\r]*|\/\*|\be'(?:[^'\\]|''|\\[\s\S])*(?:'|$)|'(?:[^']|'')*(?:'|$)|"(?:[^"]|"")*(?:"|$)|(?<![\w$])\$(\w*)\$[\s\S]*?(?:\$\1\$|$)/gi;
 
 /** What goes before a statement to limit its rows; `) LIMIT n` or `) LIMIT ALL` goes after it. */
 const LIMIT_PREFIX = 'FROM (';
@@ -74,12 +72,62 @@ export function splitStatements(text: string): SqlStatement[] {
       text: text.slice(from, from + code.length),
       code,
       from,
-      reads: READS.test(code) && !WRITES.test(code),
+      reads: isReadCode(code),
       begins: BEGINS.test(code),
       commits: COMMITS.test(code),
       rollsBack: ROLLS_BACK.test(code),
     };
   });
+}
+
+function isReadCode(code: string): boolean {
+  let trimmed = code.trim();
+  while (trimmed.startsWith('(')) {
+    const close = matchingParen(trimmed, 0);
+    if (close < 0) return false;
+    if (close === trimmed.length - 1) {
+      trimmed = trimmed.slice(1, -1).trim();
+    } else {
+      return isReadCode(trimmed.slice(1, close));
+    }
+  }
+  if (/^with\b/i.test(trimmed)) return afterWith(trimmed);
+  return READS.test(trimmed);
+}
+
+function matchingParen(text: string, open: number): number {
+  let depth = 0;
+  for (let i = open; i < text.length; i += 1) {
+    if (text[i] === '(') depth += 1;
+    else if (text[i] === ')') {
+      depth -= 1;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+function afterWith(code: string): boolean {
+  let i = 4;
+  while (i < code.length) {
+    const open = code.indexOf('(', i);
+    if (open < 0) return false;
+    const close = matchingParen(code, open);
+    if (close < 0) return false;
+    const before = code.slice(i, open).trim();
+    const isBody = /\bas(?:\s+(?:not\s+)?materialized)?$/i.test(before);
+    if (isBody && !isReadCode(code.slice(open + 1, close))) return false;
+    i = close + 1;
+    while (i < code.length && /\s/.test(code.charAt(i))) i += 1;
+    if (code[i] === ',') {
+      i += 1;
+      continue;
+    }
+    if (!isBody && /^(?:as|using)\b/i.test(code.slice(i))) continue;
+    if (!isBody) return false;
+    return isReadCode(code.slice(i));
+  }
+  return false;
 }
 
 /** Checks that a row limit is a whole number from 0. */

@@ -5,6 +5,7 @@ import {
   Injector,
   Signal,
   afterNextRender,
+  booleanAttribute,
   effect,
   inject,
   input,
@@ -69,7 +70,7 @@ export class DkEditor {
   readonly completion = input<SqlCompletion>({});
   /** Marks the place of an error. The mark moves with the text until the next one. */
   readonly error = input<SqlEditorError | undefined>(undefined);
-  readonly readOnly = input(false);
+  readonly readOnly = input(false, { transform: booleanAttribute });
   readonly placeholder = input('');
   /** The accessible name. */
   readonly label = input('SQL');

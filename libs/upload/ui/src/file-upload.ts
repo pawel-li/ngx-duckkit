@@ -102,7 +102,7 @@ export function provideFileUploadLabels(
       #zone="dkDropzone"
       data-slot="dropzone"
       [class]="part('dropzone')"
-      [accept]="importer().accept"
+      [accept]="activeImporter().accept"
       [maxSize]="maxSize()"
       [disabled]="disabled()"
       (dropped)="add($event)"
@@ -120,13 +120,13 @@ export function provideFileUploadLabels(
       </button>
       <div data-slot="hint" [class]="part('hint')">
         <ng-content>
-          {{ labels().hint(importer().accept.replaceAll(',', ', ')) }}
+          {{ labels().hint(activeImporter().accept.replaceAll(',', ', ')) }}
         </ng-content>
       </div>
     </div>
 
     <ul #list class="contents" aria-live="polite">
-      @for (entry of importer().imports(); track entry.id) {
+      @for (entry of activeImporter().imports(); track entry.id) {
         <li
           data-slot="item"
           [class]="part('item')"
@@ -197,7 +197,7 @@ export function provideFileUploadLabels(
 })
 export class FileUpload {
   /** Makes the tables. Pass your own `fileImports()` to give it options or to see its list. */
-  readonly importer = input<FileImports>(fileImports());
+  readonly importer = input<FileImports | undefined>(undefined);
   /** The largest file to take, in bytes. */
   readonly maxSize = input(Infinity);
   readonly disabled = input(false, { transform: booleanAttribute });
@@ -210,7 +210,14 @@ export class FileUpload {
   readonly imported = output<readonly FileImport[]>();
 
   readonly #destroyRef = inject(DestroyRef);
+  readonly #injector = inject(Injector);
   readonly #locale = inject(LOCALE_ID).replaceAll('_', '-');
+  #defaultImporter: FileImports | undefined;
+  protected readonly activeImporter = computed(
+    () =>
+      this.importer() ??
+      (this.#defaultImporter ??= fileImports({ injector: this.#injector })),
+  );
   protected readonly labels = inject(LABELS);
   protected readonly rejected = signal<readonly RejectedFile[]>([]);
   protected readonly root = computed(() =>
@@ -220,7 +227,7 @@ export class FileUpload {
 
   protected async add(files: readonly File[]): Promise<void> {
     this.rejected.set([]);
-    const finished = await this.importer().add(files);
+    const finished = await this.activeImporter().add(files);
     const imported = finished.filter((entry) => entry.status === 'done');
     // The tables are there also when this component is not any more.
     if (imported.length > 0 && !this.#destroyRef.destroyed)
@@ -240,7 +247,7 @@ export class FileUpload {
     const buttons = Array.from(list.querySelectorAll('button'));
     const at = buttons.findIndex((it) => it === it.ownerDocument.activeElement);
     if (at >= 0) (buttons[at + 1] ?? buttons[at - 1] ?? add).focus();
-    this.importer().dismiss(id);
+    this.activeImporter().dismiss(id);
   }
 
   protected part(part: FileUploadPart): string {

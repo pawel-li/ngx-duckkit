@@ -1,4 +1,5 @@
 import {
+  Resource,
   ResourceParamsContext,
   ResourceParamsStatus,
   ResourceRef,
@@ -111,6 +112,15 @@ export function keepPreviousResource<T, R>(
       : { status, value: value() };
   });
 
+  const readonlyView: Resource<T | undefined> = {
+    value: value.asReadonly(),
+    status: inner.status,
+    error: inner.error,
+    isLoading: inner.isLoading,
+    snapshot,
+    hasValue: hasValue as unknown as Resource<T | undefined>['hasValue'],
+  };
+
   const ref: ResourceRef<T | undefined> = {
     value,
     status: inner.status,
@@ -128,7 +138,7 @@ export function keepPreviousResource<T, R>(
       kept = undefined;
       inner.destroy();
     },
-    asReadonly: () => ref,
+    asReadonly: () => readonlyView,
   };
   return ref;
 }

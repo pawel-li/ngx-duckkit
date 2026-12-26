@@ -154,7 +154,7 @@ When you chain a [`tableResource()`](/guide/loading-data#picked-files), it creat
 
 ## Following a table {#table}
 
-`table()` gives the name of a table in quotes. It also runs the query again when that table changes: after [`refresh()`](/guide/loading-data#loading-newer-data), after a [write that names it](#changes), and after anything that people write in the [SQL editor](/components/sql-editor#changes).
+`table()` gives the name of a table in quotes. It also runs the query again when that table changes: after [`refresh()`](/guide/loading-data#loading-newer-data), after a [write that names it](#changes), and after anything that people write in the [SQL editor](/components/sql-editor#changes). For a table in another schema, pass each part as in `sqlIdentifier()`: `table('analytics', 'orders')`.
 
 <Example name="guide/newer-data" />
 
@@ -164,7 +164,7 @@ A resource is for reading. To write, inject `DuckDB`, and say in `changes` which
 
 <Example name="guide/remove" />
 
-- This works for any table, also for one from `init` or from a file that the user picked.
+- This works for any table, also for one from `init` or from a file that the user picked. For a table outside `main`, pass a tuple such as `changes: [['analytics', 'orders']]`.
 - If the write fails, nothing runs again.
 - Without `changes`, resources keep their old rows, because DuckDB does not say which tables a query changed. Then call `reload()` on each of them.
 - The [schema tree](/components/schema-tree#databaseschema) follows every write with `changes` too, also one that creates or drops a table.

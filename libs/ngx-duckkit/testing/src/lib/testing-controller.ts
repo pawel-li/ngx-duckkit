@@ -46,7 +46,9 @@ export abstract class DuckDBTestingController {
    * queries that name one of them with `table()` run again. Without `tables`, it may be any, and
    * all that name one do.
    */
-  abstract changeTables(tables?: readonly string[]): void;
+  abstract changeTables(
+    tables?: readonly (string | readonly [string, ...string[]])[],
+  ): void;
 
   /**
    * Sets `DuckDB.download()`, for a test of what a component shows while DuckDB downloads. The first

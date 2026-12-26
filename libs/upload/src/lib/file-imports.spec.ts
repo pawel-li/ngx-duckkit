@@ -524,6 +524,39 @@ describe('fileImports with CSV options', () => {
     files.dismiss(finished[1].id);
     expect(files.imports().map((e) => e.file.name)).toEqual(['next.csv']);
   });
+
+  it('notifies only resources tracking the target schema when importing outside main', async () => {
+    const duckdb = TestBed.inject(DuckDB);
+    await duckdb.exec(
+      sql`CREATE SCHEMA analytics; CREATE TABLE main.sales AS SELECT 1 AS id; CREATE TABLE analytics.sales AS SELECT 10 AS id`,
+    );
+    const mainSales = TestBed.runInInjectionContext(() =>
+      sqlResource<{ id: number }>(
+        ({ sql, table }) => sql`FROM ${table('sales')}`,
+        {
+          defaultValue: [],
+        },
+      ),
+    );
+    const analyticsSales = TestBed.runInInjectionContext(() =>
+      sqlResource<{ id: number }>(
+        ({ sql, table }) => sql`FROM ${table('analytics', 'sales')}`,
+        { defaultValue: [] },
+      ),
+    );
+    const settle = () => TestBed.inject(ApplicationRef).whenStable();
+    await settle();
+    expect(mainSales.value()).toEqual([{ id: 1 }]);
+    expect(analyticsSales.value()).toEqual([{ id: 10 }]);
+
+    const files = create({ schema: 'analytics', onConflict: 'replace' });
+    const [done] = await files.add([new File(['id\n20\n'], 'sales.csv')]);
+    expect(done.status).toBe('done');
+    await settle();
+    expect(analyticsSales.value()).toEqual([{ id: 20 }]);
+    expect(duckdb.tableVersion('sales')).toBe(0);
+    expect(duckdb.tableVersion('analytics', 'sales')).toBe(1);
+  });
 });
 
 describe('table names', () => {
