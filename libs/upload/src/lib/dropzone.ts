@@ -1,6 +1,7 @@
 import {
   DOCUMENT,
   Directive,
+  booleanAttribute,
   computed,
   effect,
   inject,
@@ -35,10 +36,10 @@ import { RejectedFile, checkFiles } from './check-files';
 export class DkDropzone {
   /** As for `<input type="file">`: `.csv,.parquet`, `image/*`. Anything when empty. */
   readonly accept = input('');
-  readonly multiple = input(true);
+  readonly multiple = input(true, { transform: booleanAttribute });
   /** The largest file to take, in bytes. */
   readonly maxSize = input(Infinity);
-  readonly disabled = input(false);
+  readonly disabled = input(false, { transform: booleanAttribute });
 
   /** The files that follow the rules. Not emitted when there are none. */
   readonly dropped = output<readonly File[]>();

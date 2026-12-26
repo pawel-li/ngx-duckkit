@@ -778,4 +778,23 @@ describe('tableResource', () => {
     });
     expectTypeOf(() => picked.value()).toExtend<TableResourceSource>();
   });
+
+  it('reloads when a schema-qualified table named with table() changes', async () => {
+    const duckdb = TestBed.inject(DuckDB);
+    await duckdb.exec(
+      sql`CREATE SCHEMA IF NOT EXISTS analytics; CREATE OR REPLACE TABLE analytics.orders AS SELECT 1 AS id`,
+    );
+    const { table, rows } = create(
+      ({ sql, table }) => sql`FROM ${table('analytics', 'orders')} ORDER BY id`,
+    );
+    await settle();
+    expect(table.hasValue()).toBe(true);
+    expect(rows.value()).toEqual([{ id: 1 }]);
+
+    await duckdb.exec(sql`INSERT INTO analytics.orders VALUES (2)`, {
+      changes: [['analytics', 'orders']],
+    });
+    await settle();
+    expect(rows.value()).toEqual([{ id: 1 }, { id: 2 }]);
+  });
 });

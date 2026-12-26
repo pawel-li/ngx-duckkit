@@ -6,14 +6,13 @@ export const DUCKDB_OPTIONS = new InjectionToken<DuckDBOptions>(
   'DUCKDB_OPTIONS',
 );
 
-/**
- * The start of a query that reads, once leading whitespace and comments have been skipped by
- * `skipLeadingTrivia()`.
- */
-export const READ = /^\(*\s*(?:select|from|with|values|table|pivot|unpivot)\b/i;
+/** The start of a read-only query, once comments and strings are masked. */
+export const READ =
+  /^(?:select|from|with|values|table|describe|desc|show|summarize|pivot|unpivot)\b/i;
 
-/** What a query has somewhere that changes rows, as it may after `WITH`. */
-export const CHANGE = /\b(?:insert|update|delete|merge)\b/i;
+/** Line comments, strings, quoted names, dollar quotes, and block-comment starts. */
+export const OPAQUE =
+  /--[^\n\r]*|\/\*|\be'(?:[^'\\]|''|\\[\s\S])*(?:'|$)|'(?:[^']|'')*(?:'|$)|"(?:[^"]|"")*(?:"|$)|(?<![\w$])\$(\w*)\$[\s\S]*?(?:\$\1\$|$)/gi;
 
-/** Text that may hold more than one statement. One with a semicolon in a string also matches. */
+/** Masked text that holds more than one statement. */
 export const SEVERAL = /;\s*\S/;

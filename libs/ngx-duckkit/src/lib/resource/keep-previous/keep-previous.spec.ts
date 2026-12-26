@@ -302,13 +302,23 @@ describe('sqlResource with keepPrevious', () => {
     const { id, ducks } = setup();
     const view = ducks.asReadonly();
     const value = ducks.value.asReadonly();
+    expect(view).not.toBe(ducks);
+    expect(ducks.asReadonly()).toBe(view);
     expect(isWritableSignal(ducks.value)).toBe(true);
+    expect(isWritableSignal(view.value)).toBe(false);
     expect(isWritableSignal(value)).toBe(false);
+    expect('set' in view).toBe(false);
+    expect('update' in view).toBe(false);
+    expect('reload' in view).toBe(false);
+    expect('destroy' in view).toBe(false);
+    expect('asReadonly' in view).toBe(false);
     await settle();
 
     id.set(2);
     expect(view.isLoading()).toBe(true);
+    expect(view.hasValue()).toBe(true);
     expect(view.value()).toEqual(MALLARD);
+    expect(view.snapshot()).toEqual({ status: 'loading', value: MALLARD });
     expect(value()).toEqual(MALLARD);
   });
 

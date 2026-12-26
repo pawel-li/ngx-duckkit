@@ -148,9 +148,9 @@ function createResource<V>(
     params: (context) => {
       if (onServer) return undefined;
       const versions: number[] = [];
-      const table = (name: string) => {
-        versions.push(duckdb.tableVersion(name));
-        return sqlIdentifier(name);
+      const table = (...parts: [string, ...string[]]) => {
+        versions.push(duckdb.tableVersion(...parts));
+        return sqlIdentifier(...parts);
       };
       const next =
         typeof query === 'function'

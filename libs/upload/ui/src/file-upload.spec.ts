@@ -362,4 +362,47 @@ describe('FileUpload with a list', () => {
     const hint = fixture.nativeElement.querySelector('[data-slot=hint]');
     expect(hint.textContent.trim()).toBe('Drop sales files here');
   });
+
+  it('does not require provideDuckDB() when [importer] is supplied', async () => {
+    const imports = signal<readonly FileImport[]>([
+      {
+        id: 1,
+        file: new File(['id\n1\n'], 'sales.csv'),
+        status: 'done',
+        table: 'sales',
+        rowCount: 1,
+      },
+    ]);
+    const mockImporter = {
+      imports: imports.asReadonly(),
+      accept: '.csv',
+      add: vi.fn(async (files: readonly File[]) =>
+        files.map((file, i) => ({
+          id: i + 2,
+          file,
+          status: 'done' as const,
+          table: 'added',
+          rowCount: 1,
+        })),
+      ),
+      dismiss: vi.fn(),
+    };
+    TestBed.configureTestingModule({ imports: [FileUpload] });
+    const fixture = TestBed.createComponent(FileUpload);
+    fixture.componentRef.setInput('importer', mockImporter);
+    await fixture.whenStable();
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('[data-slot=hint]')?.textContent).toContain(
+      '.csv',
+    );
+    drop(root, new File(['id\n2\n'], 'more.csv'));
+    await fixture.whenStable();
+    expect(mockImporter.add).toHaveBeenCalledOnce();
+    (
+      root.querySelector(
+        'button[aria-label="Dismiss sales.csv"]',
+      ) as HTMLElement
+    ).click();
+    expect(mockImporter.dismiss).toHaveBeenCalledWith(1);
+  });
 });

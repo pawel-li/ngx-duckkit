@@ -49,3 +49,23 @@ export function findColumn(
 export function foldCase(name: string): string {
   return name.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
 }
+
+/**
+ * Canonical key for change tracking of an unqualified or schema/catalog-qualified table.
+ * Unqualified `'orders'` and `['main', 'orders']` map to the same key; other schemas stay distinct.
+ */
+export function tableKey(
+  table: string | readonly [string, ...string[]],
+): string {
+  const raw: readonly [string, ...string[]] =
+    typeof table === 'string' ? [table] : table;
+  const parts: readonly [string, ...string[]] =
+    raw.length === 2 && raw[1] !== undefined && foldCase(raw[0]) === 'main'
+      ? [raw[1]]
+      : raw;
+  if (parts.length === 1) {
+    const folded = foldCase(parts[0]);
+    return folded.startsWith('"') ? sqlIdentifier(folded).text : folded;
+  }
+  return sqlIdentifier(...(parts.map(foldCase) as [string, ...string[]])).text;
+}

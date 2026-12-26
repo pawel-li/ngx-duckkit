@@ -114,8 +114,33 @@ describe('splitStatements', () => {
     ["SELECT 'delete'", true],
     ["/* don't */ SELECT 'a'", true],
     ["/* it's */ WITH a AS (SELECT 'b') INSERT INTO c FROM a", false],
+    ['SELECT id, update, delete, insert, merge FROM events', true],
+    ['SELECT delete FROM events', true],
+    ['SELECT * FROM range(100) AS t(delete)', true],
+    ['SELECT * FROM update', true],
+    ['WITH a(delete) AS (SELECT 1) SELECT delete FROM a', true],
+    [
+      'WITH RECURSIVE a(id) USING KEY (id) AS MATERIALIZED (SELECT 1) SELECT * FROM a',
+      true,
+    ],
+    ['(SELECT 1) UNION (SELECT 2)', true],
+    ['WITH a AS (SELECT 1) UPDATE t SET x = 1', false],
+    ['WITH a AS (SELECT 1) DELETE FROM t', false],
+    [
+      'WITH a AS (SELECT 1) MERGE INTO t USING a ON t.id = a.id WHEN MATCHED THEN DELETE',
+      false,
+    ],
+    [
+      'WITH a AS (SELECT 1), b AS NOT MATERIALIZED (SELECT 2) INSERT INTO t FROM b',
+      false,
+    ],
+    ['WITH a AS (DELETE FROM t RETURNING *) SELECT * FROM a', false],
   ])('%s: reads is %s', (text, reads) => {
     expect(splitStatements(text)[0].reads).toBe(reads);
+  });
+
+  it('drops an unclosed block comment with no statements', () => {
+    expect(splitStatements('/* unclosed SELECT 1')).toEqual([]);
   });
 });
 

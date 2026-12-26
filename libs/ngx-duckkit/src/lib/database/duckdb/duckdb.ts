@@ -40,7 +40,7 @@ import {
   throwIfAborted,
 } from '../../core/tasks/tasks';
 import { AbortSignals } from '../../core/tasks/types';
-import { foldCase } from '../catalog/catalog';
+import { foldCase, tableKey } from '../catalog/catalog';
 import {
   DuckDBStartError,
   SqlQueryError,
@@ -61,7 +61,7 @@ import { StartedTables } from '../tables/types';
 import type { SharedChanges } from '../tabs/shared-changes';
 import { COPY_PREFIX } from '../to-file/constants';
 import { writableFormat, writeFile } from '../to-file/to-file';
-import { CHANGE, DUCKDB_OPTIONS, READ, SEVERAL } from './constants';
+import { DUCKDB_OPTIONS, OPAQUE, READ, SEVERAL } from './constants';
 import {
   DuckDBArrowTable,
   DuckDBOptions,
@@ -359,7 +359,7 @@ export class DuckDB {
           await checkEngine(session, error, [failure, this.#destroyed.signal]);
           // DuckDB keeps what the statements before the one that failed wrote, and may have done
           // this one before it ended.
-          end(SEVERAL.test(query.text) || failure.aborted);
+          end(hasSeveralStatements(query.text) || failure.aborted);
           throw error;
         }
       }, signals);
@@ -560,8 +560,8 @@ export class DuckDB {
    *
    * @internal For `sqlResource()`; it may change in any release.
    */
-  tableVersion(table: string): number {
-    return this.#version(table)();
+  tableVersion(...parts: [string, ...string[]]): number {
+    return this.#version(tableKey(parts))();
   }
 
   /**
@@ -581,28 +581,30 @@ export class DuckDB {
    *
    * @internal For the ngx-duckkit packages; it may change in any release.
    */
-  beginChange(tables?: readonly string[]): (changed: boolean) => void {
+  beginChange(
+    tables?: readonly (string | readonly [string, ...string[]])[],
+  ): (changed: boolean) => void {
     let told = tables?.length === 0;
-    const tell = told ? undefined : this.#changes?.begin(tables);
+    const keys = tables?.map(tableKey);
+    const tell = told ? undefined : this.#changes?.begin(keys);
     return (changed) => {
       if (told) return;
       told = true;
-      if (changed) this.#changed(tables);
+      if (changed) this.#changed(keys);
       tell?.(changed);
     };
   }
 
   /** Without `tables`, it may be any. */
-  #changed(tables: Iterable<string> = this.#versions.keys()): void {
-    for (const table of tables)
-      this.#version(table).update((version) => version + 1);
+  #changed(keys: Iterable<string> = this.#versions.keys()): void {
+    for (const key of keys)
+      this.#version(foldCase(key)).update((version) => version + 1);
     this.#schemaVersion.update((version) => version + 1);
   }
 
-  #version(table: string): WritableSignal<number> {
-    const name = foldCase(table);
-    let version = this.#versions.get(name);
-    if (!version) this.#versions.set(name, (version = signal(0)));
+  #version(key: string): WritableSignal<number> {
+    let version = this.#versions.get(key);
+    if (!version) this.#versions.set(key, (version = signal(0)));
     return version;
   }
 
@@ -873,54 +875,88 @@ function toQueryError(
     : new SqlQueryError(query, cause, prefix);
 }
 
-/** Whether it does no harm to run a query twice. */
-function onlyReads(text: string): boolean {
-  return (
-    READ.test(skipLeadingTrivia(text)) &&
-    !SEVERAL.test(text) &&
-    !CHANGE.test(text)
-  );
+function hasSeveralStatements(text: string): boolean {
+  return SEVERAL.test(maskSql(text));
 }
 
-/**
- * Skips leading whitespace, `--` line comments, and nested `/* ... *\/` block comments in linear
- * time so DuckDB's nested comment syntax cannot hide a write behind a comment that looks read-only.
- */
-function skipLeadingTrivia(text: string): string {
-  let i = 0;
-  while (i < text.length) {
-    const ch = text[i];
-    if (
-      ch === ' ' ||
-      ch === '\t' ||
-      ch === '\n' ||
-      ch === '\r' ||
-      ch === '\f' ||
-      ch === '\v'
-    ) {
-      i += 1;
-    } else if (ch === '-' && text[i + 1] === '-') {
-      const end = text.indexOf('\n', i + 2);
-      if (end < 0) return '';
-      i = end + 1;
-    } else if (ch === '/' && text[i + 1] === '*') {
-      let depth = 1;
-      i += 2;
-      while (i < text.length && depth > 0) {
-        if (text[i] === '/' && text[i + 1] === '*') {
-          depth += 1;
-          i += 2;
-        } else if (text[i] === '*' && text[i + 1] === '/') {
-          depth -= 1;
-          i += 2;
-        } else {
-          i += 1;
-        }
-      }
-      if (depth > 0) return '';
+/** Whether it does no harm to run a query twice. */
+function onlyReads(text: string): boolean {
+  const masked = maskSql(text);
+  return !SEVERAL.test(masked) && isReadCode(masked);
+}
+
+/** Replaces comments with spaces and quoted tokens with `_`, preserving length and nested comments. */
+function maskSql(text: string): string {
+  let masked = '';
+  const opaque = new RegExp(OPAQUE);
+  for (let match; (match = opaque.exec(text)); ) {
+    const { 0: part, index } = match;
+    const comment = part.startsWith('/*');
+    const end = comment ? commentEnd(text, index) : index + part.length;
+    const blank = comment || part.startsWith('--');
+    masked +=
+      text.slice(masked.length, index) +
+      (blank ? ' ' : '_').repeat(end - index);
+    opaque.lastIndex = end;
+  }
+  return masked + text.slice(masked.length);
+}
+
+function commentEnd(text: string, from: number): number {
+  let depth = 0;
+  for (const { 0: edge, index } of text.slice(from).matchAll(/\/\*|\*\//g)) {
+    depth += edge === '/*' ? 1 : -1;
+    if (depth === 0) return from + index + edge.length;
+  }
+  return text.length;
+}
+
+function isReadCode(code: string): boolean {
+  let trimmed = code.trim();
+  while (trimmed.startsWith('(')) {
+    const close = matchingParen(trimmed, 0);
+    if (close < 0) return false;
+    if (close === trimmed.length - 1) {
+      trimmed = trimmed.slice(1, -1).trim();
     } else {
-      break;
+      return isReadCode(trimmed.slice(1, close));
     }
   }
-  return text.slice(i);
+  if (/^with\b/i.test(trimmed)) return afterWith(trimmed);
+  return READ.test(trimmed);
+}
+
+function matchingParen(text: string, open: number): number {
+  let depth = 0;
+  for (let i = open; i < text.length; i += 1) {
+    if (text[i] === '(') depth += 1;
+    else if (text[i] === ')') {
+      depth -= 1;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+function afterWith(code: string): boolean {
+  let i = 4;
+  while (i < code.length) {
+    const open = code.indexOf('(', i);
+    if (open < 0) return false;
+    const close = matchingParen(code, open);
+    if (close < 0) return false;
+    const before = code.slice(i, open).trim();
+    const isBody = /\bas(?:\s+(?:not\s+)?materialized)?$/i.test(before);
+    if (isBody && !isReadCode(code.slice(open + 1, close))) return false;
+    i = close + 1;
+    while (i < code.length && /\s/.test(code.charAt(i))) i += 1;
+    if (code[i] === ',') {
+      i += 1;
+      continue;
+    }
+    if (!isBody && /^(?:as|using)\b/i.test(code.slice(i))) continue;
+    if (!isBody) return false;
+    return isReadCode(code.slice(i));
+  }
+  return false;
 }

@@ -7,7 +7,7 @@ import {
   toSqlQuery,
 } from 'ngx-duckkit';
 import type { RefreshOptions, SqlQuery } from 'ngx-duckkit';
-import { SEVERAL } from './constants';
+import { OPAQUE, SEVERAL } from './constants';
 import { describeQuery } from './describe';
 import type {
   DuckDBQueryErrorInit,
@@ -28,7 +28,7 @@ export abstract class TestCall {
   constructor(
     protected readonly host: StubHost,
     /** The tables that it writes to. */
-    readonly changes: readonly string[] = [],
+    readonly changes: readonly (string | readonly [string, ...string[]])[] = [],
   ) {
     this.answer = new Promise((resolve, reject) => {
       this.#resolve = resolve;
@@ -92,7 +92,7 @@ export class TestRequest extends TestCall implements DuckDBTestRequest {
   constructor(
     host: StubHost,
     readonly query: SqlQuery,
-    changes?: readonly string[],
+    changes?: readonly (string | readonly [string, ...string[]])[],
     readonly file: string | undefined = undefined,
   ) {
     super(host, changes);
@@ -113,7 +113,9 @@ export class TestRequest extends TestCall implements DuckDBTestRequest {
   error(reason: string | DuckDBQueryErrorInit | Error): void {
     this.assertWaiting();
     if (this.failsForAll(reason)) return;
-    this.host.answered(SEVERAL.test(this.query.text) ? this.changes : []);
+    this.host.answered(
+      hasSeveralStatements(this.query.text) ? this.changes : [],
+    );
     this.reject(
       reason instanceof Error ? reason : toQueryError(this.query, reason),
     );
@@ -196,4 +198,33 @@ function toQueryError(
     new Error(JSON.stringify(report)),
   );
   return Object.assign(error, { query });
+}
+
+function hasSeveralStatements(text: string): boolean {
+  return SEVERAL.test(maskSql(text));
+}
+
+function maskSql(text: string): string {
+  let masked = '';
+  const opaque = new RegExp(OPAQUE);
+  for (let match; (match = opaque.exec(text)); ) {
+    const { 0: part, index } = match;
+    const comment = part.startsWith('/*');
+    const end = comment ? commentEnd(text, index) : index + part.length;
+    const blank = comment || part.startsWith('--');
+    masked +=
+      text.slice(masked.length, index) +
+      (blank ? ' ' : '_').repeat(end - index);
+    opaque.lastIndex = end;
+  }
+  return masked + text.slice(masked.length);
+}
+
+function commentEnd(text: string, from: number): number {
+  let depth = 0;
+  for (const { 0: edge, index } of text.slice(from).matchAll(/\/\*|\*\//g)) {
+    depth += edge === '/*' ? 1 : -1;
+    if (depth === 0) return from + index + edge.length;
+  }
+  return text.length;
 }

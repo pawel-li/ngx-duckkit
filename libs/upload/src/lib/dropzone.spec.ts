@@ -205,4 +205,37 @@ describe('DkDropzone', () => {
       ['d.csv', 'type'],
     ]);
   });
+
+  it('accepts boolean attribute shorthand for disabled and multiple', async () => {
+    @Component({
+      imports: [DkDropzone],
+      template: `<div
+        dkDropzone
+        #zone="dkDropzone"
+        disabled
+        multiple="false"
+        (dropped)="dropped.push($event)"
+      ></div>`,
+    })
+    class BoolHost {
+      readonly dropped: (readonly File[])[] = [];
+    }
+    const boolFixture = TestBed.createComponent(BoolHost);
+    await boolFixture.whenStable();
+    const el = boolFixture.nativeElement.querySelector(
+      '[dkDropzone]',
+    ) as HTMLElement;
+    const dropEvent = Object.assign(
+      new Event('drop', { bubbles: true, cancelable: true }),
+      { dataTransfer: { types: ['Files'], files: [file('a.csv')] } },
+    );
+    el.dispatchEvent(dropEvent);
+    expect(boolFixture.componentInstance.dropped).toEqual([]);
+    expect(
+      boolFixture.debugElement.children[0].injector.get(DkDropzone).disabled(),
+    ).toBe(true);
+    expect(
+      boolFixture.debugElement.children[0].injector.get(DkDropzone).multiple(),
+    ).toBe(false);
+  });
 });

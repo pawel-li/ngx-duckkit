@@ -260,4 +260,22 @@ describe('DkEditor', () => {
     fixture.destroy();
     expect(destroy).toHaveBeenCalledOnce();
   });
+
+  it('accepts boolean attribute shorthand for readOnly', async () => {
+    @Component({
+      imports: [DkEditor],
+      template: `
+        <div dkEditor #on="dkEditor" readOnly></div>
+        <div dkEditor #off="dkEditor" readOnly="false"></div>
+      `,
+    })
+    class BoolHost {
+      readonly on = viewChild.required<DkEditor>('on');
+      readonly off = viewChild.required<DkEditor>('off');
+    }
+    const boolFixture = TestBed.createComponent(BoolHost);
+    await boolFixture.whenStable();
+    expect(boolFixture.componentInstance.on().readOnly()).toBe(true);
+    expect(boolFixture.componentInstance.off().readOnly()).toBe(false);
+  });
 });

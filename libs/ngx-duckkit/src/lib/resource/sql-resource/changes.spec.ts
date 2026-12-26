@@ -263,4 +263,59 @@ describe('DuckDB.query({ changes })', () => {
     await settle();
     expect(orders.value()).toEqual([]);
   });
+
+  it('does not bump changes when a single failing statement has a semicolon in a string', async () => {
+    const duckdb = TestBed.inject(DuckDB);
+    const texts = notes();
+    await settle();
+
+    await expect(
+      duckdb.query(sql`INSERT INTO notes VALUES (1, 'a; b'), (1, 'c')`, {
+        changes: ['notes'],
+      }),
+    ).rejects.toMatchObject({ code: 'query-failed', kind: 'Constraint' });
+    await settle();
+
+    expect(duckdb.tableVersion('notes')).toBe(0);
+    expect(texts.value()).toEqual([]);
+  });
+
+  it('tracks schema-qualified tables separately from main without collision', async () => {
+    const duckdb = TestBed.inject(DuckDB);
+    await duckdb.exec(
+      sql`CREATE SCHEMA analytics; CREATE TABLE analytics.orders AS SELECT 10 AS id`,
+    );
+    const mainOrders = TestBed.runInInjectionContext(() =>
+      sqlResource<{ id: number }>(
+        ({ sql, table }) =>
+          sql`SELECT id FROM ${table('main', 'orders')} ORDER BY id`,
+        { defaultValue: [] },
+      ),
+    );
+    const analyticsOrders = TestBed.runInInjectionContext(() =>
+      sqlResource<{ id: number }>(
+        ({ sql, table }) =>
+          sql`SELECT id FROM ${table('analytics', 'orders')} ORDER BY id`,
+        { defaultValue: [] },
+      ),
+    );
+    await settle();
+    expect(mainOrders.value()).toEqual([{ id: 1 }, { id: 2 }]);
+    expect(analyticsOrders.value()).toEqual([{ id: 10 }]);
+
+    await duckdb.exec(sql`INSERT INTO analytics.orders VALUES (20)`, {
+      changes: [['analytics', 'orders']],
+    });
+    await settle();
+    expect(analyticsOrders.value()).toEqual([{ id: 10 }, { id: 20 }]);
+    expect(duckdb.tableVersion('orders')).toBe(0);
+
+    await duckdb.exec(sql`DELETE FROM orders WHERE id = 2`, {
+      changes: ['orders'],
+    });
+    await settle();
+    expect(mainOrders.value()).toEqual([{ id: 1 }]);
+    expect(duckdb.tableVersion('analytics', 'orders')).toBe(1);
+    expect(duckdb.tableVersion('main', 'orders')).toBe(1);
+  });
 });

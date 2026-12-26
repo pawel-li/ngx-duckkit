@@ -783,6 +783,19 @@ describe('sqlRunner', () => {
     });
   });
 
+  it('limits and cancels SELECT queries with unreserved DML aliases like delete', async () => {
+    const runner = create(() => 5);
+    runner.run('SELECT * FROM range(50) AS t(delete)');
+    await settled();
+    expect(runner.rows.value()).toHaveLength(5);
+    expect(runner.limited()).toBe(true);
+
+    runner.run('SELECT * FROM range(50) AS t(delete)');
+    runner.cancel();
+    await settled();
+    expect(runner.rows.status()).toBe('idle');
+  });
+
   it('needs an injection context, or an injector', () => {
     expect(() => sqlRunner()).toThrow(/injection context/);
   });

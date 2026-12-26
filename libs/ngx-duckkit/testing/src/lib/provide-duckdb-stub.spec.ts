@@ -1111,4 +1111,46 @@ describe('Uint8Array params and async schema abort', () => {
     expect(okRemove.mock.calls.length).toBe(okAdd.mock.calls.length);
     stub.verify();
   });
+
+  it('tracks schema-qualified tables separately from main in stub', async () => {
+    const { stub } = setup();
+    const main = TestBed.runInInjectionContext(() =>
+      sqlResource(({ sql, table }) => sql`FROM ${table('orders')}`),
+    );
+    const analytics = TestBed.runInInjectionContext(() =>
+      sqlResource(
+        ({ sql, table }) => sql`FROM ${table('analytics', 'orders')}`,
+      ),
+    );
+    TestBed.tick();
+    stub.expectOne('FROM "orders"').flush([{ id: 1 }]);
+    stub.expectOne('FROM "analytics"."orders"').flush([{ id: 10 }]);
+    await TestBed.inject(ApplicationRef).whenStable();
+    expect(main.isLoading()).toBe(false);
+    expect(analytics.isLoading()).toBe(false);
+
+    stub.changeTables([['analytics', 'orders']]);
+    TestBed.tick();
+    stub.expectNone('FROM "orders"');
+    stub.expectOne('FROM "analytics"."orders"').flush([{ id: 10 }, { id: 20 }]);
+
+    stub.changeTables([['main', 'orders']]);
+    TestBed.tick();
+    stub.expectOne('FROM "orders"').flush([{ id: 2 }]);
+    stub.expectNone('FROM "analytics"."orders"');
+    stub.verify();
+  });
+
+  it('does not bump changes when a single failing statement has a semicolon in a string', async () => {
+    const { stub, duckdb } = setup();
+    const failed = caught(
+      duckdb.exec(sql`INSERT INTO notes VALUES (1, 'a; b')`, {
+        changes: ['notes'],
+      }),
+    );
+    stub.expectOne('INSERT INTO notes').error('Constraint Error: dup');
+    await failed;
+    expect(duckdb.tableVersion('notes')).toBe(0);
+    stub.verify();
+  });
 });
