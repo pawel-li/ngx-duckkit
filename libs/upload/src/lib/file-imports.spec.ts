@@ -451,6 +451,17 @@ describe('fileImports with CSV options', () => {
     expect((await query('FROM ducks'))[0]).toMatchObject({ id: 1, name: 'a' });
   });
 
+  it('reads mixed-case .CSV.GZ and .TXT files', async () => {
+    const done = await create().add([
+      new File([await gzip('id,name\n1,a\n')], 'Ducks.CSV.GZ'),
+      new File(['id,name\n2,b\n'], 'notes.TXT'),
+    ]);
+    expect(done.map((f) => [f.error, f.table, f.rowCount])).toEqual([
+      [undefined, 'ducks', 1],
+      [undefined, 'notes', 1],
+    ]);
+  });
+
   it('says what to do about an encoding that DuckDB does not read', async () => {
     const files = create({ csv: { encoding: 'windows-1250' } });
     const [done] = await files.add([new File(['a\n1\n'], 'a.csv')]);

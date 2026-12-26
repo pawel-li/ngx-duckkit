@@ -189,4 +189,20 @@ describe('DkDropzone', () => {
     expect(host.dropped).toEqual([]);
     expect(host.rejected).toEqual([]);
   });
+
+  it('matches .csv.gz case-insensitively and trims whitespace around accept entries', async () => {
+    host.accept.set(' .csv.gz , .tsv ');
+    await fixture.whenStable();
+    drag('drop', [
+      file('a.CSV.GZ'),
+      file('b.tsv'),
+      file('c.gz'),
+      file('d.csv'),
+    ]);
+    expect(names(host.dropped)).toEqual([['a.CSV.GZ', 'b.tsv']]);
+    expect(host.rejected[0].map((r) => [r.file.name, r.reason])).toEqual([
+      ['c.gz', 'type'],
+      ['d.csv', 'type'],
+    ]);
+  });
 });

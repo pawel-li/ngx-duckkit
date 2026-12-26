@@ -266,9 +266,10 @@ export class DuckDBStub
       this.#status.set('loading');
       this.#error.set(undefined);
     });
-    signal?.addEventListener('abort', () => call.cancel(signal.reason), {
-      once: true,
-    });
+    const onAbort = () => call.cancel(signal?.reason);
+    signal?.addEventListener('abort', onAbort, { once: true });
+    const cleanup = () => signal?.removeEventListener('abort', onAbort);
+    call.answer.then(cleanup, cleanup);
     this.#calls.push(call);
     return call.answer;
   }

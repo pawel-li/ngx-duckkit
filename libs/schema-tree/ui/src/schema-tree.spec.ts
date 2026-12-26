@@ -220,6 +220,9 @@ describe('SchemaTree', () => {
     );
     await type('');
     expect(names()).toEqual(['memory', 'main', 'orders', 'users']);
+    await type('   ');
+    expect(names()).toEqual(['memory', 'main', 'orders', 'users']);
+    expect(fixture.nativeElement.textContent).not.toContain('Nothing matches');
   });
 
   it('keeps the way to a match open, and leaves what someone opened as it was', async () => {
