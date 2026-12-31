@@ -4,6 +4,8 @@ An SQL editor for Angular, connected to [DuckDB-WASM](https://duckdb.org/docs/st
 
 **[Documentation](https://pawel-li.github.io/ngx-duckkit/components/sql-editor)** · **[Live demo](https://pawel-li.github.io/ngx-duckkit/demo/)**
 
+[![DuckDB marks a misspelled column in the editor. Then Zod finds the row that does not fit the schema.](https://pawel-li.github.io/ngx-duckkit/clips/sql-editor-light.webp)](https://pawel-li.github.io/ngx-duckkit/components/sql-editor#check-the-rows)
+
 ```bash
 npm install ngx-duckkit-sql-editor ngx-duckkit @duckdb/duckdb-wasm
 ```

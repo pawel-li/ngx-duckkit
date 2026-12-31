@@ -73,7 +73,7 @@
       font-size: 13px;
     }
 
-    &:where(pre, [role='alert']) {
+    &:where(pre, [role='alert'], [role='status']) {
       padding: 12px 14px;
       border-radius: 8px;
       background: var(--vp-c-bg-alt);
@@ -91,8 +91,14 @@
       color: var(--vp-c-danger-1);
     }
 
+    /* What went well. */
+    &:where([role='status']) {
+      background: var(--vp-c-success-soft);
+      color: var(--vp-c-success-1);
+    }
+
     /* Its text can have lines, but the spaces around it come from the template. */
-    &:where(p[role='alert']) {
+    &:where(p[role='alert'], p[role='status']) {
       white-space: pre-line;
     }
 

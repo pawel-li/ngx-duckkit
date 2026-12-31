@@ -415,6 +415,20 @@ const CHECKS: Record<string, (live: Locator) => Promise<void>> = {
     ]);
     await expect(rows(live).last()).toHaveText(/\w{3} \d+, 2026/);
   },
+  'components/checked-rows': async (live) => {
+    await press(live, 'Run');
+    await expect(alert(live)).toHaveText(
+      /^Row 5\n✖ Too small: .+\n.+ amount$/,
+    );
+    await live
+      .getByRole('textbox')
+      .fill('SELECT id, region, amount FROM orders LIMIT 5');
+    await press(live, 'Run');
+    await expect(live.getByRole('status')).toHaveText(
+      '✓ Every row is an order',
+    );
+    await expect(rows(live)).toHaveCount(6);
+  },
   'components/editor-labels': async (live) => {
     await expect(live.getByLabel('Zapytanie SQL')).toBeVisible();
     await press(live, 'English');
@@ -670,6 +684,21 @@ test('shows the code of an example, all of it, and its other files', async () =>
   await expect(config).toBeHidden();
   await press(orders, 'app.config.ts');
   await expect(config).toBeVisible();
+});
+
+test('the clip has the colors of the page', async ({ page: tab }) => {
+  await tab.goto(`${SITE}/`);
+  const clip = tab.locator('video.clip');
+  const shows = async (colors: string) => {
+    for (const [name, type] of Object.entries({ src: 'mp4', poster: 'png' })) {
+      const file = `/ngx-duckkit/clips/sql-editor-${colors}.${type}`;
+      await expect(clip).toHaveAttribute(name, file);
+      expect((await tab.request.get(new URL(file, SITE).href)).ok()).toBe(true);
+    }
+  };
+  await shows('light');
+  await tab.getByRole('switch', { name: 'Switch to dark theme' }).click();
+  await shows('dark');
 });
 
 test('keeps DuckDB running from page to page', async () => {

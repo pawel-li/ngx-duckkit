@@ -25,3 +25,12 @@ features:
     details: An SQL editor, a tree of tables and a file upload. Use them as they are, or bring your own look.
     link: /components/
 ---
+
+## From SQL to checked rows
+
+DuckDB marks the mistake in the SQL. Then Zod finds the row that is not an order. Both show in one small component, which you can [run yourself](/components/sql-editor#check-the-rows).
+
+<Clip
+  name="sql-editor"
+  label="A query with a misspelled column runs in the SQL editor, and DuckDB marks the word. With the word right, Zod says that the amount in row 5 is too small. With the amount right too, every row is an order."
+/>

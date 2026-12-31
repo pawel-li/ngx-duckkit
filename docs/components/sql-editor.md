@@ -91,6 +91,16 @@ With `sqlRunner({ timeout: 10_000 })`, a statement that takes longer than 10 sec
 
 These are the types [on the page about results](/guide/results#columns).
 
+### Check the rows
+
+A query can be right, and its rows still not what your app needs. Give them to [`parseRows()`](/api#other-exports) with a schema from Zod, Valibot or ArkType. It throws at the first row that is wrong, and says why:
+
+<Example name="components/checked-rows" live />
+
+Press **Run**. The query takes 50 off each amount, and the schema wants every amount above zero. Take ` - 50` out and run it again: now every row is an order.
+
+`runner.rows` keeps the rows as DuckDB gave them, so you can still show the wrong ones. For the rest of your app, take the rows from `await parseRows()`, which have the type of the schema. The example only looks for the error, and its schema has no async checks, so it needs no `await`.
+
 ### It has a connection of its own {#its-own-connection}
 
 What people do in the editor does not change the queries of your app:
