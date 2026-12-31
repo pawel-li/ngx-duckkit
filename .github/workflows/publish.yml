@@ -3,16 +3,19 @@ name: Publish
 on:
   push:
     tags: ['v*']
+  # Publishes again from an existing tag: pick the tag (not a branch) in "Use workflow from".
+  workflow_dispatch:
 
 permissions:
   contents: read
-  id-token: write # npm trusted publishing (OIDC) and provenance
 
 env:
   NX_NO_CLOUD: true
 
 jobs:
-  publish:
+  # Tests and builds the packages. Kept apart from `publish`, so that rerunning a failed publish
+  # (`gh run rerun <run-id> --failed`) only reruns the short publish job.
+  verify:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -21,14 +24,86 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          registry-url: https://registry.npmjs.org
 
-      # Trusted publishing needs npm 11.5.1 or newer. Pinned to the packageManager version in package.json.
-      - run: npm install -g npm@11.21.3
+      - name: Check that the tag matches the package versions
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [ "$REF_TYPE" != "tag" ]; then
+            echo "::error::Run this workflow on a vX.Y.Z tag, not on a branch."
+            exit 1
+          fi
+          for dir in ngx-duckkit sql-editor schema-tree upload; do
+            version=$(node -p "require('./libs/$dir/package.json').version")
+            if [ "v$version" != "$TAG" ]; then
+              echo "::error::libs/$dir/package.json has version $version, but the tag is $TAG."
+              exit 1
+            fi
+          done
 
       - run: npm ci
       - run: npx nx run-many -t lint test
       - run: npx playwright install --with-deps chromium firefox webkit
-      # Builds the library, and tests the package that the next step publishes.
+      # Builds the packages into dist/libs, and tests them installed in an app.
       - run: npm run e2e
-      - run: npx nx release publish
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: packages
+          path: dist/libs
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # npm trusted publishing (OIDC) and provenance
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      # Trusted publishing needs npm 11.5.1 or newer. Pinned to the packageManager version in package.json.
+      - run: npm install -g npm@11.21.3
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: packages
+          path: dist/libs
+
+      # npm tries trusted publishing first. If npm can't exchange the OIDC token, it falls back to
+      # the NPM_TOKEN secret (see "Releasing" in README.md for why that's needed).
+      - name: Use the NPM_TOKEN secret, if it is set
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -n "$NPM_TOKEN" ]; then
+            echo "//registry.npmjs.org/:_authToken=\${NPM_TOKEN}" >> ~/.npmrc
+            echo "Using the NPM_TOKEN secret if trusted publishing fails."
+          else
+            echo "No NPM_TOKEN secret: publishing with trusted publishing only."
+          fi
+
+      # ngx-duckkit goes first, because the component packages depend on it. Versions that are
+      # already on npm are skipped, so a rerun only publishes what is missing.
+      - name: Publish to npm
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          for dir in ngx-duckkit sql-editor schema-tree upload; do
+            name=$(node -p "require('./dist/libs/$dir/package.json').name")
+            version=$(node -p "require('./dist/libs/$dir/package.json').version")
+            if npm view "$name@$version" version > /dev/null 2>&1; then
+              echo "$name@$version is already on npm, skipping."
+            else
+              npm publish "dist/libs/$dir" --access public --provenance --tag latest
+            fi
+          done
+
+      - name: Explain how to fix a failed publish
+        if: failure()
+        run: |
+          echo "::error::npm refused the publish. Trusted publishing does not work yet for repositories created after 2026-07-15 (https://github.com/npm/cli/issues/9969). Add an npm token as the NPM_TOKEN repository secret (see Releasing in README.md), then rerun only this job: gh run rerun ${{ github.run_id }} --failed"

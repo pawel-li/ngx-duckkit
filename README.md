@@ -316,28 +316,40 @@ Add `-- --dry-run` to preview a release without changing anything.
 
 ### CI/CD
 
-| Workflow      | Runs on                         | What it does                                                                                            |
-| ------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `ci.yml`      | pull requests, pushes to `main` | Lints, tests and builds every project and the docs, tests again on DuckDB 2, and runs the browser tests |
-| `publish.yml` | `v*` tags                       | Tests the package in browsers and publishes it to npm via trusted publishing                            |
-| `docs.yml`    | pushes to `main`                | Builds the docs with their live examples and deploys them to GitHub Pages                               |
+| Workflow      | Runs on                            | What it does                                                                                                     |
+| ------------- | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `ci.yml`      | pull requests, pushes to `main`    | Lints, tests and builds every project and the docs, tests again on DuckDB 2, and runs the browser tests          |
+| `publish.yml` | `v*` tags, or run by hand on a tag | Checks that the tag matches the package versions, tests the packages in browsers, then publishes the four to npm |
+| `docs.yml`    | pushes to `main`                   | Builds the docs with their live examples and deploys them to GitHub Pages                                        |
+
+`publish.yml` has two jobs: `verify` (tests and builds) and `publish`. The `publish` job skips versions that are already on npm, so if it fails, fix the cause and rerun only that job:
+
+```bash
+gh run list --workflow Publish --limit 1   # find the run id
+gh run rerun <run-id> --failed
+```
 
 ### One-time setup
 
 1. **GitHub Pages:** in the repository settings, open **Pages** and set **Source** to **GitHub Actions**.
-2. **First npm release:** npm only lets you set up trusted publishing for a package that exists, so publish the first version from your machine, before pushing its tag:
+2. **npm token:** the Publish workflow tries [trusted publishing](https://docs.npmjs.com/trusted-publishers) first, and falls back to an npm token in the `NPM_TOKEN` repository secret. The token is needed for now: npm rejects the GitHub OIDC tokens of repositories created after 2026-07-15, like this one ([npm/cli#9969](https://github.com/npm/cli/issues/9969)), and new packages can't have a trusted publisher before their first version exists anyway.
+   1. On npmjs.com, open **Access Tokens** → **Generate New Token** → **Granular Access Token**.
+   2. Give it **Read and write** permission for **All packages** (so it can create the component packages on their first release), and tick **Bypass two-factor authentication**.
+   3. Save it as a repository secret (the command asks for the value):
 
-   ```bash
-   npm login
-   npm run release
-   npx nx release publish
-   ```
+      ```bash
+      gh secret set NPM_TOKEN --repo pawel-li/ngx-duckkit
+      ```
 
-3. **Trusted publishing**, for each of the four packages: on npmjs.com, open the package's **Settings**, add a trusted publisher for GitHub Actions (repository `pawel-li/ngx-duckkit`, workflow `publish.yml`) and allow `npm publish`. Or use the CLI (npm 11.15+):
+   Granular tokens expire, so renew the secret when yours does. npm plans to stop direct publishing with 2FA-bypass tokens on 2027-02-28; by then, use trusted publishing (step 3).
+
+3. **Trusted publishing** (optional while npm/cli#9969 is open), for each of the four packages once it exists on npm: on npmjs.com, open the package's **Settings**, add a trusted publisher for GitHub Actions (repository `pawel-li/ngx-duckkit`, workflow `publish.yml`) and allow `npm publish`. Or use the CLI (npm 11.15+):
 
    ```bash
    npm trust github ngx-duckkit --file publish.yml --repo pawel-li/ngx-duckkit --allow-publish
    ```
+
+   Once trusted publishing works for every package, you can delete the `NPM_TOKEN` secret.
 
 After that, every release is `npm run release` followed by a push of `main` and the new tag.
 
