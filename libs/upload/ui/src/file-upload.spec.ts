@@ -45,6 +45,12 @@ describe('FileUpload', () => {
   });
 
   const text = () => fixture.nativeElement.textContent.replace(/\s+/g, ' ');
+  /** The messages as they are, since their style shows white space. */
+  const errors = () =>
+    Array.from<HTMLElement, string | null>(
+      fixture.nativeElement.querySelectorAll('[data-slot=error]'),
+      (it) => it.textContent,
+    );
   const drop = async (...files: File[]) => {
     const event = Object.assign(new Event('drop', { cancelable: true }), {
       dataTransfer: { types: ['Files'], files },
@@ -74,18 +80,16 @@ describe('FileUpload', () => {
   it('says what went wrong, and does not call it imported', async () => {
     await drop(new File(['x'], 'broken.parquet'));
     expect(text()).toContain('broken.parquet Failed');
-    expect(
-      fixture.nativeElement
-        .querySelector('[data-slot=error]')
-        .textContent.trim(),
-    ).not.toBe('');
+    expect(errors()).toEqual([expect.stringMatching(/^\S/)]);
     expect(fixture.componentInstance.imported).toEqual([]);
   });
 
   it('names the files it does not take', async () => {
     await drop(new File(['x'], 'a.zip'), new File(['x'.repeat(101)], 'b.csv'));
-    expect(text()).toContain('a.zip: this kind of file cannot be read.');
-    expect(text()).toContain('b.csv: this file is too large.');
+    expect(errors()).toEqual([
+      'a.zip: this kind of file cannot be read.',
+      'b.csv: this file is too large.',
+    ]);
   });
 
   it('dismisses a finished file', async () => {
@@ -272,7 +276,8 @@ describe('FileUpload with a list', () => {
         'pominięte: 1,234,567 (1234567) linia 4 jeszcze 1,234,564 (1234564)',
         't2 Błąd DuckDB says no',
         't3 Czeka t4 Trwa t5 wiersze: 1 (1)',
-        'a.zip zły typ b.csv za duży',
+        // Two items of the list, with no text between them.
+        'a.zip zły typb.csv za duży',
       ].join(' '),
     );
     expect(button('Usuń f1.csv')).not.toBeNull();

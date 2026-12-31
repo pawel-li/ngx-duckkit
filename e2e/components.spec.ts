@@ -139,7 +139,10 @@ test('shows a table made in the editor, and suggests its columns', async ({
 
   await editor.type('FROM ponds WHERE ponds.');
   await page.keyboard.press('Control+Space');
-  await expect(page.locator('.cm-tooltip-autocomplete')).toContainText('depth');
+  const list = page.locator('.cm-tooltip-autocomplete > ul');
+  await expect(list).toContainText('depth');
+  const font = (it: Element) => getComputedStyle(it).fontFamily;
+  expect(await list.evaluate(font)).toBe(await editor.content.evaluate(font));
   // CodeMirror ignores Enter for 75 ms, so that a list that just opened does not take it.
   await page.waitForTimeout(150);
   await page.keyboard.press('Enter');
