@@ -4,6 +4,8 @@
 /.nx/cache
 /.nx/workspace-data
 package-lock.json
+# Written by nx release. Prettier would turn `*/*` in it into `_/_`.
+CHANGELOG.md
 .angular
 docs/.vitepress/cache
 docs/public/live
