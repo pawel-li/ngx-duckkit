@@ -58,8 +58,10 @@ An empty value in SQL arrives as `null`. The key is always there.
 - Write `.nullable()`. `.optional()` does not take `null`.
 - Be careful with `z.coerce`. It turns `null` into a value, with no error: a date becomes 1 January 1970, and a number becomes 0. `z.coerce.date().nullable()` keeps the `null`.
 
-## In a store
+## In other places {#in-a-store}
 
 It is the same in an NgRx SignalStore: see [NgRx store with Zod](/examples/ngrx-zod).
+
+In an [SQL editor](/components/sql-editor#check-the-rows), people write the query, and `parseRows()` checks what comes back.
 
 `DuckDB.query()` takes a schema as its second argument too: see [In a resolver](/guide/queries#resolver). For rows from a connection of your own, use [`parseRows()`](/api#other-exports).

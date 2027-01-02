@@ -179,16 +179,23 @@ export function provideFileUploadLabels(
             </div>
           }
           @if (entry.error; as error) {
-            <span dir="auto" data-slot="error" [class]="part('error')">
-              {{ error.message }}
-            </span>
+            <span
+              dir="auto"
+              data-slot="error"
+              [class]="part('error')"
+              [textContent]="error.message"
+            ></span>
           }
         </li>
       }
       @for (rejection of rejected(); track $index) {
-        <li data-slot="error" [class]="part('error')">
-          {{ labels()[REASONS[rejection.reason]](rejection.file.name) }}
-        </li>
+        <li
+          data-slot="error"
+          [class]="part('error')"
+          [textContent]="
+            labels()[REASONS[rejection.reason]](rejection.file.name)
+          "
+        ></li>
       }
     </ul>
   `,

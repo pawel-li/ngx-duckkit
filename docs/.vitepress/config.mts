@@ -2,8 +2,10 @@ import { defineConfig, postcssIsolateStyles } from 'vitepress';
 import { examples } from './examples';
 import { highlighting } from './highlight';
 
-// The site is served from https://pawel-li.github.io/ngx-duckkit/. The live examples in it are
-// apps/demo and apps/workbench, built into public/live and public/workbench.
+const SITE = 'https://pawel-li.github.io/ngx-duckkit';
+
+// The live examples in the site are apps/demo and apps/workbench, built into public/live and
+// public/workbench.
 export default defineConfig({
   title: 'ngx-duckkit',
   description:
@@ -12,7 +14,23 @@ export default defineConfig({
   outDir: '../dist/docs',
   cleanUrls: true,
   lastUpdated: true,
-  head: [['link', { rel: 'icon', href: '/ngx-duckkit/favicon.ico' }]],
+  head: [
+    ['link', { rel: 'icon', href: '/ngx-duckkit/favicon.ico', sizes: '32x32' }],
+    [
+      'link',
+      { rel: 'icon', href: '/ngx-duckkit/logo.svg', type: 'image/svg+xml' },
+    ],
+  ],
+  // What other apps show for a link to a page.
+  transformHead: ({ title, description }) => [
+    ['meta', { property: 'og:title', content: title }],
+    ['meta', { property: 'og:description', content: description }],
+    [
+      'meta',
+      { property: 'og:image', content: `${SITE}/clips/sql-editor-light.png` },
+    ],
+    ['meta', { name: 'twitter:card', content: 'summary_large_image' }],
+  ],
   markdown: { ...highlighting, config: (md) => void md.use(examples) },
   vite: {
     css: {
@@ -25,6 +43,7 @@ export default defineConfig({
     },
   },
   themeConfig: {
+    logo: '/logo.svg',
     nav: [
       { text: 'Guide', link: '/guide/getting-started', activeMatch: '/guide/' },
       {

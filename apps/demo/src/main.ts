@@ -20,6 +20,7 @@ import { LiveExample, LiveStatus } from './app/live-example';
  */
 const EXAMPLES: Record<string, () => Promise<object>> = {
   'components/cancel': () => import('./app/components/cancel'),
+  'components/checked-rows': () => import('./app/components/checked-rows'),
   'components/columns': () => import('./app/components/columns'),
   'components/dropzone': () => import('./app/components/dropzone'),
   'components/editor-labels': () => import('./app/components/editor-labels'),

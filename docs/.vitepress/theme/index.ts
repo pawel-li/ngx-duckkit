@@ -1,5 +1,6 @@
 import type { Theme } from 'vitepress';
 import DefaultTheme from 'vitepress/theme';
+import Clip from './Clip.vue';
 import Example from './Example.vue';
 import Layout from './Layout.vue';
 import './style.css';
@@ -9,6 +10,7 @@ export default {
   extends: DefaultTheme,
   Layout,
   enhanceApp({ app, router }) {
+    app.component('Clip', Clip);
     app.component('Example', Example);
 
     if (import.meta.env.SSR) return;

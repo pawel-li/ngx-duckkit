@@ -43,10 +43,11 @@ import { classHighlighter } from '@lezer/highlight';
 import { RESERVED, duckdbDialect } from './dialect';
 import { SqlCompletion, SqlEditorError, SqlRunRequest } from './types';
 
-/** Colors that follow the page's, in place of CodeMirror's own light and dark ones. */
-const INHERIT_COLORS = EditorView.theme({
+/** The font and the colors of the page, in place of CodeMirror's own. */
+const INHERIT_LOOK = EditorView.theme({
   '&.cm-focused': { outline: 'none' },
   '.cm-scroller': { fontFamily: 'inherit', lineHeight: 'inherit' },
+  '.cm-tooltip.cm-tooltip-autocomplete > ul': { fontFamily: 'inherit' },
   '.cm-content': { caretColor: 'currentColor' },
   '.cm-cursor': { borderLeftColor: 'currentColor' },
   '.cm-gutters': {
@@ -159,7 +160,7 @@ export class DkEditor {
             },
           ]),
         ),
-        INHERIT_COLORS,
+        INHERIT_LOOK,
         lineNumbers(),
         this.#history.of(history()),
         drawSelection(),

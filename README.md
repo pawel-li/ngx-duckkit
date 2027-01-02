@@ -9,6 +9,15 @@ Run SQL in the browser from Angular: [DuckDB-WASM](https://duckdb.org/docs/stabl
 
 **[Documentation](https://pawel-li.github.io/ngx-duckkit/)** · **[Live demo](https://pawel-li.github.io/ngx-duckkit/demo/)**
 
+<a href="https://pawel-li.github.io/ngx-duckkit/components/sql-editor#check-the-rows">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="docs/public/clips/sql-editor-dark.png">
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/public/clips/sql-editor-light.png">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/public/clips/sql-editor-dark.webp">
+    <img alt="In the SQL editor, DuckDB marks a misspelled column. Then Zod finds the row that does not fit the schema." src="docs/public/clips/sql-editor-light.webp">
+  </picture>
+</a>
+
 ## Installation
 
 ```bash
@@ -218,6 +227,7 @@ If a file is missing, or the name is not in `EXAMPLES`, the docs do not build.
 - `live` opens the card on the running version. `files="orders.store.ts"` adds more files. All attributes are explained in `docs/.vitepress/examples.ts`.
 - An example shares the database of `app.config.ts`, unless its file exports an `appConfig` of its own.
 - The examples need no classes, as `docs/.vitepress/theme/live-example.css` styles plain HTML. Prettier keeps their lines short enough for the page.
+- The clip on the home page, and at the top of this file, is a recording of `components/checked-rows`. When the example or the editor looks different, record it again: `docs/.vitepress/record-clip.mjs` says how.
 
 The first query downloads DuckDB-WASM (about 8 MB) from jsDelivr, so the examples need a network connection the first time. DuckDB keeps running as you move between docs pages.
 

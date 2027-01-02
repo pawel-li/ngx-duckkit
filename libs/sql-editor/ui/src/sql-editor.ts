@@ -119,9 +119,13 @@ export function provideSqlEditorLabels(
       (run)="onRun($event)"
     ></div>
     @if (error(); as error) {
-      <p role="alert" dir="auto" data-slot="error" [class]="part('error')">
-        {{ error.message }}
-      </p>
+      <p
+        role="alert"
+        dir="auto"
+        data-slot="error"
+        [class]="part('error')"
+        [textContent]="error.message"
+      ></p>
     }
   `,
   host: { 'data-slot': 'sql-editor', '[class]': 'root()' },
@@ -201,10 +205,14 @@ const STYLES: Record<SqlEditorPart, string> = {
     'min-h-0 flex-1 overflow-auto font-mono text-sm leading-6',
     // The editor fills the space, so a click anywhere in it puts the cursor there.
     '[&_.cm-editor]:h-full',
+    // With the background of the component, so that a long line scrolls under the numbers unseen.
+    'bg-inherit [&_:is(.cm-editor,.cm-scroller)]:bg-inherit [&_.cm-gutters]:bg-inherit!',
     '[&_.cm-gutters]:text-muted-foreground!',
     '[&_.cm-selectionBackground]:bg-primary/20!',
     '[&_.cm-placeholder]:text-muted-foreground!',
-    '[&_.cm-tooltip]:rounded-md [&_.cm-tooltip]:border-border! [&_.cm-tooltip]:bg-popover! [&_.cm-tooltip]:text-popover-foreground!',
+    '[&_.cm-tooltip]:rounded-md [&_.cm-tooltip]:border-border! [&_.cm-tooltip]:bg-popover! [&_.cm-tooltip]:text-popover-foreground! [&_.cm-tooltip]:shadow-md',
+    // The marked suggestion keeps the round corners, and keywords have no emoji.
+    '[&_.cm-tooltip>ul]:rounded-[inherit] [&_.cm-completionIcon-keyword]:after:hidden',
     '[&_[aria-selected=true]]:bg-primary! [&_[aria-selected=true]]:text-primary-foreground!',
     '[&_.tok-keyword]:font-semibold [&_.tok-keyword]:text-syntax-keyword',
     '[&_.tok-string]:text-syntax-string [&_.tok-string2]:text-syntax-string',

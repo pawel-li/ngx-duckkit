@@ -263,7 +263,8 @@ describe('SqlEditor with labels', () => {
     fixture.componentRef.setInput('value', 'SELECT nope');
     fixture.componentRef.setInput('error', { message: 'No', position: 7 });
     await fixture.whenStable();
-    expect(find('[role=alert]').textContent).toContain('No');
+    // Nothing around it, as its style shows white space.
+    expect(find('[role=alert]').textContent).toBe('No');
     const { violations } = await axe.run(fixture.nativeElement, NO_COLORS);
     expect(violations.map(({ id }) => id)).toEqual([]);
   });
